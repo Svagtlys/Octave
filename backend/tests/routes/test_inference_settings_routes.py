@@ -256,3 +256,84 @@ async def test_put_hot_swaps_and_retires_adapter(app_and_factory) -> None:
     assert app.state.inference_adapter_name == "openai"
     assert app.state.inference_adapter_retired == [old]
     # the retired adapter is NOT closed — in-flight turns must survive
+
+
+# -- GET /models ------------------------------------------------------------------
+
+from octave.inference.adapter import InferenceAdapter  # noqa: E402
+from octave.inference.config import AdapterConfig  # noqa: E402
+from octave.inference.errors import AdapterConnectionError  # noqa: E402
+from octave.inference.types import ModelInfo  # noqa: E402
+
+
+class _ModelsAdapter(InferenceAdapter):
+    """Serves a fixed model list, or raises the given exception."""
+
+    def __init__(self, models: list[ModelInfo] | Exception) -> None:
+        super().__init__(AdapterConfig(adapter="fake", base_url="http://fake.test/v1"))
+        self._models = models
+
+    async def complete(self, request):  # pragma: no cover - unused
+        raise NotImplementedError
+
+    def stream(self, request):  # pragma: no cover - unused
+        raise NotImplementedError
+
+    async def embed(self, request):  # pragma: no cover - unused
+        raise NotImplementedError
+
+    async def list_models(self) -> list[ModelInfo]:
+        if isinstance(self._models, Exception):
+            raise self._models
+        return self._models
+
+
+async def test_models_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        assert (await client.get("/api/settings/inference/models")).status_code == 401
+
+
+async def test_models_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        assert (await client.get("/api/settings/inference/models")).status_code == 403
+
+
+async def test_models_lists_served_models(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.inference_adapter = _ModelsAdapter(
+        [ModelInfo(id="llama3.1", owned_by="ollama"), ModelInfo(id="qwen")]
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/models")
+    assert response.status_code == 200
+    assert response.json() == {
+        "models": [
+            {"id": "llama3.1", "owned_by": "ollama"},
+            {"id": "qwen", "owned_by": None},
+        ]
+    }
+
+
+async def test_models_engine_unreachable_is_502(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.inference_adapter = _ModelsAdapter(
+        AdapterConnectionError("connection refused")
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/models")
+    assert response.status_code == 502
+    assert "connection refused" in response.json()["detail"]
+
+
+async def test_models_without_adapter_is_503(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/models")
+    assert response.status_code == 503

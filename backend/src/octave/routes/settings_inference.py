@@ -41,6 +41,15 @@ class AdapterListResponse(BaseModel):
     adapters: list[str]
 
 
+class ModelOption(BaseModel):
+    id: str
+    owned_by: str | None = None
+
+
+class ModelListResponse(BaseModel):
+    models: list[ModelOption]
+
+
 class UpdateInferenceConfigRequest(BaseModel):
     adapter: str
     base_url: HttpUrl
@@ -137,3 +146,27 @@ async def put_inference_config(
     await session.commit()
     _swap_adapter(request, entry.to_adapter_config())
     return _to_response(entry, source="db")
+
+
+@router.get("/models")
+async def list_inference_models(
+    request: Request,
+    user: Annotated[User, Depends(require_owner)],
+) -> ModelListResponse:
+    """Served models from the adapter built from the SAVED config — doubles
+    as the connection test. Unreachable engine -> 502 (AdapterError maps at
+    this boundary); no adapter on state -> 503 (summaries precedent)."""
+    adapter = getattr(request.app.state, "inference_adapter", None)
+    if adapter is None:
+        raise HTTPException(
+            status_code=503, detail="inference adapter not configured"
+        )
+    try:
+        models = await adapter.list_models()
+    except AdapterError as exc:
+        raise HTTPException(
+            status_code=502, detail=str(exc) or "engine unreachable"
+        ) from exc
+    return ModelListResponse(
+        models=[ModelOption(id=m.id, owned_by=m.owned_by) for m in models]
+    )

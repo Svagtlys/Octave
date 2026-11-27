@@ -1,0 +1,116 @@
+"""Inference settings routes (issue #57).
+
+Harness pattern from tests/routes/test_summaries.py, minus the vec mirror
+(this plane never touches vault_items): plain create_sqlite_engine +
+Base.metadata.create_all, DummyHasher auth, bootstrap owner.
+"""
+
+from pathlib import Path
+
+import pytest_asyncio
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from octave.auth.config import AuthSettings
+from octave.auth.passwords import DummyHasher
+from octave.db._bootstrap import create_sqlite_engine
+from octave.db.models import Base, User
+from octave.middleware import add_error_handlers
+from octave.routes.auth import router as auth_router
+from octave.routes.settings_inference import router as settings_inference_router
+
+
+@pytest_asyncio.fixture
+async def app_and_factory(tmp_path: Path):
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'settings.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    app = FastAPI()
+    app.state.db_session_factory = factory
+    app.state.auth_hasher = DummyHasher()
+    app.state.auth_settings = AuthSettings(cookie_secure=False)
+    add_error_handlers(app)
+    app.include_router(auth_router, prefix="/api")
+    app.include_router(settings_inference_router, prefix="/api")
+    yield app, factory
+    await engine.dispose()
+
+
+async def _client(app: FastAPI) -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+async def _bootstrap_owner(client: AsyncClient) -> None:
+    response = await client.post(
+        "/api/auth/bootstrap",
+        json={"username": "alice", "password": "pw", "display_name": "Alice"},
+    )
+    assert response.status_code == 201
+
+
+async def _make_member(factory, username: str = "bob") -> None:
+    """Seed a member directly (login works via DummyHasher on app.state)."""
+    async with factory() as session:
+        session.add(
+            User(
+                id=f"u_{username}",
+                username=username,
+                display_name="Bob",
+                role="member",
+                password_hash=DummyHasher().hash("pw"),
+            )
+        )
+        await session.commit()
+
+
+async def _login(client: AsyncClient, username: str) -> None:
+    response = await client.post(
+        "/api/auth/login", json={"username": username, "password": "pw"}
+    )
+    assert response.status_code == 200
+
+
+# -- GET "" -------------------------------------------------------------------
+
+
+async def test_get_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        assert (await client.get("/api/settings/inference")).status_code == 401
+
+
+async def test_get_without_row_reports_env_source(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "env"
+    assert body["adapter"] == "openai"
+    assert body["base_url"] == "http://localhost:11434/v1"  # InferenceSettings default
+    assert body["api_key_set"] is False
+    assert body["api_key_hint"] is None
+
+
+# -- GET /adapters --------------------------------------------------------------
+
+
+async def test_adapters_lists_registry_names(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/adapters")
+    assert response.status_code == 200
+    assert response.json() == {"adapters": ["openai"]}
+
+
+async def test_adapters_member_can_read(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        assert (await client.get("/api/settings/inference/adapters")).status_code == 200

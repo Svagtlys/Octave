@@ -20,6 +20,7 @@ EXPECTED_TABLES = {
     "mcp_servers",
     "vault_items",
     "agent_instances",
+    "inference_config",
 }
 
 

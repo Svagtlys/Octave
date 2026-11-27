@@ -17,6 +17,7 @@ import GalleryView from './views/GalleryView';
 import SessionChatView from './views/SessionChatView';
 import SessionsHubView from './views/SessionsHubView';
 import AgentsView from './views/AgentsView';
+import SettingsView from './views/SettingsView';
 
 function NotFoundView() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -142,16 +143,13 @@ const agentsRoute = createRoute({
   component: AgentsView,
 });
 
+/** Inference engine settings panel (issue #57): adapter, endpoint, key,
+ * model — owner-only writes, hot-swapped on save. */
 const settingsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/settings',
   staticData: { title: 'Settings' },
-  component: () => (
-    <PlaceholderView
-      title="Settings"
-      note="Inference, MCP, and preferences panels land in the Settings UI issues."
-    />
-  ),
+  component: SettingsView,
 });
 
 const loginRoute = createRoute({

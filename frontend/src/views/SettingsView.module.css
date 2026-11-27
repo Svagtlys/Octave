@@ -1,0 +1,43 @@
+.card {
+  max-width: 640px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.keyRow,
+.modelRow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.modelRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.status {
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.success {
+  color: var(--color-ok, #4ade80);
+  font-size: 0.85rem;
+}
+
+.errorText {
+  color: var(--color-err, #f87171);
+  font-size: 0.85rem;
+}

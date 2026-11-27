@@ -114,3 +114,145 @@ async def test_adapters_member_can_read(app_and_factory) -> None:
     async with await _client(app) as client:
         await _login(client, "bob")
         assert (await client.get("/api/settings/inference/adapters")).status_code == 200
+
+
+# -- PUT "" ---------------------------------------------------------------------
+
+from octave.inference import OpenAIAdapter  # noqa: E402  (appends, section order)
+
+
+async def test_put_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        response = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "openai", "base_url": "http://x/v1"},
+        )
+        assert response.status_code == 401
+
+
+async def test_put_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "openai", "base_url": "http://x/v1"},
+        )
+        assert response.status_code == 403
+
+
+async def test_put_saves_and_reports_db_source(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference",
+            json={
+                "adapter": "openai",
+                "base_url": "http://ollama:11434/v1",
+                "default_model": "llama3.1",
+                "api_key": "sk-secret1234",
+            },
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "db"
+    assert body["api_key_set"] is True
+    assert body["api_key_hint"] == "1234"
+    assert "sk-secret1234" not in response.text  # never serialized
+
+
+async def test_put_blank_key_keeps_stored_key(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        await client.put(
+            "/api/settings/inference",
+            json={
+                "adapter": "openai",
+                "base_url": "http://a/v1",
+                "api_key": "sk-secret1234",
+            },
+        )
+        second = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "openai", "base_url": "http://b/v1"},
+        )
+    assert second.json()["api_key_hint"] == "1234"
+
+
+async def test_put_clear_flag_removes_key(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        await client.put(
+            "/api/settings/inference",
+            json={
+                "adapter": "openai",
+                "base_url": "http://a/v1",
+                "api_key": "sk-secret1234",
+            },
+        )
+        cleared = await client.put(
+            "/api/settings/inference",
+            json={
+                "adapter": "openai",
+                "base_url": "http://a/v1",
+                "clear_api_key": True,
+            },
+        )
+    assert cleared.json()["api_key_set"] is False
+    assert cleared.json()["api_key_hint"] is None
+
+
+async def test_put_unknown_adapter_is_400(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "bogus", "base_url": "http://a/v1"},
+        )
+    assert response.status_code == 400
+    assert "Known adapters" in response.json()["detail"]
+    from octave.inference.config_store import InferenceConfigStore
+
+    async with factory() as session:
+        assert await InferenceConfigStore(session).get() is None  # nothing written
+
+
+async def test_put_malformed_url_is_422(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "openai", "base_url": "not-a-url"},
+        )
+    assert response.status_code == 422
+
+
+async def test_put_hot_swaps_and_retires_adapter(app_and_factory) -> None:
+    app, _ = app_and_factory
+    from tests.agent.fakes import ScriptedAdapter
+
+    old = ScriptedAdapter([])
+    app.state.inference_adapter = old
+    app.state.inference_adapter_name = "fake"
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference",
+            json={
+                "adapter": "openai",
+                "base_url": "http://ollama:11434/v1",
+                "default_model": "llama3.1",
+            },
+        )
+    assert response.status_code == 200
+    assert isinstance(app.state.inference_adapter, OpenAIAdapter)
+    assert app.state.inference_adapter_name == "openai"
+    assert app.state.inference_adapter_retired == [old]
+    # the retired adapter is NOT closed — in-flight turns must survive

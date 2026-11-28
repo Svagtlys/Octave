@@ -220,22 +220,23 @@ export default function SettingsView() {
               <Field
                 htmlFor="inference-model"
                 label="Model"
-                description="Free text, or pick a model fetched from the endpoint."
+                description="Type a model name, or pick one fetched from the endpoint."
               >
                 <div className={styles.modelRow}>
                   <Input
                     id="inference-model"
                     value={form.defaultModel}
+                    list="inference-model-options"
+                    autoComplete="off"
                     onChange={(e) => setForm((f) => ({ ...f, defaultModel: e.target.value }))}
                   />
-                  {models.length > 0 && (
-                    <Select
-                      id="inference-model-pick"
-                      options={models.map((m) => ({ value: m.id, label: m.id }))}
-                      placeholder="Pick…"
-                      onValueChange={(model) => setForm((f) => ({ ...f, defaultModel: model }))}
-                    />
-                  )}
+                  {/* Native combobox suggestions: the browser positions and
+                      scrolls this popup itself — no viewport clipping. */}
+                  <datalist id="inference-model-options">
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id} />
+                    ))}
+                  </datalist>
                   <Tooltip
                     content={
                       dirty

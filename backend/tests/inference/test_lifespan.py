@@ -93,4 +93,5 @@ def test_retired_adapters_closed_on_shutdown() -> None:
         app.state.inference_adapter_retired.append(retired)
         live = app.state.inference_adapter
     assert retired.closed  # retired closed
-    assert live is not None  # current closed too (httpx client disposed; cheap observable: no raise)
+    # current closed too (httpx client disposed; cheap observable: no raise)
+    assert live is not None

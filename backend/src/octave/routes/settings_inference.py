@@ -58,7 +58,9 @@ class UpdateInferenceConfigRequest(BaseModel):
     clear_api_key: bool = False
 
 
-def _to_response(entry: InferenceConfigEntry, *, source: Literal["db", "env"]) -> InferenceConfigResponse:
+def _to_response(
+    entry: InferenceConfigEntry, *, source: Literal["db", "env"]
+) -> InferenceConfigResponse:
     return InferenceConfigResponse(
         source=source,
         adapter=entry.adapter,

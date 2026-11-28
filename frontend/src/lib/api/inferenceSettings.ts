@@ -38,15 +38,11 @@ export async function updateInferenceSettings(
 }
 
 export async function fetchInferenceModels(): Promise<ModelOption[]> {
-  const res = await get<{ models: ModelOption[] }>(
-    '/api/settings/inference/models'
-  );
+  const res = await get<{ models: ModelOption[] }>('/api/settings/inference/models');
   return res.models;
 }
 
 export async function fetchInferenceAdapters(): Promise<string[]> {
-  const res = await get<{ adapters: string[] }>(
-    '/api/settings/inference/adapters'
-  );
+  const res = await get<{ adapters: string[] }>('/api/settings/inference/adapters');
   return res.adapters;
 }

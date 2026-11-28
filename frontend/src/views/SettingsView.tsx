@@ -1,9 +1,18 @@
 // Inference engine settings panel (issue #57): adapter, endpoint URL, API
 // key, and model for the single configured engine. Owner-only writes; the
-// key never crosses the wire (api_key_set + last-4 hint only). Saving
-// hot-swaps the backend adapter — "active immediately".
+// key never crosses the wire (api_key_set only). Saving hot-swaps the
+// backend adapter — "active immediately".
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Card, Field, Input, Select, Tooltip, TooltipProvider } from '../components/ui';
+import {
+  Button,
+  Card,
+  Combobox,
+  Field,
+  Input,
+  Select,
+  Tooltip,
+  TooltipProvider,
+} from '../components/ui';
 import { ApiError } from '../lib/api/client';
 import { useAuth } from '../lib/auth/useAuth';
 import {
@@ -223,20 +232,12 @@ export default function SettingsView() {
                 description="Type a model name, or pick one fetched from the endpoint."
               >
                 <div className={styles.modelRow}>
-                  <Input
+                  <Combobox
                     id="inference-model"
+                    options={models.map((m) => m.id)}
                     value={form.defaultModel}
-                    list="inference-model-options"
-                    autoComplete="off"
-                    onChange={(e) => setForm((f) => ({ ...f, defaultModel: e.target.value }))}
+                    onChange={(defaultModel) => setForm((f) => ({ ...f, defaultModel }))}
                   />
-                  {/* Native combobox suggestions: the browser positions and
-                      scrolls this popup itself — no viewport clipping. */}
-                  <datalist id="inference-model-options">
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id} />
-                    ))}
-                  </datalist>
                   <Tooltip
                     content={
                       dirty

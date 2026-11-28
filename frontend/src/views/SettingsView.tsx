@@ -159,7 +159,6 @@ export default function SettingsView() {
   return (
     <TooltipProvider>
       <section>
-        <h2>Settings</h2>
         {loadState === 'loading' && (
           <p className={styles.status} role="status">
             Loading settings…

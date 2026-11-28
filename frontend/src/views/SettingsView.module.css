@@ -1,5 +1,12 @@
 .card {
   max-width: 640px;
+  /* Card's own overflow:hidden (rounded corners) would clip the model
+     combobox panel; this card only wraps a form, so let it overflow.
+     Section-scoped to out-rank Card.module.css regardless of bundle order. */
+}
+
+section > .card {
+  overflow: visible;
 }
 
 .form {

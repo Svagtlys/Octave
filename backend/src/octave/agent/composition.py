@@ -7,6 +7,7 @@ McpToolExecutor split: the router learns nothing about inference or MCP.
 
 from collections.abc import Callable
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.agent.decider import LlmTurnDecider
@@ -18,11 +19,72 @@ from octave.agent.streaming import StreamSink
 from octave.agent.summaries import SessionSummarizer
 from octave.agent.turn_runner import DefaultTurnRunner
 from octave.db.adapter import DbAdapter
-from octave.db.types import ExplicitModelBinding
+from octave.db.models import Agent, AgentInstance
+from octave.db.types import AgentStatus, ExplicitModelBinding
 from octave.inference.adapter import InferenceAdapter
 from octave.mcp import ToolRegistry
 
-__all__ = ["build_message_router", "build_session_summarizer"]
+__all__ = [
+    "DEFAULT_AGENT_ID",
+    "build_message_router",
+    "build_session_summarizer",
+    "ensure_default_agent",
+]
+
+DEFAULT_AGENT_ID = "octave-default"
+"""Well-known id of the built-in assistant definition. The chat flow needs
+at least one roster candidate per session; without a default agent,
+``MessageRouter.deliver`` awaits the human forever and the chat looks dead
+(model configured in Settings, yet no reply ever arrives)."""
+
+DEFAULT_AGENT_NAME = "Octave"
+
+
+async def ensure_default_agent(
+    session: AsyncSession,
+    *,
+    adapter_name: str,
+    model: str | None,
+    session_id: str,
+) -> None:
+    """Guarantee the default Octave agent is spawned into ``session_id``.
+
+    The definition is created on first use and its binding is kept in sync
+    with the live engine config, so saving inference settings (hot-swap)
+    immediately makes chat work without any agent management UI. A paused
+    default definition is respected: no spawn, the session awaits its human.
+    Never commits (caller-owned transaction convention).
+    """
+    binding = ExplicitModelBinding(
+        kind="explicit", adapter=adapter_name, model=model or ""
+    ).model_dump()
+    agent = await session.get(Agent, DEFAULT_AGENT_ID)
+    if agent is None:
+        session.add(
+            Agent(
+                id=DEFAULT_AGENT_ID,
+                name=DEFAULT_AGENT_NAME,
+                model_binding=binding,
+            )
+        )
+        await session.flush()
+    else:
+        if agent.status != str(AgentStatus.ACTIVE):
+            return
+        if agent.model_binding != binding:
+            # Engine config drifted (adapter swap / model change): follow it.
+            agent.model_binding = binding
+            await session.flush()
+    # Fallback semantics: a session that already has any agent instance
+    # owns its own roster — the default never joins it (multi-agent
+    # orchestration stays explicit).
+    existing = await session.execute(
+        select(AgentInstance.id).where(AgentInstance.session_id == session_id)
+    )
+    if existing.first() is None:
+        await AgentInstanceManager(session).spawn(
+            agent_id=DEFAULT_AGENT_ID, session_id=session_id
+        )
 
 
 def build_message_router(

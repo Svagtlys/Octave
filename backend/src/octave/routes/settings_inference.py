@@ -3,7 +3,8 @@
 GET is readable by any authenticated user; writes and model fetching are
 owner-only (instance-wide infrastructure — the auth spec's "uniform feature
 access" does not extend to engine control). The stored API key never leaves
-the backend: responses carry ``api_key_set`` + a last-4 ``api_key_hint``.
+the backend: responses carry only ``api_key_set`` — no key material, not even
+a last-4 hint.
 Routes own commits (deps compose ``get_db_session``).
 """
 
@@ -34,7 +35,6 @@ class InferenceConfigResponse(BaseModel):
     base_url: str
     default_model: str | None
     api_key_set: bool
-    api_key_hint: str | None
 
 
 class AdapterListResponse(BaseModel):
@@ -58,12 +58,6 @@ class UpdateInferenceConfigRequest(BaseModel):
     clear_api_key: bool = False
 
 
-def _key_hint(api_key: str) -> str | None:
-    """Last 4 chars for the UI's "Saved (••••1234)" affordance; None when
-    unset. Never the key itself."""
-    return api_key[-4:] if api_key else None
-
-
 def _to_response(entry: InferenceConfigEntry, *, source: Literal["db", "env"]) -> InferenceConfigResponse:
     return InferenceConfigResponse(
         source=source,
@@ -71,7 +65,6 @@ def _to_response(entry: InferenceConfigEntry, *, source: Literal["db", "env"]) -
         base_url=entry.base_url,
         default_model=entry.default_model,
         api_key_set=bool(entry.api_key),
-        api_key_hint=_key_hint(entry.api_key),
     )
 
 
@@ -92,7 +85,6 @@ async def get_inference_config(
         base_url=env.base_url,
         default_model=env.default_model,
         api_key_set=bool(env.api_key),
-        api_key_hint=_key_hint(env.api_key),
     )
 
 

@@ -93,7 +93,7 @@ async def test_get_without_row_reports_env_source(app_and_factory) -> None:
     assert body["adapter"] == "openai"
     assert body["base_url"] == "http://localhost:11434/v1"  # InferenceSettings default
     assert body["api_key_set"] is False
-    assert body["api_key_hint"] is None
+    assert "api_key_hint" not in body  # no key material, not even a last-4
 
 
 # -- GET /adapters --------------------------------------------------------------
@@ -160,12 +160,12 @@ async def test_put_saves_and_reports_db_source(app_and_factory) -> None:
     body = response.json()
     assert body["source"] == "db"
     assert body["api_key_set"] is True
-    assert body["api_key_hint"] == "1234"
     assert "sk-secret1234" not in response.text  # never serialized
+    assert "api_key_hint" not in body  # no key material, not even a last-4
 
 
 async def test_put_blank_key_keeps_stored_key(app_and_factory) -> None:
-    app, _ = app_and_factory
+    app, factory = app_and_factory
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         await client.put(
@@ -180,11 +180,16 @@ async def test_put_blank_key_keeps_stored_key(app_and_factory) -> None:
             "/api/settings/inference",
             json={"adapter": "openai", "base_url": "http://b/v1"},
         )
-    assert second.json()["api_key_hint"] == "1234"
+    assert second.json()["api_key_set"] is True
+    from octave.inference.config_store import InferenceConfigStore
+
+    async with factory() as session:
+        entry = await InferenceConfigStore(session).get()
+    assert entry is not None and entry.api_key == "sk-secret1234"  # kept server-side
 
 
 async def test_put_clear_flag_removes_key(app_and_factory) -> None:
-    app, _ = app_and_factory
+    app, factory = app_and_factory
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         await client.put(
@@ -204,7 +209,11 @@ async def test_put_clear_flag_removes_key(app_and_factory) -> None:
             },
         )
     assert cleared.json()["api_key_set"] is False
-    assert cleared.json()["api_key_hint"] is None
+    from octave.inference.config_store import InferenceConfigStore
+
+    async with factory() as session:
+        entry = await InferenceConfigStore(session).get()
+    assert entry is not None and entry.api_key == ""  # removed server-side
 
 
 async def test_put_unknown_adapter_is_400(app_and_factory) -> None:

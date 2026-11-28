@@ -1,6 +1,6 @@
 // Inference settings client (issue #57): URL/payload contract against the
 // backend routes. The api_key is only ever SENT (never received); GET shape
-// carries api_key_set + api_key_hint.
+// carries api_key_set and nothing else key-related.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const clientMocks = vi.hoisted(() => ({
@@ -26,7 +26,6 @@ describe('fetchInferenceSettings', () => {
       base_url: 'http://a/v1',
       default_model: null,
       api_key_set: false,
-      api_key_hint: null,
     });
     const res = await fetchInferenceSettings();
     expect(clientMocks.get).toHaveBeenCalledWith('/api/settings/inference');

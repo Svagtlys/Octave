@@ -31,7 +31,6 @@ const config = {
   base_url: 'http://ollama:11434/v1',
   default_model: 'llama3.1',
   api_key_set: true,
-  api_key_hint: '1234',
 };
 
 beforeEach(() => {
@@ -56,7 +55,7 @@ describe('SettingsView', () => {
     renderView();
     expect(await screen.findByDisplayValue('http://ollama:11434/v1')).toBeTruthy();
     expect(screen.getByDisplayValue('llama3.1')).toBeTruthy();
-    expect(screen.getByText(/Saved \(••••1234\)/)).toBeTruthy();
+    expect(screen.getByText(/Saved — leave blank to keep/)).toBeTruthy();
   });
 
   it('Save is disabled until the form is dirty', async () => {

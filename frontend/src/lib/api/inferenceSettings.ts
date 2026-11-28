@@ -1,8 +1,8 @@
 // Inference engine settings API surface (issue #57). Mirrors the backend
 // contract in backend/src/octave/routes/settings_inference.py. The API key
-// never crosses the wire inbound — GET exposes only api_key_set + a last-4
-// api_key_hint; a blank api_key on update keeps the stored key, and only
-// clear_api_key removes it.
+// never crosses the wire inbound — GET exposes only api_key_set (no key
+// material, not even a hint); a blank api_key on update keeps the stored
+// key, and only clear_api_key removes it.
 import { get, put } from './client';
 
 export interface InferenceConfig {
@@ -11,7 +11,6 @@ export interface InferenceConfig {
   base_url: string;
   default_model: string | null;
   api_key_set: boolean;
-  api_key_hint: string | null;
 }
 
 export interface UpdateInferenceConfigInput {

@@ -44,7 +44,7 @@ export default function SettingsView() {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<Baseline | null>(null);
-  const [keyHint, setKeyHint] = useState<string | null>(null);
+  const [keySet, setKeySet] = useState(false);
   const [adapters, setAdapters] = useState<string[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [form, setForm] = useState<FormState>({
@@ -80,7 +80,7 @@ export default function SettingsView() {
           baseUrl: config.base_url,
           model: config.default_model ?? '',
         });
-        setKeyHint(config.api_key_hint);
+        setKeySet(config.api_key_set);
         setAdapters(adapterNames);
         setLoadState('ready');
       } catch (err) {
@@ -125,7 +125,7 @@ export default function SettingsView() {
         model: res.default_model ?? '',
       });
       setForm((f) => ({ ...f, apiKey: '', clearApiKey: false }));
-      setKeyHint(res.api_key_hint);
+      setKeySet(res.api_key_set);
       setSaveState('saved');
     } catch (err) {
       setSaveMessage(describeError(err, 'save settings'));
@@ -187,8 +187,8 @@ export default function SettingsView() {
                 htmlFor="inference-key"
                 label="API Key"
                 description={
-                  keyHint
-                    ? `Saved (••••${keyHint}) — leave blank to keep.`
+                  keySet
+                    ? 'Saved — leave blank to keep.'
                     : 'Stored server-side; never sent to the browser.'
                 }
               >
@@ -198,12 +198,12 @@ export default function SettingsView() {
                     type="password"
                     autoComplete="off"
                     value={form.apiKey}
-                    placeholder={keyHint ? '••••••••' : ''}
+                    placeholder={keySet ? '••••••••' : ''}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, apiKey: e.target.value, clearApiKey: false }))
                     }
                   />
-                  {keyHint !== null && !form.clearApiKey && (
+                  {keySet && !form.clearApiKey && (
                     <Button
                       variant="ghost"
                       size="sm"

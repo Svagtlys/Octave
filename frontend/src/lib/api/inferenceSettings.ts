@@ -1,0 +1,48 @@
+// Inference engine settings API surface (issue #57). Mirrors the backend
+// contract in backend/src/octave/routes/settings_inference.py. The API key
+// never crosses the wire inbound — GET exposes only api_key_set (no key
+// material, not even a hint); a blank api_key on update keeps the stored
+// key, and only clear_api_key removes it.
+import { get, put } from './client';
+
+export interface InferenceConfig {
+  source: 'db' | 'env';
+  adapter: string;
+  base_url: string;
+  default_model: string | null;
+  api_key_set: boolean;
+}
+
+export interface UpdateInferenceConfigInput {
+  adapter: string;
+  base_url: string;
+  default_model: string | null;
+  /** Omitted or empty = keep the stored key. */
+  api_key?: string | null;
+  clear_api_key?: boolean;
+}
+
+export interface ModelOption {
+  id: string;
+  owned_by: string | null;
+}
+
+export async function fetchInferenceSettings(): Promise<InferenceConfig> {
+  return get<InferenceConfig>('/api/settings/inference');
+}
+
+export async function updateInferenceSettings(
+  input: UpdateInferenceConfigInput
+): Promise<InferenceConfig> {
+  return put<InferenceConfig>('/api/settings/inference', input);
+}
+
+export async function fetchInferenceModels(): Promise<ModelOption[]> {
+  const res = await get<{ models: ModelOption[] }>('/api/settings/inference/models');
+  return res.models;
+}
+
+export async function fetchInferenceAdapters(): Promise<string[]> {
+  const res = await get<{ adapters: string[] }>('/api/settings/inference/adapters');
+  return res.adapters;
+}

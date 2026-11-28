@@ -43,6 +43,23 @@ const summariesMocks = vi.hoisted(() => ({
   refreshSessionSummary: vi.fn(),
 }));
 vi.mock('../src/lib/api/summaries', () => summariesMocks);
+// The /settings route mounts SettingsView -> inferenceSettings API; keep it
+// hermetic with a fixed env-source config.
+const inferenceSettingsMocks = vi.hoisted(() => ({
+  fetchInferenceSettings: vi.fn(),
+  fetchInferenceAdapters: vi.fn(),
+  fetchInferenceModels: vi.fn(),
+  updateInferenceSettings: vi.fn(),
+}));
+vi.mock('../src/lib/api/inferenceSettings', () => inferenceSettingsMocks);
+vi.mocked(inferenceSettingsMocks.fetchInferenceSettings).mockResolvedValue({
+  source: 'env',
+  adapter: 'openai',
+  base_url: 'http://localhost:11434/v1',
+  default_model: null,
+  api_key_set: false,
+});
+vi.mocked(inferenceSettingsMocks.fetchInferenceAdapters).mockResolvedValue(['openai']);
 vi.mocked(summariesMocks.fetchSessionSummaries).mockResolvedValue({
   items: [],
   total: 0,
@@ -104,9 +121,10 @@ describe('App routing', () => {
     ).toBeNull();
   });
 
-  it('renders the Settings placeholder at /settings', async () => {
+  it('renders the inference engine settings panel at /settings', async () => {
     renderAt('/settings');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Settings' })).toBeDefined();
+    expect(await screen.findByText('Inference Engine')).toBeDefined();
+    expect(await screen.findByLabelText('Endpoint URL')).toBeDefined();
   });
 
   it('renders the conversation hub at /sessions with sessions listed', async () => {

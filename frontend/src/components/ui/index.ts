@@ -16,6 +16,8 @@ export { Checkbox } from './Checkbox';
 export type { CheckboxProps } from './Checkbox';
 export { Select } from './Select';
 export type { SelectProps, SelectOption } from './Select';
+export { Combobox } from './Combobox';
+export type { ComboboxProps } from './Combobox';
 export { Field } from './Field';
 export type { FieldProps } from './Field';
 export { Card } from './Card';

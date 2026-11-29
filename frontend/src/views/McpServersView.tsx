@@ -144,24 +144,35 @@ export default function McpServersView() {
         </p>
       )}
       {state === 'ready' && servers.length > 0 && (
-        <ul className={styles.list}>
-          {servers.map((server) => (
-            <li key={server.id} className={styles.row}>
-              <div className={styles.rowMain}>
-                <span className={styles.name}>{server.name}</span>
-                {server.state === 'crashed' && server.last_error !== null && (
-                  <span className={styles.errorText}>{server.last_error}</span>
-                )}
-              </div>
-              <span className={styles.badges}>
-                <Badge tone="neutral">{server.transport}</Badge>
-                <Badge tone={STATUS_META[server.state].tone}>
-                  {STATUS_META[server.state].label}
-                </Badge>
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* The pill describes Octave's connector to the server, not the
+              server's own health (spec §1): "Stopped" = Octave isn't
+              running it, not "the server is down". */}
+          <p className={styles.status}>
+            Status reflects Octave&rsquo;s connection to each server, not the server itself.
+          </p>
+          <ul className={styles.list}>
+            {servers.map((server) => (
+              <li key={server.id} className={styles.row}>
+                <div className={styles.rowMain}>
+                  <span className={styles.name}>{server.name}</span>
+                  {server.state === 'crashed' && server.last_error !== null && (
+                    <span className={styles.errorText}>{server.last_error}</span>
+                  )}
+                </div>
+                <span className={styles.badges}>
+                  <Badge tone="neutral">{server.transport}</Badge>
+                  <Badge
+                    tone={STATUS_META[server.state].tone}
+                    title={`Octave connection: ${STATUS_META[server.state].label}`}
+                  >
+                    {STATUS_META[server.state].label}
+                  </Badge>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </Card>
   );

@@ -64,6 +64,15 @@ describe('McpServersView', () => {
     expect(screen.getByText('http')).toBeTruthy();
   });
 
+  it('clarifies the status reflects Octave\u2019s connection, not the server itself', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    expect(
+      await screen.findByText(/Octave\u2019s connection/i)
+    ).toBeTruthy();
+    expect(screen.getByTitle('Octave connection: Connected')).toBeTruthy();
+  });
+
   it('shows last_error only on crashed rows', async () => {
     api.fetchMcpServers.mockResolvedValue([
       server({ state: 'crashed', last_error: 'connection refused' }),

@@ -43,3 +43,29 @@ participant may read but not destroy. Child rows (`session_participants`,
 `events`, `agent_instances`, child sessions) are removed by FK cascade.
 `204` empty body on success. Errors: `401` unauthenticated, `404` unknown
 session (repeat delete included), `403` caller is not the owner.
+
+## MCP Fleet
+
+### `POST /api/mcp/servers/sync`
+
+Reconcile the live MCP fleet with the persisted `mcp_servers` rows: start
+newly enabled servers, stop+unregister removed/disabled ones, re-register
+changed ones, rename in place — no restart. Owner-only. Read-only on the
+DB: it applies what is already persisted.
+
+Response `200` (ids only; configs carry secrets and never appear):
+
+```json
+{
+  "started": ["id1"],
+  "stopped": [],
+  "replaced": [],
+  "renamed": [],
+  "unchanged": ["id2"],
+  "skipped": [],
+  "failed": []
+}
+```
+
+`503` when no MCP fleet is configured. Corrupt rows land in `skipped`;
+per-server failures in `failed` (the rest of the sync proceeds).

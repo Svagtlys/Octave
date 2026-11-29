@@ -404,3 +404,21 @@ class TestRuntimeMutation:
             await manager.retire("a")
         assert manager.status() == []
         await manager.stop_all()
+
+    async def test_rename_updates_name_without_reconnect(self) -> None:
+        manager, factory = make_manager("a")
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        manager.rename("a", "Renamed")
+        assert manager.status_of("a").name == "Renamed"
+        assert factory.clients[0].aclose_calls == 0  # no reconnect
+        await manager.stop_all()
+
+    async def test_rename_unknown_id_raises(self) -> None:
+        manager, _factory = make_manager("a")
+        with pytest.raises(McpConfigError, match="unknown"):
+            manager.rename("nope", "x")
+
+    def test_fleet_configs_snapshots_registered(self) -> None:
+        manager, _factory = make_manager("a")
+        assert manager.fleet_configs() == {"a": _CONFIG}

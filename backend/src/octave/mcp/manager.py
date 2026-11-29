@@ -181,6 +181,22 @@ class McpServerManager:
         """Snapshot of one server."""
         return self._status_of(self._require(id))
 
+    def rename(self, id: str, name: str) -> None:
+        """In-place display-name update for name-only config edits (#172).
+
+        No state transition, no reconnect — the supervisor never learns.
+        """
+        rec = self._require(id)
+        rec.name = name
+
+    def fleet_configs(self) -> dict[str, ServerConfig]:
+        """id→config snapshot for the runtime sync diff (#172).
+
+        mcp-plane internal only: configs carry ``env``/``headers`` secrets
+        and must never be serialized to HTTP.
+        """
+        return {rec.id: rec.config for rec in self._servers.values()}
+
     def _require(self, id: str) -> _ManagedServer:
         rec = self._servers.get(id)
         if rec is None:

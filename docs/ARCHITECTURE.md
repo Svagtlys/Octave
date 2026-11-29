@@ -76,6 +76,7 @@ Implements the Model Context Protocol client, enabling Octave to discover, manag
 - **Tool Execution Engine** — Invokes tools with arguments, handles responses and errors, enforces timeouts *(shipped: `ToolRegistry.call_tool` — `(server_id, tool_name)` surface forwarding to `McpClient.call_tool`; timeout/RPC/connection semantics stay the client's, PR #98)*
 - **Schema Translation** — Converts MCP `inputSchema` into the provider-native `tools` array format with `mcp__<server>__<tool>` dedupe and reverse routing *(shipped: `octave.tools.translate_tools` — pure translation into `octave.inference` `ToolDefinition`s carried on `CompletionRequest.tools`, PR #100; response-side `tool_calls` parsing shipped with the agent loop, PR #103)*
 - **Configuration Persistence** — Stores server connection configs in the unified database
+- **Runtime Fleet Reconciliation** — `POST /api/mcp/servers/sync` diffs the persisted `mcp_servers` rows against the live fleet and applies add/retire/replace/rename without restart *(shipped: `octave.mcp.sync.FleetSynchronizer` over manager verbs `add`/`retire`/`rename` + registry `attach`/`detach`; supervisor stops stay cooperative, ADR 0002 reverses #21's hot-reload carve-out, PR #173)*
 - **Tool Tagging System** — Labels tools with internal Octave tags (e.g., `context_retrieval`, `file_operations`) used by the Context Manager for vault population
 - **Tool Re-naming / Re-describing** — Maps custom agent-facing names and descriptions to underlying MCP tool identifiers, improving clarity for the agent without modifying the MCP server
 

@@ -6,12 +6,7 @@
 import { get, post } from './client';
 
 export type McpServerState =
-  | 'disabled'
-  | 'stopped'
-  | 'starting'
-  | 'connected'
-  | 'restarting'
-  | 'crashed';
+  'disabled' | 'stopped' | 'starting' | 'connected' | 'restarting' | 'crashed';
 
 export interface McpServerView {
   id: string;

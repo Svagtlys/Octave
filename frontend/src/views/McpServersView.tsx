@@ -95,12 +95,7 @@ export default function McpServersView() {
   return (
     <Card>
       <div className={styles.actions}>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={refresh}
-          disabled={state === 'loading'}
-        >
+        <Button variant="secondary" size="sm" onClick={refresh} disabled={state === 'loading'}>
           Refresh
         </Button>
         {isOwner && (

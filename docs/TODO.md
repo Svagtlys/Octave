@@ -27,7 +27,7 @@
 
 ## UI — MCP Connector View
 
-- [ ] 1. Build MCP server list view (connected servers, status indicators)
+- [x] 1. Build MCP server list view (connected servers, status indicators) — PR #171
 - [ ] 2. Create MCP server add/edit/remove UI (configuration form, connection testing)
 - [ ] 3. Build MCP tool explorer (browse available tools per server, view tool schemas)
 - [ ] 4. Add MCP tool invocation interface (manual tool testing/debugging UI)

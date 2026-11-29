@@ -52,6 +52,14 @@ const inferenceSettingsMocks = vi.hoisted(() => ({
   updateInferenceSettings: vi.fn(),
 }));
 vi.mock('../src/lib/api/inferenceSettings', () => inferenceSettingsMocks);
+// The /mcp route mounts McpServersView -> mcpServers API; keep it hermetic
+// with an empty fleet.
+const mcpServersMocks = vi.hoisted(() => ({
+  fetchMcpServers: vi.fn(),
+  syncMcpServers: vi.fn(),
+}));
+vi.mock('../src/lib/api/mcpServers', () => mcpServersMocks);
+vi.mocked(mcpServersMocks.fetchMcpServers).mockResolvedValue([]);
 vi.mocked(inferenceSettingsMocks.fetchInferenceSettings).mockResolvedValue({
   source: 'env',
   adapter: 'openai',
@@ -108,9 +116,11 @@ describe('App routing', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Vault' })).toBeDefined();
   });
 
-  it('renders the MCP placeholder at /mcp', async () => {
+  it('renders the MCP server list view at /mcp', async () => {
     renderAt('/mcp');
-    expect(await screen.findByRole('heading', { level: 2, name: 'MCP Servers' })).toBeDefined();
+    // TopBar renders the route title (h1); the view fetches the fleet.
+    expect(await screen.findByRole('heading', { level: 1, name: 'MCP Servers' })).toBeDefined();
+    expect(mcpServersMocks.fetchMcpServers).toHaveBeenCalled();
   });
 
   it('renders the Agents result viewer at /agents', async () => {

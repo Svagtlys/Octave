@@ -6,6 +6,7 @@ app.state — sync semantics are covered by tests/mcp/test_sync.py; this file
 pins the HTTP contract (auth, 503, shape, rows passed through).
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest_asyncio
@@ -16,12 +17,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from octave.auth.config import AuthSettings
 from octave.auth.passwords import DummyHasher
 from octave.db._bootstrap import create_sqlite_engine
-from octave.db.models import Base, User
-from octave.mcp.config import StdioConfig
+from octave.db.models import Base, McpServer, User
+from octave.mcp.config import HttpConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore
+from octave.mcp.manager import ServerStatus
 from octave.mcp.sync import SyncReport
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
+from octave.routes.mcp_servers import McpServerView, _merge_server_views
 from octave.routes.mcp_servers import router as mcp_router
 
 
@@ -152,3 +155,177 @@ async def test_sync_persists_nothing(app_and_factory) -> None:
         assert (await client.post("/api/mcp/servers/sync")).status_code == 200
     async with factory() as session:
         assert len(await McpConfigStore(session).list_rows()) == 1
+
+
+# --- GET /api/mcp/servers: merge derivation (issue #47) ---
+
+
+def _row(id_: str, *, enabled: bool = True, transport: str = "stdio") -> McpServer:
+    """Detached ORM row — merge only reads attributes, no session needed."""
+    return McpServer(
+        id=id_,
+        name=id_.title(),
+        enabled=enabled,
+        transport=transport,
+        command="cmd" if transport == "stdio" else None,
+        url="http://x" if transport == "http" else None,
+    )
+
+
+def _status(
+    id_: str, state: str = "connected", last_error: str | None = None
+) -> ServerStatus:
+    return ServerStatus(
+        id=id_,
+        name=id_.title(),
+        state=state,  # type: ignore[arg-type]
+        transport="stdio",
+        restart_count=0,
+        consecutive_failures=0,
+        last_error=last_error,
+        last_state_change=datetime.now(UTC),
+    )
+
+
+def test_merge_disabled_row_wins_over_fleet_state() -> None:
+    views = _merge_server_views(
+        [_row("a", enabled=False)], [_status("a", "connected")]
+    )
+    assert views == [
+        McpServerView(
+            id="a", name="A", transport="stdio", enabled=False,
+            state="disabled", last_error=None,
+        )
+    ]
+
+
+def test_merge_enabled_without_fleet_entry_is_stopped() -> None:
+    views = _merge_server_views([_row("a")], [])
+    assert views[0].state == "stopped"
+    assert views[0].last_error is None
+
+
+def test_merge_enabled_with_fleet_entry_passes_state_and_error() -> None:
+    views = _merge_server_views(
+        [_row("a")], [_status("a", "crashed", last_error="boom")]
+    )
+    assert views[0].state == "crashed"
+    assert views[0].last_error == "boom"
+
+
+def test_merge_disabled_row_keeps_fleet_last_error_when_present() -> None:
+    views = _merge_server_views(
+        [_row("a", enabled=False)], [_status("a", "crashed", last_error="boom")]
+    )
+    assert views[0].state == "disabled"
+    assert views[0].last_error == "boom"
+
+
+def test_merge_preserves_row_order_and_skips_fleet_only_ids() -> None:
+    """Rows drive the list; fleet-only ids (no DB row) are not listed."""
+    views = _merge_server_views(
+        [_row("b"), _row("a", transport="http")],
+        [_status("ghost"), _status("b", "restarting")],
+    )
+    assert [v.id for v in views] == ["b", "a"]
+    assert views[0].state == "restarting"
+    assert views[1].transport == "http"
+
+
+class StubManager:
+    def __init__(self, statuses: list[ServerStatus]) -> None:
+        self._statuses = statuses
+
+    def status(self) -> list[ServerStatus]:
+        return list(self._statuses)
+
+
+async def test_list_servers_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_manager = StubManager([])
+    async with await _client(app) as client:
+        response = await client.get("/api/mcp/servers")
+    assert response.status_code == 401
+
+
+async def test_list_servers_member_readable(app_and_factory) -> None:
+    """Visibility for members (inference-settings GET precedent); only
+    sync (mutation) stays owner-gated."""
+    app, factory = app_and_factory
+    app.state.mcp_manager = StubManager([])
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.get("/api/mcp/servers")
+    assert response.status_code == 200
+
+
+async def test_list_servers_without_manager_503(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers")
+    assert response.status_code == 503
+
+
+async def test_list_servers_derivation_over_http(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        store = McpConfigStore(session)
+        alpha = await store.create(name="alpha", config=StdioConfig(command="a"))
+        await store.create(name="beta", config=StdioConfig(command="b"))
+        await store.create(
+            name="gamma", config=StdioConfig(command="g"), enabled=False
+        )
+        delta = await store.create(
+            name="delta", config=StdioConfig(command="d"), enabled=False
+        )
+        await session.commit()
+    # Fleet statuses are keyed by row id (sync registers by row.id, #172).
+    app.state.mcp_manager = StubManager(
+        [
+            _status(alpha.id, "connected"),
+            _status(delta.id, "crashed", last_error="connection refused"),
+        ]
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers")
+    assert response.status_code == 200
+    by_name = {s["name"]: s for s in response.json()["servers"]}
+    assert by_name["alpha"]["state"] == "connected"
+    assert by_name["beta"]["state"] == "stopped"
+    assert by_name["gamma"]["state"] == "disabled"
+    assert by_name["delta"]["state"] == "disabled"
+    assert by_name["delta"]["last_error"] == "connection refused"
+
+
+async def test_list_servers_never_serializes_secrets(app_and_factory) -> None:
+    app, factory = app_and_factory
+    app.state.mcp_manager = StubManager([])
+    async with factory() as session:
+        await McpConfigStore(session).create(
+            name="httpd",
+            config=HttpConfig(
+                url="http://internal:9000",
+                headers={"Authorization": "Bearer topsecret"},
+            ),
+        )
+        await McpConfigStore(session).create(
+            name="stdiod", config=StdioConfig(command="srv", env={"TOKEN": "shhh"})
+        )
+        await session.commit()
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers")
+    body = response.text
+    assert "topsecret" not in body and "shhh" not in body
+    for server in response.json()["servers"]:
+        assert set(server) == {
+            "id",
+            "name",
+            "transport",
+            "enabled",
+            "state",
+            "last_error",
+        }

@@ -18,6 +18,7 @@ import SessionChatView from './views/SessionChatView';
 import SessionsHubView from './views/SessionsHubView';
 import AgentsView from './views/AgentsView';
 import SettingsView from './views/SettingsView';
+import McpServersView from './views/McpServersView';
 
 function NotFoundView() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -124,16 +125,12 @@ const vaultRoute = createRoute({
   ),
 });
 
+/** MCP fleet list view (issue #47): persisted servers + live status. */
 const mcpRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/mcp',
   staticData: { title: 'MCP Servers' },
-  component: () => (
-    <PlaceholderView
-      title="MCP Servers"
-      note="Server list, config, and tool explorer land in the MCP Connector UI issues."
-    />
-  ),
+  component: McpServersView,
 });
 
 const agentsRoute = createRoute({

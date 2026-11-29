@@ -6,6 +6,7 @@ app.state — sync semantics are covered by tests/mcp/test_sync.py; this file
 pins the HTTP contract (auth, 503, shape, rows passed through).
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest_asyncio
@@ -16,13 +17,18 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from octave.auth.config import AuthSettings
 from octave.auth.passwords import DummyHasher
 from octave.db._bootstrap import create_sqlite_engine
-from octave.db.models import Base, User
+from octave.db.models import Base, McpServer, User
 from octave.mcp.config import StdioConfig
 from octave.mcp.config_store import McpConfigStore
+from octave.mcp.manager import ServerStatus
 from octave.mcp.sync import SyncReport
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
-from octave.routes.mcp_servers import router as mcp_router
+from octave.routes.mcp_servers import (
+    McpServerView,
+    _merge_server_views,
+    router as mcp_router,
+)
 
 
 class RecordingSync:
@@ -152,3 +158,78 @@ async def test_sync_persists_nothing(app_and_factory) -> None:
         assert (await client.post("/api/mcp/servers/sync")).status_code == 200
     async with factory() as session:
         assert len(await McpConfigStore(session).list_rows()) == 1
+
+
+# --- GET /api/mcp/servers: merge derivation (issue #47) ---
+
+
+def _row(id_: str, *, enabled: bool = True, transport: str = "stdio") -> McpServer:
+    """Detached ORM row — merge only reads attributes, no session needed."""
+    return McpServer(
+        id=id_,
+        name=id_.title(),
+        enabled=enabled,
+        transport=transport,
+        command="cmd" if transport == "stdio" else None,
+        url="http://x" if transport == "http" else None,
+    )
+
+
+def _status(
+    id_: str, state: str = "connected", last_error: str | None = None
+) -> ServerStatus:
+    return ServerStatus(
+        id=id_,
+        name=id_.title(),
+        state=state,  # type: ignore[arg-type]
+        transport="stdio",
+        restart_count=0,
+        consecutive_failures=0,
+        last_error=last_error,
+        last_state_change=datetime.now(UTC),
+    )
+
+
+def test_merge_disabled_row_wins_over_fleet_state() -> None:
+    views = _merge_server_views(
+        [_row("a", enabled=False)], [_status("a", "connected")]
+    )
+    assert views == [
+        McpServerView(
+            id="a", name="A", transport="stdio", enabled=False,
+            state="disabled", last_error=None,
+        )
+    ]
+
+
+def test_merge_enabled_without_fleet_entry_is_stopped() -> None:
+    views = _merge_server_views([_row("a")], [])
+    assert views[0].state == "stopped"
+    assert views[0].last_error is None
+
+
+def test_merge_enabled_with_fleet_entry_passes_state_and_error() -> None:
+    views = _merge_server_views(
+        [_row("a")], [_status("a", "crashed", last_error="boom")]
+    )
+    assert views[0].state == "crashed"
+    assert views[0].last_error == "boom"
+
+
+def test_merge_disabled_row_keeps_fleet_last_error_when_present() -> None:
+    views = _merge_server_views(
+        [_row("a", enabled=False)], [_status("a", "crashed", last_error="boom")]
+    )
+    assert views[0].state == "disabled"
+    assert views[0].last_error == "boom"
+
+
+def test_merge_preserves_row_order_and_skips_fleet_only_ids() -> None:
+    """Rows drive the list; fleet-only ids (no DB row) are not listed."""
+    views = _merge_server_views(
+        [_row("b"), _row("a", transport="http")],
+        [_status("ghost"), _status("b", "restarting")],
+    )
+    assert [v.id for v in views] == ["b", "a"]
+    assert views[0].state == "restarting"
+    assert views[1].transport == "http"

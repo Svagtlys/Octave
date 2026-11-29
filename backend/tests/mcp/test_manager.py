@@ -361,3 +361,30 @@ class TestRuntimeMutation:
                 await manager.add(id="a", name="dupe", config=_CONFIG)
         finally:
             await manager.stop_all()
+
+    async def test_retire_removes_record_and_closes_client(self) -> None:
+        manager, factory = make_manager("a")
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        await manager.retire("a")
+        assert manager.status() == []
+        assert factory.clients[0].aclose_calls >= 1
+        with pytest.raises(McpConfigError, match="unknown"):
+            manager.status_of("a")
+        with pytest.raises(McpConfigError, match="unknown"):
+            manager.get_client("a")
+        await manager.stop_all()
+
+    async def test_retire_unspawned_record_removes_immediately(self) -> None:
+        manager, _factory = make_manager("a")  # registered, never started
+        await manager.retire("a")
+        assert manager.status() == []
+
+    async def test_double_retire_raises(self) -> None:
+        manager, _factory = make_manager("a")
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        await manager.retire("a")
+        with pytest.raises(McpConfigError, match="unknown"):
+            await manager.retire("a")
+        await manager.stop_all()

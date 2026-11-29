@@ -81,6 +81,14 @@ class _ManagedServer:
     stop_requested: bool = False
     """Cooperative stop flag; checked at every park point and loop head."""
 
+    spawned: bool = False
+    """True once ``start()`` has scheduled the supervisor; retire of a
+    never-spawned record removes it without awaiting a dead event."""
+
+    stopped: anyio.Event = field(default_factory=anyio.Event)
+    """Set by ``_supervise``'s finally; ``retire()`` awaits it so removal
+    happens only after the client's ``aclose()`` completed."""
+
     stable_deadline: float = 0.0
     """anyio clock time after which the failure counter may reset."""
 
@@ -235,6 +243,8 @@ class McpServerManager:
             raise McpError(f"server {id} already started (state={rec.state})")
         rec.stop_requested = False
         rec.wake = anyio.Event()  # drop any wake signal from a prior run
+        rec.stopped = anyio.Event()  # fresh per supervisor run
+        rec.spawned = True
         self._task_group.start_soon(self._supervise, rec)
 
     async def stop(self, id: str) -> None:
@@ -251,6 +261,22 @@ class McpServerManager:
         rec = self._require(id)
         rec.stop_requested = True
         rec.wake.set()
+
+    async def retire(self, id: str) -> None:
+        """Cooperative stop, AWAITED, then removal of the record (#172).
+
+        Same cooperative mechanism as ``stop()`` — no cross-task
+        cancellation. Unlike ``stop()``, this awaits the supervisor's
+        teardown (the ``stopped`` event its ``finally`` sets) before
+        deleting the record, so afterwards ``get_client``/``status_of``
+        raise ``McpConfigError`` and the id is free for ``add()``.
+        """
+        rec = self._require(id)
+        rec.stop_requested = True
+        rec.wake.set()
+        if rec.spawned:
+            await rec.stopped.wait()
+        del self._servers[id]
 
     async def restart(self, id: str) -> None:
         """Supervisor-driven restart cycle; resets the failure counter.
@@ -284,6 +310,7 @@ class McpServerManager:
             except Exception:
                 logger.exception("MCP teardown failed | id=%s", rec.id)
             self._set_state(rec, "stopped")
+            rec.stopped.set()
 
     async def _run_server_loop(self, rec: _ManagedServer) -> None:
         """Supervision loop — the sole caller of rec.client lifecycle methods.

@@ -85,7 +85,10 @@ class FleetSynchronizer:
         to_rename = [
             i
             for i, e in desired.items()
-            if e.enabled and i in live and i not in to_replace and live[i].name != e.name
+            if e.enabled
+            and i in live
+            and i not in to_replace
+            and live[i].name != e.name
         ]
         touched = set(to_stop) | set(to_replace) | set(to_add) | set(to_rename)
         unchanged = [i for i in live if i not in touched]

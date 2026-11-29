@@ -13,7 +13,7 @@ from octave.mcp.errors import McpError
 from octave.mcp.manager import McpServerManager
 from octave.mcp.registry import ToolRegistry
 from octave.mcp.sync import FleetSynchronizer, SyncReport
-from tests.mcp.test_manager import FAST, FakeFactory, _CONFIG, wait_for
+from tests.mcp.test_manager import _CONFIG, FAST, FakeFactory, wait_for
 
 
 def _row(
@@ -87,7 +87,7 @@ async def test_replace_on_config_change() -> None:
         assert report.replaced == ("a",)
         assert len(h.factory.clients) == 2  # a fresh client was built
         assert h.factory.clients[0].aclose_calls >= 1  # old one closed
-        status = await _wait_state(h.manager, "a", "connected")
+        await _wait_state(h.manager, "a", "connected")
         assert h.manager.fleet_configs()["a"] == StdioConfig(command="new-binary")
 
 

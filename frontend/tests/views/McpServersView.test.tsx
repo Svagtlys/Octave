@@ -64,13 +64,14 @@ describe('McpServersView', () => {
     expect(screen.getByText('http')).toBeTruthy();
   });
 
-  it('clarifies the status reflects Octave\u2019s connection, not the server itself', async () => {
+  it('labels the status column as Octave connector status', async () => {
     api.fetchMcpServers.mockResolvedValue([server()]);
     render(<McpServersView />);
     expect(
-      await screen.findByText(/Octave\u2019s connection/i)
+      await screen.findByRole('columnheader', { name: 'Octave connector status' })
     ).toBeTruthy();
-    expect(screen.getByTitle('Octave connection: Connected')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Server' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Transport' })).toBeTruthy();
   });
 
   it('shows last_error only on crashed rows', async () => {

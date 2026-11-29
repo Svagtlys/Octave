@@ -144,35 +144,38 @@ export default function McpServersView() {
         </p>
       )}
       {state === 'ready' && servers.length > 0 && (
-        <>
-          {/* The pill describes Octave's connector to the server, not the
-              server's own health (spec §1): "Stopped" = Octave isn't
-              running it, not "the server is down". */}
-          <p className={styles.status}>
-            Status reflects Octave&rsquo;s connection to each server, not the server itself.
-          </p>
-          <ul className={styles.list}>
+        // The status column describes Octave's connector to the server, not
+        // the server's own health (spec §1): "Stopped" = Octave isn't
+        // running it, not "the server is down" — hence the column header.
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th className={styles.thServer}>Server</th>
+              <th className={styles.thTransport}>Transport</th>
+              <th className={styles.thStatus}>Octave connector status</th>
+            </tr>
+          </thead>
+          <tbody>
             {servers.map((server) => (
-              <li key={server.id} className={styles.row}>
-                <div className={styles.rowMain}>
+              <tr key={server.id} className={styles.row}>
+                <td className={styles.cellServer}>
                   <span className={styles.name}>{server.name}</span>
                   {server.state === 'crashed' && server.last_error !== null && (
                     <span className={styles.errorText}>{server.last_error}</span>
                   )}
-                </div>
-                <span className={styles.badges}>
+                </td>
+                <td className={styles.cellTransport}>
                   <Badge tone="neutral">{server.transport}</Badge>
-                  <Badge
-                    tone={STATUS_META[server.state].tone}
-                    title={`Octave connection: ${STATUS_META[server.state].label}`}
-                  >
+                </td>
+                <td className={styles.cellStatus}>
+                  <Badge tone={STATUS_META[server.state].tone}>
                     {STATUS_META[server.state].label}
                   </Badge>
-                </span>
-              </li>
+                </td>
+              </tr>
             ))}
-          </ul>
-        </>
+          </tbody>
+        </table>
       )}
     </Card>
   );

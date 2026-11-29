@@ -36,38 +36,50 @@
   font-size: var(--font-sm);
 }
 
-.list {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  text-align: left;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--color-text-dim);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
 }
 
 .row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
   background: var(--color-bg-deep);
 }
 
-.rowMain {
+.thServer,
+.cellServer {
+  min-width: 0;
+}
+
+.thTransport,
+.cellTransport,
+.thStatus,
+.cellStatus {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.cellServer {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
 }
 
 .name {
   font-size: var(--font-md);
   font-weight: 600;
-}
-
-.badges {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
 }

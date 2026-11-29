@@ -221,25 +221,27 @@ async def _handle_user_message(
             return
         pre_max = await _max_seq(db, session_id)
         sink = _HubStreamSink(hub, session_id)
-        # Chat works out of the box: the built-in Octave agent follows the
-        # live engine config, so a saved inference settings panel is enough
-        # for a reply — no agent management required.
-        adapter_config = getattr(adapter, "config", None)
-        await ensure_default_agent(
-            db,
-            adapter_name=getattr(app.state, "inference_adapter_name", None)
-            or getattr(adapter_config, "adapter", ""),
-            model=getattr(adapter_config, "default_model", None),
-            session_id=session_id,
-        )
-        router = build_message_router(
-            db,
-            adapter=adapter,
-            tool_registry=registry,
-            adapter_name=getattr(app.state, "inference_adapter_name", None),
-            stream_sink=sink,
-        )
         try:
+            # Chat works out of the box: the built-in Octave agent follows the
+            # live engine config, so a saved inference settings panel is enough
+            # for a reply — no agent management required.
+            adapter_config = getattr(adapter, "config", None)
+            await ensure_default_agent(
+                db,
+                adapter_name=str(
+                    getattr(app.state, "inference_adapter_name", None)
+                    or getattr(adapter_config, "adapter", "")
+                ),
+                model=getattr(adapter_config, "default_model", None),
+                session_id=session_id,
+            )
+            router = build_message_router(
+                db,
+                adapter=adapter,
+                tool_registry=registry,
+                adapter_name=getattr(app.state, "inference_adapter_name", None),
+                stream_sink=sink,
+            )
             outcome = await router.deliver(
                 session_id, author_participant_id=participant.id, content=content
             )

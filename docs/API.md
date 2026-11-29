@@ -46,6 +46,36 @@ session (repeat delete included), `403` caller is not the owner.
 
 ## MCP Fleet
 
+### `GET /api/mcp/servers`
+
+List every persisted MCP server merged with live fleet state (issue #47).
+Any authenticated user (reading is visibility; `sync` below stays
+owner-only). Read-only — no commit.
+
+Response `200` (`env`/`headers`/`command`/`url` never serialize — the view
+model is the redaction boundary, ADR 0002):
+
+```json
+{
+  "servers": [
+    {
+      "id": "abc123",
+      "name": "Alpha",
+      "transport": "stdio",
+      "enabled": true,
+      "state": "connected",
+      "last_error": null
+    }
+  ]
+}
+```
+
+`state` derivation: `enabled=false` → `disabled`; enabled with no fleet
+entry → `stopped`; otherwise the manager's live state
+(`starting`/`connected`/`restarting`/`crashed`). Fleet-only ids (explicit
+`configs=` boots without a row) are not listed — the DB is the source of
+truth. Errors: `401` unauthenticated, `503` when no MCP fleet is configured.
+
 ### `POST /api/mcp/servers/sync`
 
 Reconcile the live MCP fleet with the persisted `mcp_servers` rows: start

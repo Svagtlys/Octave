@@ -10,8 +10,9 @@ from fastapi import HTTPException, Request
 
 from octave.mcp.manager import McpServerManager
 from octave.mcp.registry import ToolRegistry
+from octave.mcp.sync import FleetSynchronizer
 
-__all__ = ["get_mcp_manager", "get_tool_registry"]
+__all__ = ["get_mcp_manager", "get_mcp_sync", "get_tool_registry"]
 
 
 async def get_mcp_manager(request: Request) -> McpServerManager:
@@ -40,3 +41,17 @@ async def get_tool_registry(request: Request) -> ToolRegistry:
             status_code=503, detail="MCP tool registry not configured"
         )
     return registry
+
+
+async def get_mcp_sync(request: Request) -> FleetSynchronizer:
+    """Resolve the app-wide synchronizer from ``app.state.mcp_sync``.
+
+    Raises 503 while no MCP fleet is configured (same posture as
+    get_mcp_manager).
+    """
+    sync: FleetSynchronizer | None = getattr(request.app.state, "mcp_sync", None)
+    if sync is None:
+        raise HTTPException(
+            status_code=503, detail="MCP fleet sync not configured"
+        )
+    return sync

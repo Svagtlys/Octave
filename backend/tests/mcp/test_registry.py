@@ -17,6 +17,7 @@ from octave.mcp.client import McpClient
 from octave.mcp.errors import (
     McpConfigError,
     McpConnectionError,
+    McpError,
     McpNotConnectedError,
     McpRpcError,
     McpTimeoutError,
@@ -367,3 +368,66 @@ async def test_refresh_all_covers_every_server_and_isolates_failures() -> None:
     assert inventories["s2"].last_error == "boom"  # failure isolated, s1 intact
     assert good.list_tools_calls >= 1
     assert bad.list_tools_calls >= 1
+
+
+# -- attach / detach (issue #172 runtime sync) ---------------------------------
+
+
+async def test_attach_spawns_listener_for_hot_added_server() -> None:
+    manager = FakeManager()
+    registry = ToolRegistry(manager=manager)
+    await registry.start()  # attaches whatever exists at start
+    client = manager.add("s2", name="Two")  # hot-added after boot
+    registry.attach("s2")
+    await anyio.sleep(0.05)  # let the listener subscribe
+    client.notify(TOOLS_LIST_CHANGED)
+    await wait_for(lambda: client.list_tools_calls >= 1)
+    await registry.stop()
+
+
+def test_attach_before_start_raises() -> None:
+    registry = ToolRegistry(manager=FakeManager())
+    with pytest.raises(McpError):
+        registry.attach("s1")
+
+
+async def test_attach_is_idempotent() -> None:
+    manager = FakeManager()
+    manager.add("s1", name="One")
+    registry = ToolRegistry(manager=manager)
+    await registry.start()
+    registry.attach("s1")  # already attached by start(): must not double-spawn
+    assert list(registry._listeners) == ["s1"]
+    await registry.stop()
+
+
+async def test_detach_stops_listener_and_evicts_cache() -> None:
+    manager = FakeManager()
+    client = manager.add("s1", name="One")
+    registry = ToolRegistry(manager=manager)
+    await registry.start()
+    await anyio.sleep(0.1)  # warm-up refresh + listener subscription
+    registry.detach("s1")
+    await anyio.sleep(0.1)
+    baseline = client.list_tools_calls
+    client.notify(TOOLS_LIST_CHANGED)  # must no longer refresh
+    await anyio.sleep(0.1)
+    assert client.list_tools_calls == baseline
+    assert "s1" not in registry._entries
+    await registry.stop()
+
+
+async def test_detach_before_listener_starts_is_safe() -> None:
+    manager = FakeManager()
+    registry = ToolRegistry(manager=manager)
+    await registry.start()
+    registry.attach("s2")
+    registry.detach("s2")  # cancel before the task ever runs
+    await anyio.sleep(0.1)  # must not raise or hang
+    await registry.stop()
+
+
+def test_detach_before_start_raises() -> None:
+    registry = ToolRegistry(manager=FakeManager())
+    with pytest.raises(McpError):
+        registry.detach("s1")

@@ -334,3 +334,91 @@ class TestProbeAndStabilization:
             )
         finally:
             await manager.stop_all()
+
+
+class TestRuntimeMutation:
+    async def test_add_spawns_supervisor_and_connects(self) -> None:
+        manager, factory = make_manager("a")
+        await manager.start_all()
+        try:
+            await manager.add(id="b", name="Server B", config=_CONFIG)
+            status = await wait_for(manager, "b", lambda s: s.state == "connected")
+            assert status.name == "Server B"
+            assert len(factory.clients) == 2  # built by the client factory
+        finally:
+            await manager.stop_all()
+
+    async def test_add_before_start_all_raises(self) -> None:
+        manager, _factory = make_manager()
+        with pytest.raises(McpError):
+            await manager.add(id="b", name="b", config=_CONFIG)
+
+    async def test_add_duplicate_id_raises(self) -> None:
+        manager, _factory = make_manager("a")
+        await manager.start_all()
+        try:
+            with pytest.raises(McpConfigError, match="duplicate"):
+                await manager.add(id="a", name="dupe", config=_CONFIG)
+        finally:
+            await manager.stop_all()
+
+    async def test_retire_removes_record_and_closes_client(self) -> None:
+        manager, factory = make_manager("a")
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        await manager.retire("a")
+        assert manager.status() == []
+        assert factory.clients[0].aclose_calls >= 1
+        with pytest.raises(McpConfigError, match="unknown"):
+            manager.status_of("a")
+        with pytest.raises(McpConfigError, match="unknown"):
+            manager.get_client("a")
+        await manager.stop_all()
+
+    async def test_retire_unspawned_record_removes_immediately(self) -> None:
+        manager, _factory = make_manager("a")  # registered, never started
+        await manager.retire("a")
+        assert manager.status() == []
+
+    async def test_double_retire_raises(self) -> None:
+        manager, _factory = make_manager("a")
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        await manager.retire("a")
+        with pytest.raises(McpConfigError, match="unknown"):
+            await manager.retire("a")
+        await manager.stop_all()
+
+    async def test_retire_during_backoff_does_not_wait_out_delay(self) -> None:
+        slow = McpSettings(restart_base_delay_seconds=10.0, restart_max_attempts=99)
+        factory = FakeFactory()
+        manager = McpServerManager(
+            settings=slow, client_factory=fail_after_first(factory)
+        )
+        manager.register(id="a", name="a", config=_CONFIG)
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        factory.clients[0].die()  # supervisor enters backoff; retries fail
+        await wait_for(manager, "a", lambda s: s.state == "restarting")
+        with anyio.fail_after(2.0):  # 10s delay must be wake-interrupted
+            await manager.retire("a")
+        assert manager.status() == []
+        await manager.stop_all()
+
+    async def test_rename_updates_name_without_reconnect(self) -> None:
+        manager, factory = make_manager("a")
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        manager.rename("a", "Renamed")
+        assert manager.status_of("a").name == "Renamed"
+        assert factory.clients[0].aclose_calls == 0  # no reconnect
+        await manager.stop_all()
+
+    async def test_rename_unknown_id_raises(self) -> None:
+        manager, _factory = make_manager("a")
+        with pytest.raises(McpConfigError, match="unknown"):
+            manager.rename("nope", "x")
+
+    def test_fleet_configs_snapshots_registered(self) -> None:
+        manager, _factory = make_manager("a")
+        assert manager.fleet_configs() == {"a": _CONFIG}

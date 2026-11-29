@@ -26,6 +26,7 @@ from octave.mcp.config_store import McpConfigStore, to_server_config
 from octave.mcp.errors import McpConfigError
 from octave.mcp.manager import ClientFactory, McpServerManager
 from octave.mcp.registry import ToolRegistry
+from octave.mcp.sync import FleetSynchronizer
 
 __all__ = ["mcp_lifespan"]
 
@@ -78,6 +79,8 @@ async def mcp_lifespan(
     registry = ToolRegistry(manager=manager)
     await registry.start()
     app.state.mcp_registry = registry
+    sync = FleetSynchronizer(manager=manager, registry=registry)
+    app.state.mcp_sync = sync
     logger.info("MCP manager ready: %s server(s)", len(entries))
     try:
         yield

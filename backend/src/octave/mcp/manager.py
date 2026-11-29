@@ -81,6 +81,14 @@ class _ManagedServer:
     stop_requested: bool = False
     """Cooperative stop flag; checked at every park point and loop head."""
 
+    spawned: bool = False
+    """True once ``start()`` has scheduled the supervisor; retire of a
+    never-spawned record removes it without awaiting a dead event."""
+
+    stopped: anyio.Event = field(default_factory=anyio.Event)
+    """Set by ``_supervise``'s finally; ``retire()`` awaits it so removal
+    happens only after the client's ``aclose()`` completed."""
+
     stable_deadline: float = 0.0
     """anyio clock time after which the failure counter may reset."""
 
@@ -128,6 +136,29 @@ class McpServerManager:
             client=self._client_factory(hook),
         )
 
+    async def add(self, *, id: str, name: str, config: ServerConfig) -> None:
+        """Runtime twin of ``register()`` — allowed after ``start_all()``.
+
+        Builds the record and spawns its supervisor on the live task group
+        (#172). ``register()`` stays frozen: boot-time registration order
+        and the manual task-group entry convention are untouched.
+        """
+        if self._task_group is None:
+            raise McpError("manager not started — call start_all() first")
+        if id in self._servers:
+            raise McpConfigError(f"duplicate server id: {id}")
+
+        def hook(reason: str) -> None:
+            self._on_lost(id, reason)
+
+        self._servers[id] = _ManagedServer(
+            id=id,
+            name=name,
+            config=config,
+            client=self._client_factory(hook),
+        )
+        await self.start(id)
+
     def _on_lost(self, id: str, reason: str) -> None:
         """Client hook: record the signal, wake the supervisor.
 
@@ -149,6 +180,22 @@ class McpServerManager:
     def status_of(self, id: str) -> ServerStatus:
         """Snapshot of one server."""
         return self._status_of(self._require(id))
+
+    def rename(self, id: str, name: str) -> None:
+        """In-place display-name update for name-only config edits (#172).
+
+        No state transition, no reconnect — the supervisor never learns.
+        """
+        rec = self._require(id)
+        rec.name = name
+
+    def fleet_configs(self) -> dict[str, ServerConfig]:
+        """id→config snapshot for the runtime sync diff (#172).
+
+        mcp-plane internal only: configs carry ``env``/``headers`` secrets
+        and must never be serialized to HTTP.
+        """
+        return {rec.id: rec.config for rec in self._servers.values()}
 
     def _require(self, id: str) -> _ManagedServer:
         rec = self._servers.get(id)
@@ -212,6 +259,8 @@ class McpServerManager:
             raise McpError(f"server {id} already started (state={rec.state})")
         rec.stop_requested = False
         rec.wake = anyio.Event()  # drop any wake signal from a prior run
+        rec.stopped = anyio.Event()  # fresh per supervisor run
+        rec.spawned = True
         self._task_group.start_soon(self._supervise, rec)
 
     async def stop(self, id: str) -> None:
@@ -228,6 +277,22 @@ class McpServerManager:
         rec = self._require(id)
         rec.stop_requested = True
         rec.wake.set()
+
+    async def retire(self, id: str) -> None:
+        """Cooperative stop, AWAITED, then removal of the record (#172).
+
+        Same cooperative mechanism as ``stop()`` — no cross-task
+        cancellation. Unlike ``stop()``, this awaits the supervisor's
+        teardown (the ``stopped`` event its ``finally`` sets) before
+        deleting the record, so afterwards ``get_client``/``status_of``
+        raise ``McpConfigError`` and the id is free for ``add()``.
+        """
+        rec = self._require(id)
+        rec.stop_requested = True
+        rec.wake.set()
+        if rec.spawned:
+            await rec.stopped.wait()
+        del self._servers[id]
 
     async def restart(self, id: str) -> None:
         """Supervisor-driven restart cycle; resets the failure counter.
@@ -261,6 +326,7 @@ class McpServerManager:
             except Exception:
                 logger.exception("MCP teardown failed | id=%s", rec.id)
             self._set_state(rec, "stopped")
+            rec.stopped.set()
 
     async def _run_server_loop(self, rec: _ManagedServer) -> None:
         """Supervision loop — the sole caller of rec.client lifecycle methods.
@@ -270,6 +336,13 @@ class McpServerManager:
         manual ``restart()``. Any unexpected exception is contained: logged,
         ``crashed``, parked — one server's bug never kills another's
         supervision and never loops silently.
+
+        Backoff sleeps are wake-interruptible (#172): a set ``wake`` means
+        "someone wants me to re-check now" (stop/restart); the durable
+        ``stop_requested``/``cmd_restart`` flags are checked at the loop
+        head, so consuming the doorbell here is safe. Without the re-arm,
+        one stale wake would fire all remaining retries undelayed. Side
+        benefit: ``stop_all()`` shutdown no longer waits out backoff delays.
         """
         settings = self._settings
         started = False
@@ -317,7 +390,9 @@ class McpServerManager:
                         rec.consecutive_failures,
                         delay,
                     )
-                    await anyio.sleep(delay)
+                    with anyio.move_on_after(delay):
+                        await rec.wake.wait()
+                    rec.wake = anyio.Event()
                     if await self._attempt_connect(rec):
                         if cmd:
                             # Manual restart fully resets the failure

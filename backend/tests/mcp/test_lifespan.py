@@ -201,3 +201,12 @@ def test_explicit_configs_bypass_db(tmp_path) -> None:  # noqa: ANN001
     with TestClient(app) as client:
         manager: McpServerManager = client.app.state.mcp_manager
         assert [s.name for s in manager.status()] == ["Explicit"]
+
+
+def test_startup_publishes_fleet_synchronizer() -> None:
+    from octave.mcp.sync import FleetSynchronizer
+
+    factory = FakeFactory()
+    app = _app_with(factory)
+    with TestClient(app) as client:
+        assert isinstance(client.app.state.mcp_sync, FleetSynchronizer)

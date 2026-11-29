@@ -20,7 +20,7 @@ from octave.db.deps import get_db_session
 from octave.db.models import McpServer, User
 from octave.mcp.config_store import McpConfigStore
 from octave.mcp.deps import get_mcp_manager, get_mcp_sync
-from octave.mcp.manager import McpServerManager, ServerStatus
+from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
 from octave.mcp.sync import FleetSynchronizer
 
 __all__ = ["router"]
@@ -71,6 +71,7 @@ def _merge_server_views(
     views: list[McpServerView] = []
     for row in rows:
         status = by_id.get(row.id)
+        state: Literal["disabled"] | ServerState
         if not row.enabled:
             state = "disabled"
         elif status is None:
@@ -88,6 +89,19 @@ def _merge_server_views(
             )
         )
     return views
+
+
+@router.get("/servers")
+async def list_servers(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    manager: Annotated[McpServerManager, Depends(get_mcp_manager)],
+) -> McpServerListResponse:
+    """Persisted rows merged with live fleet state (issue #47). Any
+    authenticated user: reading is visibility, mutation (sync) is
+    owner-only. Read-only — no commit."""
+    rows = await McpConfigStore(session).list_rows()
+    return McpServerListResponse(servers=_merge_server_views(rows, manager.status()))
 
 
 @router.post("/servers/sync")

@@ -109,6 +109,22 @@ class ToolRegistry:
 
         self._task_group.start_soon(_guarded)
 
+    def detach(self, id: str) -> None:
+        """Cancel the listener for ``id`` and drop its inventory cache.
+
+        Cross-task ``scope.cancel()`` only flags; the listener unwinds at
+        its next checkpoint and the generator's ``finally`` unregisters the
+        client notification sender (no stream leak). Cancelling before the
+        task ever starts is safe: entering a pre-cancelled scope skips the
+        body. Idempotent for unknown ids.
+        """
+        if self._task_group is None:
+            raise McpError("ToolRegistry.start() not called")
+        scope = self._listeners.pop(id, None)
+        if scope is not None:
+            scope.cancel()
+        self._entries.pop(id, None)
+
     async def stop(self) -> None:
         """Cancel listener/warm-up tasks; awaited. Idempotent.
 
@@ -119,6 +135,7 @@ class ToolRegistry:
         if self._task_group is None:
             return
         task_group, self._task_group = self._task_group, None
+        self._listeners.clear()
         task_group.cancel_scope.cancel()
         await task_group.__aexit__(None, None, None)
 

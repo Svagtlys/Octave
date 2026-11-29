@@ -399,3 +399,35 @@ async def test_attach_is_idempotent() -> None:
     registry.attach("s1")  # already attached by start(): must not double-spawn
     assert list(registry._listeners) == ["s1"]
     await registry.stop()
+
+
+async def test_detach_stops_listener_and_evicts_cache() -> None:
+    manager = FakeManager()
+    client = manager.add("s1", name="One")
+    registry = ToolRegistry(manager=manager)
+    await registry.start()
+    await anyio.sleep(0.1)  # warm-up refresh + listener subscription
+    registry.detach("s1")
+    await anyio.sleep(0.1)
+    baseline = client.list_tools_calls
+    client.notify(TOOLS_LIST_CHANGED)  # must no longer refresh
+    await anyio.sleep(0.1)
+    assert client.list_tools_calls == baseline
+    assert "s1" not in registry._entries
+    await registry.stop()
+
+
+async def test_detach_before_listener_starts_is_safe() -> None:
+    manager = FakeManager()
+    registry = ToolRegistry(manager=manager)
+    await registry.start()
+    registry.attach("s2")
+    registry.detach("s2")  # cancel before the task ever runs
+    await anyio.sleep(0.1)  # must not raise or hang
+    await registry.stop()
+
+
+def test_detach_before_start_raises() -> None:
+    registry = ToolRegistry(manager=FakeManager())
+    with pytest.raises(McpError):
+        registry.detach("s1")

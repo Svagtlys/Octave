@@ -30,7 +30,7 @@ from octave.auth.passwords import DummyHasher
 from octave.auth.service import AuthService
 from octave.auth.store import AuthStore
 from octave.db._bootstrap import create_sqlite_engine
-from octave.db.models import Agent, Base, Participant, Session, SessionParticipant
+from octave.db.models import Agent, Base, Participant, Session, SessionParticipant, User
 from octave.inference.types import Message  # noqa: F401
 from octave.websocket.connection import router as ws_router
 from tests.agent.fakes import ScriptedAdapter, final_result, tool_call, tool_result
@@ -281,3 +281,106 @@ def test_user_message_foreign_session_closes_4403(
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_text()
     assert exc.value.code == 4403
+
+
+# --- default agent wiring (chat works out of the box) -------------------
+
+
+def _make_no_agent_app(tmp_path: Path) -> FastAPI:
+    """App with the pipeline seams configured but NO agent seeded — the
+    user-facing scenario: inference settings saved, fresh session, chat
+    must still answer."""
+    app = _make_app(tmp_path)
+    base = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(inner_app: FastAPI) -> AsyncIterator[None]:
+        async with base(inner_app):
+            inner_app.state.inference_adapter = ScriptedAdapter(
+                [final_result("Hello from Octave!")]
+            )
+            inner_app.state.inference_adapter_name = "fake"
+            inner_app.state.mcp_registry = FakeRegistry()
+            yield
+
+    app.router.lifespan_context = lifespan
+    return app
+
+
+def test_message_without_seeded_agent_gets_reply(tmp_path: Path) -> None:
+    """No Agent/instance exists anywhere: the default Octave agent must be
+    ensured on the fly so the turn runs and a reply lands. Deterministic
+    ordering: the server handles frames sequentially, so the pong that
+    follows our trailing ping bounds the chat frames."""
+    with TestClient(_make_no_agent_app(tmp_path)) as client:
+        token = client.app.state.tokens["alice"]
+        with client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+            ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
+            assert json.loads(ws.receive_text())["type"] == "joined"
+            ws.send_text(
+                json.dumps(
+                    {"type": "user_message", "session_id": "s_alice", "content": "hi"}
+                )
+            )
+            ws.send_text(json.dumps({"type": "ping", "payload": "sync"}))
+            frames: list[dict] = []
+            while True:
+                frame = json.loads(ws.receive_text())
+                if frame["type"] == "pong":
+                    break
+                frames.append(frame)
+    events = [f for f in frames if f["type"] == "event"]
+    assert [f["kind"] for f in events] == [
+        "user_message",
+        "context_injection",
+        "assistant_message",
+    ]
+    assert events[2]["content"] == "Hello from Octave!"
+    assert events[2]["author"] == "Octave"
+    assert not [f for f in frames if f["type"] == "error"]
+
+
+def test_user_message_into_terminal_session_sends_error_frame(
+    tmp_path: Path,
+) -> None:
+    """Issue #167 defect: ensure_default_agent ran outside the per-frame
+    try/except, so a message into a completed session raised
+    TerminalSessionError through the outer handler and killed the socket.
+    Expected after fix: error frame, socket stays alive."""
+    app = _make_no_agent_app(tmp_path)
+    base = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(inner_app: FastAPI) -> AsyncIterator[None]:
+        async with base(inner_app):
+            async with inner_app.state.db_session_factory() as s:
+                alice_id = await s.scalar(
+                    select(User.id).where(User.username == "alice")
+                )
+                pid = await s.scalar(
+                    select(Participant.id).where(Participant.user_id == alice_id)
+                )
+                s.add(
+                    Session(
+                        id="s_done",
+                        created_by_user_id=alice_id,
+                        status="completed",
+                    )
+                )
+                s.add(SessionParticipant(session_id="s_done", participant_id=pid))
+                await s.commit()
+            yield
+
+    app.router.lifespan_context = lifespan
+    with TestClient(app) as client:
+        token = client.app.state.tokens["alice"]
+        with client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+            ws.send_text(
+                json.dumps(
+                    {"type": "user_message", "session_id": "s_done", "content": "hi"}
+                )
+            )
+            frame = json.loads(ws.receive_text())
+            assert frame["type"] == "error"
+            ws.send_text(json.dumps({"type": "ping", "payload": "still alive"}))
+            assert json.loads(ws.receive_text())["type"] == "pong"

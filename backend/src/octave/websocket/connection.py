@@ -25,7 +25,7 @@ from fastapi import APIRouter, WebSocket
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.composition import build_message_router
+from octave.agent.composition import build_message_router, ensure_default_agent
 from octave.agent.router import StopReason
 from octave.auth.config import AuthSettings
 from octave.auth.deps import SESSION_COOKIE
@@ -50,9 +50,7 @@ def _service_factory(
 
     async def _build(session: AsyncSession) -> AuthService:
         hasher = getattr(websocket.app.state, "auth_hasher", None) or Argon2Hasher()
-        settings = (
-            getattr(websocket.app.state, "auth_settings", None) or AuthSettings()
-        )
+        settings = getattr(websocket.app.state, "auth_settings", None) or AuthSettings()
         return AuthService(store=AuthStore(session), hasher=hasher, settings=settings)
 
     return _build
@@ -209,9 +207,7 @@ async def _handle_user_message(
     registry = getattr(app.state, "mcp_registry", None)
     if adapter is None or registry is None:
         await websocket.send_text(
-            json.dumps(
-                {"type": "error", "error": "request pipeline not configured"}
-            )
+            json.dumps({"type": "error", "error": "request pipeline not configured"})
         )
         return
     factory = app.state.db_session_factory
@@ -225,14 +221,27 @@ async def _handle_user_message(
             return
         pre_max = await _max_seq(db, session_id)
         sink = _HubStreamSink(hub, session_id)
-        router = build_message_router(
-            db,
-            adapter=adapter,
-            tool_registry=registry,
-            adapter_name=getattr(app.state, "inference_adapter_name", None),
-            stream_sink=sink,
-        )
         try:
+            # Chat works out of the box: the built-in Octave agent follows the
+            # live engine config, so a saved inference settings panel is enough
+            # for a reply — no agent management required.
+            adapter_config = getattr(adapter, "config", None)
+            await ensure_default_agent(
+                db,
+                adapter_name=str(
+                    getattr(app.state, "inference_adapter_name", None)
+                    or getattr(adapter_config, "adapter", "")
+                ),
+                model=getattr(adapter_config, "default_model", None),
+                session_id=session_id,
+            )
+            router = build_message_router(
+                db,
+                adapter=adapter,
+                tool_registry=registry,
+                adapter_name=getattr(app.state, "inference_adapter_name", None),
+                stream_sink=sink,
+            )
             outcome = await router.deliver(
                 session_id, author_participant_id=participant.id, content=content
             )

@@ -9,16 +9,21 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from octave.agent import AgentInstanceManager
-from octave.agent.composition import build_message_router
+from octave.agent.composition import (
+    DEFAULT_AGENT_ID,
+    build_message_router,
+    ensure_default_agent,
+)
 from octave.agent.router import StopReason
 from octave.db.config import DbConfig
 from octave.db.event_store import EventStore
-from octave.db.models import Agent, Base, Session, User
+from octave.db.models import Agent, AgentInstance, Base, Session, User
 from octave.db.sqlite_adapter import SqliteVecAdapter
-from octave.db.types import EventKind
+from octave.db.types import AgentStatus, EventKind
 from tests.agent.fakes import ScriptedAdapter, final_result, tool_call, tool_result
 from tests.agent.test_turn_runner import FakeRegistry  # reuse the fake
 
@@ -140,9 +145,117 @@ async def test_build_session_summarizer_peek_reads_collected_summary(
     assert len(scripted.requests) == 1
 
     async with factory() as session:
-        peeked = await build_session_summarizer(
-            session, db_adapter=adapter
-        ).peek("s_1")
+        peeked = await build_session_summarizer(session, db_adapter=adapter).peek("s_1")
     assert peeked is not None
     assert peeked.title == "Recap" and peeked.content == "We said hello."
     assert peeked.model_name == "fake"
+
+
+# -- ensure_default_agent -----------------------------------------------------
+
+
+async def _seed_session_only(session_factory) -> None:
+    async with session_factory() as session:
+        session.add(User(id="u_1", username="alice", display_name="Alice"))
+        session.add(Session(id="s_1", created_by_user_id="u_1", status="active"))
+        await session.commit()
+
+
+async def test_ensure_default_agent_creates_and_spawns_once(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_session_only(session_factory)
+    for _ in range(2):  # idempotent
+        async with session_factory() as session:
+            await ensure_default_agent(
+                session, adapter_name="openai", model="llama", session_id="s_1"
+            )
+            await session.commit()
+    async with session_factory() as session:
+        agent = await session.get(Agent, DEFAULT_AGENT_ID)
+        instances = (
+            await session.execute(
+                select(AgentInstance).where(AgentInstance.agent_id == DEFAULT_AGENT_ID)
+            )
+        ).all()
+    assert agent is not None
+    assert agent.model_binding == {
+        "kind": "explicit",
+        "adapter": "openai",
+        "model": "llama",
+    }
+    assert len(instances) == 1
+
+
+async def test_ensure_default_agent_follows_binding_drift(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_session_only(session_factory)
+    async with session_factory() as session:
+        await ensure_default_agent(
+            session, adapter_name="openai", model="llama", session_id="s_1"
+        )
+        await session.commit()
+    async with session_factory() as session:
+        await ensure_default_agent(
+            session, adapter_name="openai", model="qwen", session_id="s_1"
+        )
+        await session.commit()
+    async with session_factory() as session:
+        agent = await session.get(Agent, DEFAULT_AGENT_ID)
+    assert agent is not None and agent.model_binding["model"] == "qwen"
+
+
+async def test_ensure_default_agent_respects_paused(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_session_only(session_factory)
+    async with session_factory() as session:
+        session.add(
+            Agent(
+                id=DEFAULT_AGENT_ID,
+                name="Octave",
+                model_binding={"kind": "explicit", "adapter": "openai", "model": "m"},
+                status=str(AgentStatus.PAUSED),
+            )
+        )
+        await session.commit()
+    async with session_factory() as session:
+        await ensure_default_agent(
+            session, adapter_name="openai", model="m", session_id="s_1"
+        )
+        await session.commit()
+    async with session_factory() as session:
+        instances = (
+            await session.execute(
+                select(AgentInstance).where(AgentInstance.agent_id == DEFAULT_AGENT_ID)
+            )
+        ).all()
+    assert instances == []
+
+
+async def test_ensure_default_agent_defers_to_existing_roster(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """A session that already owns an agent keeps its roster exclusive —
+    the default never joins a session with any instance."""
+    async with session_factory() as session:
+        session.add(User(id="u_1", username="alice", display_name="Alice"))
+        session.add(Agent(id="a_mine", name="Mine", model_binding=_FAKE_BINDING))
+        session.add(Session(id="s_1", created_by_user_id="u_1", status="active"))
+        await session.commit()
+    async with session_factory() as session:
+        await AgentInstanceManager(session).spawn(agent_id="a_mine", session_id="s_1")
+        await session.commit()
+    async with session_factory() as session:
+        await ensure_default_agent(
+            session, adapter_name="openai", model="m", session_id="s_1"
+        )
+        await session.commit()
+    async with session_factory() as session:
+        instances = (
+            await session.execute(
+                select(AgentInstance).where(AgentInstance.session_id == "s_1")
+            )
+        ).all()
+    assert len(instances) == 1

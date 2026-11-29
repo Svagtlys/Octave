@@ -388,3 +388,19 @@ class TestRuntimeMutation:
         with pytest.raises(McpConfigError, match="unknown"):
             await manager.retire("a")
         await manager.stop_all()
+
+    async def test_retire_during_backoff_does_not_wait_out_delay(self) -> None:
+        slow = McpSettings(restart_base_delay_seconds=10.0, restart_max_attempts=99)
+        factory = FakeFactory()
+        manager = McpServerManager(
+            settings=slow, client_factory=fail_after_first(factory)
+        )
+        manager.register(id="a", name="a", config=_CONFIG)
+        await manager.start_all()
+        await wait_for(manager, "a", lambda s: s.state == "connected")
+        factory.clients[0].die()  # supervisor enters backoff; retries fail
+        await wait_for(manager, "a", lambda s: s.state == "restarting")
+        with anyio.fail_after(2.0):  # 10s delay must be wake-interrupted
+            await manager.retire("a")
+        assert manager.status() == []
+        await manager.stop_all()

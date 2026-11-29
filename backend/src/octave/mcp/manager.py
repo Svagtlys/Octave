@@ -320,6 +320,13 @@ class McpServerManager:
         manual ``restart()``. Any unexpected exception is contained: logged,
         ``crashed``, parked — one server's bug never kills another's
         supervision and never loops silently.
+
+        Backoff sleeps are wake-interruptible (#172): a set ``wake`` means
+        "someone wants me to re-check now" (stop/restart); the durable
+        ``stop_requested``/``cmd_restart`` flags are checked at the loop
+        head, so consuming the doorbell here is safe. Without the re-arm,
+        one stale wake would fire all remaining retries undelayed. Side
+        benefit: ``stop_all()`` shutdown no longer waits out backoff delays.
         """
         settings = self._settings
         started = False
@@ -367,7 +374,9 @@ class McpServerManager:
                         rec.consecutive_failures,
                         delay,
                     )
-                    await anyio.sleep(delay)
+                    with anyio.move_on_after(delay):
+                        await rec.wake.wait()
+                    rec.wake = anyio.Event()
                     if await self._attempt_connect(rec):
                         if cmd:
                             # Manual restart fully resets the failure

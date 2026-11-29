@@ -69,6 +69,9 @@ class ToolRegistry:
         self._manager = manager
         self._entries: dict[str, _CacheEntry] = {}
         self._task_group: anyio.abc.TaskGroup | None = None
+        self._listeners: dict[str, anyio.CancelScope] = {}
+        """Per-server list_changed cancel scopes (#172): cancelling a
+        listener is safe — listener tasks own no SDK cancel scopes."""
 
     # ---- lifecycle --------------------------------------------------
 
@@ -83,8 +86,28 @@ class ToolRegistry:
         self._task_group = anyio.create_task_group()
         await self._task_group.__aenter__()
         for status in self._manager.status():
-            self._task_group.start_soon(self._listen_tools_changed, status.id)
+            self.attach(status.id)
         self._task_group.start_soon(self._warm_up)
+
+    def attach(self, id: str) -> None:
+        """Spawn the list_changed listener for one server, runtime-safe.
+
+        Idempotent per id. The cancel scope lets ``detach()`` cooperatively
+        cancel this listener from any task (safe: no SDK scopes here —
+        same reasoning as ``stop()``).
+        """
+        if self._task_group is None:
+            raise McpError("ToolRegistry.start() not called")
+        if id in self._listeners:
+            return
+        scope = anyio.CancelScope()
+        self._listeners[id] = scope
+
+        async def _guarded() -> None:
+            with scope:
+                await self._listen_tools_changed(id)
+
+        self._task_group.start_soon(_guarded)
 
     async def stop(self) -> None:
         """Cancel listener/warm-up tasks; awaited. Idempotent.

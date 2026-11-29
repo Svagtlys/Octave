@@ -128,6 +128,29 @@ class McpServerManager:
             client=self._client_factory(hook),
         )
 
+    async def add(self, *, id: str, name: str, config: ServerConfig) -> None:
+        """Runtime twin of ``register()`` — allowed after ``start_all()``.
+
+        Builds the record and spawns its supervisor on the live task group
+        (#172). ``register()`` stays frozen: boot-time registration order
+        and the manual task-group entry convention are untouched.
+        """
+        if self._task_group is None:
+            raise McpError("manager not started — call start_all() first")
+        if id in self._servers:
+            raise McpConfigError(f"duplicate server id: {id}")
+
+        def hook(reason: str) -> None:
+            self._on_lost(id, reason)
+
+        self._servers[id] = _ManagedServer(
+            id=id,
+            name=name,
+            config=config,
+            client=self._client_factory(hook),
+        )
+        await self.start(id)
+
     def _on_lost(self, id: str, reason: str) -> None:
         """Client hook: record the signal, wake the supervisor.
 

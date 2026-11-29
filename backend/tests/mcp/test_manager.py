@@ -334,3 +334,30 @@ class TestProbeAndStabilization:
             )
         finally:
             await manager.stop_all()
+
+
+class TestRuntimeMutation:
+    async def test_add_spawns_supervisor_and_connects(self) -> None:
+        manager, factory = make_manager("a")
+        await manager.start_all()
+        try:
+            await manager.add(id="b", name="Server B", config=_CONFIG)
+            status = await wait_for(manager, "b", lambda s: s.state == "connected")
+            assert status.name == "Server B"
+            assert len(factory.clients) == 2  # built by the client factory
+        finally:
+            await manager.stop_all()
+
+    async def test_add_before_start_all_raises(self) -> None:
+        manager, _factory = make_manager()
+        with pytest.raises(McpError):
+            await manager.add(id="b", name="b", config=_CONFIG)
+
+    async def test_add_duplicate_id_raises(self) -> None:
+        manager, _factory = make_manager("a")
+        await manager.start_all()
+        try:
+            with pytest.raises(McpConfigError, match="duplicate"):
+                await manager.add(id="a", name="dupe", config=_CONFIG)
+        finally:
+            await manager.stop_all()

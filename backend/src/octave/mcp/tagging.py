@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
@@ -35,9 +36,14 @@ from octave.mcp.errors import (
     McpTagNameTaken,
     McpTagUndefined,
 )
+from octave.mcp.registry import ServerToolInventory, ToolRegistry
+from octave.mcp.types import ToolInfo
 
 __all__ = [
+    "ServerTaggedInventory",
     "TAG_NAME_PATTERN",
+    "TaggedTool",
+    "ToolTagFilter",
     "ToolTagStore",
 ]
 
@@ -224,3 +230,70 @@ class ToolTagStore:
         if server is None:
             raise McpConfigError(f"mcp server {server_id!r}: unknown id")
         return server
+
+
+@dataclass(frozen=True)
+class TaggedTool:
+    """One discovered tool with its resolved internal tags."""
+
+    tool: ToolInfo
+    tags: frozenset[str]
+    server_id: str
+    server_name: str
+
+
+@dataclass(frozen=True)
+class ServerTaggedInventory:
+    """One server's inventory with resolved tags — composes (not duplicates)
+    the registry's ``ServerToolInventory`` freshness/state fields."""
+
+    inventory: ServerToolInventory
+    tools: list[TaggedTool]
+
+
+class ToolTagFilter:
+    """Read-side join: ``ToolRegistry`` inventory × stored ``tool_tags`` maps.
+
+    Stateless beyond its collaborators — every query re-reads the stored maps,
+    so tag edits are visible on the next call with no invalidation. Unknown
+    tag names are legal on read (read paths never validate against defs;
+    only write paths do).
+    """
+
+    def __init__(self, *, registry: ToolRegistry, store: ToolTagStore) -> None:
+        self._registry = registry
+        self._store = store
+
+    async def tagged_inventory(self) -> list[ServerTaggedInventory]:
+        """Per-server inventory with tags attached, registration order.
+        Stale inventories refresh through the registry's normal path."""
+        maps = await self._store.all_tag_maps()
+        result: list[ServerTaggedInventory] = []
+        for inventory in await self._registry.inventory():
+            tag_map = maps.get(inventory.server_id, {})
+            result.append(
+                ServerTaggedInventory(
+                    inventory=inventory,
+                    tools=[
+                        TaggedTool(
+                            tool=tool,
+                            tags=tag_map.get(tool.name, frozenset()),
+                            server_id=inventory.server_id,
+                            server_name=inventory.server_name,
+                        )
+                        for tool in inventory.tools
+                    ],
+                )
+            )
+        return result
+
+    async def tags_for(self, *, server_id: str, tool_name: str) -> frozenset[str]:
+        """Tags for one tool; unknown server id -> ``McpConfigError`` (the
+        registry's semantics, preserved on read)."""
+        await self._registry.tools_for(server_id)  # unknown id -> McpConfigError
+        maps = await self._store.all_tag_maps()
+        return maps.get(server_id, {}).get(tool_name, frozenset())
+
+    async def defined_tags(self) -> list[McpToolTagDef]:
+        """The user's tag registry (passthrough to the store)."""
+        return await self._store.list_tag_defs()

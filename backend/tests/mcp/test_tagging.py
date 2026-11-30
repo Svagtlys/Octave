@@ -8,6 +8,7 @@ commits; tests commit explicitly.
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from octave.db.models import McpServer
 from octave.mcp.errors import (
     McpConfigError,
     McpTagInUse,
@@ -16,8 +17,6 @@ from octave.mcp.errors import (
     McpTagUndefined,
 )
 from octave.mcp.tagging import ToolTagStore
-
-from octave.db.models import McpServer  # noqa: E402  (test-local seeding import)
 
 
 async def _seed_server(
@@ -182,7 +181,9 @@ async def test_assign_valid_tags(
     async with session_factory() as session:
         store = ToolTagStore(session)
         await store.create_tag_def(name="file_ops")
-        await store.assign_tags(server_id="s1", tool_name="read_file", tags=["file_ops"])
+        await store.assign_tags(
+            server_id="s1", tool_name="read_file", tags=["file_ops"]
+        )
         await session.commit()
     async with session_factory() as session:
         maps = await ToolTagStore(session).all_tag_maps()
@@ -233,7 +234,9 @@ async def test_assign_replaces_and_empty_clears(
         await store.create_tag_def(name="context_retrieval")
         # Full replacement, not a union:
         await store.assign_tags(
-            server_id="s1", tool_name="read_file", tags=["file_ops", "context_retrieval"]
+            server_id="s1",
+            tool_name="read_file",
+            tags=["file_ops", "context_retrieval"],
         )
         assert "old_tag" not in {
             t
@@ -249,7 +252,9 @@ async def test_unassign(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await _seed_server(
-        session_factory, "s1", tool_tags={"read_file": ["file_ops"], "keep": ["file_ops"]}
+        session_factory,
+        "s1",
+        tool_tags={"read_file": ["file_ops"], "keep": ["file_ops"]},
     )
     async with session_factory() as session:
         store = ToolTagStore(session)

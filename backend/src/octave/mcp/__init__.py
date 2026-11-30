@@ -16,11 +16,21 @@ from octave.mcp.errors import (
     McpNotConnectedError,
     McpRpcError,
     McpServerNameTaken,
+    McpTagInUse,
+    McpTagInvalidName,
+    McpTagNameTaken,
+    McpTagUndefined,
     McpTimeoutError,
 )
 from octave.mcp.lifespan import mcp_lifespan
 from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
 from octave.mcp.registry import ServerToolInventory, ToolRegistry
+from octave.mcp.tagging import (
+    ServerTaggedInventory,
+    TaggedTool,
+    ToolTagFilter,
+    ToolTagStore,
+)
 from octave.mcp.types import (
     Notification,
     ServerInfo,
@@ -42,18 +52,26 @@ __all__ = [
     "McpServerManager",
     "McpServerNameTaken",
     "McpSettings",
+    "McpTagInUse",
+    "McpTagInvalidName",
+    "McpTagNameTaken",
+    "McpTagUndefined",
     "McpTimeoutError",
     "Notification",
     "ServerConfig",
     "ServerInfo",
     "ServerState",
     "ServerStatus",
+    "ServerTaggedInventory",
     "ServerToolInventory",
     "StdioConfig",
+    "TaggedTool",
     "ToolContent",
     "ToolInfo",
     "ToolRegistry",
     "ToolResult",
+    "ToolTagFilter",
+    "ToolTagStore",
     "get_mcp_manager",
     "get_tool_registry",
     "mcp_lifespan",

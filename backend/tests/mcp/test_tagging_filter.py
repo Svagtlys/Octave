@@ -86,7 +86,11 @@ async def test_corrupt_map_degrades_to_untagged(
     async with session_factory() as session:
         session.add(
             McpServer(
-                id="s1", name="S1", transport="stdio", command="cmd", tool_tags="garbage"
+                id="s1",
+                name="S1",
+                transport="stdio",
+                command="cmd",
+                tool_tags="garbage",
             )
         )
         await session.commit()

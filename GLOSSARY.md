@@ -32,9 +32,19 @@ _Drafted in #38 triage (2026-10-18, renamed per maintainer note same day);
 storage shape (dedicated `VaultKind` vs `meta` marker) and the read-tool
 contract remain open._
 
+**Tool tag**:
+An internal Octave annotation on a discovered MCP tool, drawn from a
+user-defined registry (`mcp_tool_tag_defs`), stored per server as a
+`{tool_name: [tags]}` map on the config row. Drives the **filtering surface
+only** (#22) — availability to the model is decided elsewhere (see *Injected
+vs searchable tools*).
+_Avoid_: "MCP annotation" (tags never travel to the server — MCP has no
+tool-annotation primitive), "label" (reserved for GitHub triage labels)
+
 **Injected vs searchable tools**:
 
-_(to be defined — settling this is the open design work of #22)_
+_(to be defined — settling this moved to the Context Manager availability
+ticket, split out of #22 on 2026-11-30)_
 
 ## UI
 

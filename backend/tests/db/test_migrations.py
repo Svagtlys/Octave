@@ -21,6 +21,7 @@ EXPECTED_TABLES = {
     "vault_items",
     "agent_instances",
     "inference_config",
+    "mcp_tool_tag_defs",
 }
 
 
@@ -261,3 +262,17 @@ def test_mcp_server_headers_column_migrates_forward(tmp_path: Path) -> None:
         ).one()
     engine.dispose()
     assert row.headers is None
+
+
+def test_tool_tagging_schema(tmp_path: Path) -> None:
+    """Issue #22: tag-def registry table + per-server tool_tags column."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    upgrade(url)
+    engine = create_engine(url)
+    try:
+        insp = inspect(engine)
+        assert "mcp_tool_tag_defs" in insp.get_table_names()
+        columns = {c["name"] for c in insp.get_columns("mcp_servers")}
+        assert "tool_tags" in columns
+    finally:
+        engine.dispose()

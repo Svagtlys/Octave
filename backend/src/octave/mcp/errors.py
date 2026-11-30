@@ -14,6 +14,10 @@ __all__ = [
     "McpNotConnectedError",
     "McpRpcError",
     "McpServerNameTaken",
+    "McpTagInUse",
+    "McpTagInvalidName",
+    "McpTagNameTaken",
+    "McpTagUndefined",
     "McpTimeoutError",
 ]
 
@@ -56,3 +60,32 @@ class McpRpcError(McpError):
         super().__init__(message)
         self.code = code
         self.data = data
+
+
+class McpTagInvalidName(McpError):
+    """Tool tag name fails ``^[a-z][a-z0-9_]{0,63}$`` (issue #22)."""
+
+
+class McpTagNameTaken(McpError):
+    """Another tool tag definition already owns this name."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"tool tag name already defined: {name!r}")
+
+
+class McpTagInUse(McpError):
+    """Delete blocked: per-server assignments still reference this tag
+    (issue #22). ``server_ids`` lists the offending servers."""
+
+    def __init__(self, message: str, *, server_ids: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.server_ids = server_ids
+
+
+class McpTagUndefined(McpError):
+    """Assignment references tags with no definition (issue #22).
+    ``tags`` lists the offenders (deduplicated, first-seen order)."""
+
+    def __init__(self, message: str, *, tags: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.tags = tags

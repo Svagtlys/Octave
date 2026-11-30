@@ -872,3 +872,23 @@ async def test_elicitation_accept_answers() -> None:
         response = await peer.next_response()
         assert isinstance(response, JSONRPCResponse)
         assert response.result["action"] == "accept"
+
+
+async def test_removed_handler_answers_32601() -> None:
+    async with _inbound_harness({SAMPLING: _sampling_handler}) as (client, peer):
+        client.remove_request_handler(SAMPLING)
+        # SDK callback stays wired (constructor-only); dispatcher rejects.
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32601
+
+
+async def test_post_connect_registration_inert_until_restart() -> None:
+    async with _inbound_harness() as (client, peer):
+        client.set_request_handler(SAMPLING, _sampling_handler)  # warns, stores
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        # SDK default callback still in place: handshake-time semantics.
+        assert response.error is not None
+        assert response.error.code == -32600

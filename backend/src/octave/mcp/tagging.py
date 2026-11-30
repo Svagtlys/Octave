@@ -264,6 +264,26 @@ class ToolTagFilter:
         self._registry = registry
         self._store = store
 
+    async def tools_by_tag(
+        self, *tags: str, match_all: bool = False
+    ) -> list[TaggedTool]:
+        """Fleet-wide filtered tools. OR by default (any tag matches);
+        ``match_all=True`` requires all. No tags passed = tag-agnostic
+        listing: every discovered tool. Unknown tag names are legal (empty
+        result if nothing carries them)."""
+        wanted = frozenset(tags)
+        hits: list[TaggedTool] = []
+        for server in await self.tagged_inventory():
+            for tagged in server.tools:
+                if not wanted:
+                    hits.append(tagged)
+                elif match_all:
+                    if wanted <= tagged.tags:
+                        hits.append(tagged)
+                elif wanted & tagged.tags:
+                    hits.append(tagged)
+        return hits
+
     async def tagged_inventory(self) -> list[ServerTaggedInventory]:
         """Per-server inventory with tags attached, registration order.
         Stale inventories refresh through the registry's normal path."""

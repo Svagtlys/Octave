@@ -126,3 +126,62 @@ async def test_defined_tags_passthrough(
         filt = ToolTagFilter(registry=registry, store=ToolTagStore(session))
         defs = await filt.defined_tags()
     assert [d.name for d in defs] == ["file_ops"]
+
+
+# -- tools_by_tag --------------------------------------------------------------
+
+
+async def _two_server_filter(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> ToolTagFilter:
+    registry = ToolRegistry(
+        manager=_registry_with(s1=["read_file", "write_file"], s2=["kb_search"])
+    )
+    await _seed(session_factory, "s1", {"read_file": ["file_ops", "context_retrieval"]})
+    await _seed(session_factory, "s2", {"kb_search": ["context_retrieval"]})
+    session = session_factory()  # left open for the test's lifetime
+    return ToolTagFilter(registry=registry, store=ToolTagStore(session))
+
+
+async def test_tools_by_tag_or(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    filt = await _two_server_filter(session_factory)
+    hits = await filt.tools_by_tag("context_retrieval")
+    assert sorted((t.server_id, t.tool.name) for t in hits) == [
+        ("s1", "read_file"),
+        ("s2", "kb_search"),
+    ]
+
+
+async def test_tools_by_tag_multiple_or(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    filt = await _two_server_filter(session_factory)
+    hits = await filt.tools_by_tag("file_ops", "context_retrieval")
+    # OR: every tool carrying at least one, each listed once.
+    assert sorted((t.server_id, t.tool.name) for t in hits) == [
+        ("s1", "read_file"),
+        ("s2", "kb_search"),
+    ]
+
+
+async def test_tools_by_tag_match_all(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    filt = await _two_server_filter(session_factory)
+    hits = await filt.tools_by_tag("file_ops", "context_retrieval", match_all=True)
+    assert [(t.server_id, t.tool.name) for t in hits] == [("s1", "read_file")]
+    assert await filt.tools_by_tag("file_ops", "nope", match_all=True) == []
+
+
+async def test_tools_by_tag_none_lists_everything(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    filt = await _two_server_filter(session_factory)
+    hits = await filt.tools_by_tag()
+    assert sorted((t.server_id, t.tool.name) for t in hits) == [
+        ("s1", "read_file"),
+        ("s1", "write_file"),
+        ("s2", "kb_search"),
+    ]

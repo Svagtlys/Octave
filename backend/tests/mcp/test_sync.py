@@ -151,6 +151,75 @@ async def test_sync_report_defaults_empty() -> None:
     assert SyncReport() == SyncReport((), (), (), (), (), (), ())
 
 
+# --- apply_row / remove_row: single-server verbs (issue #48) ---
+
+
+async def test_apply_row_starts_absent_server() -> None:
+    async with Harness() as h:
+        await h.sync.apply_row(_row("x", name="X"))
+        await _wait_state(h.manager, "x", "connected")
+        inventory = await h.registry.inventory()
+        assert [i.server_id for i in inventory] == ["x"]
+
+
+async def test_apply_row_replaces_on_config_change() -> None:
+    async with Harness(("a",)) as h:
+        await h.sync.apply_row(_row("a", command="new-binary"))
+        assert len(h.factory.clients) == 2
+        assert h.factory.clients[0].aclose_calls >= 1
+        await _wait_state(h.manager, "a", "connected")
+        assert h.manager.fleet_configs()["a"].command == "new-binary"
+
+
+async def test_apply_row_renames_in_place() -> None:
+    async with Harness(("a",)) as h:
+        await h.sync.apply_row(_row("a", name="Renamed"))
+        assert h.manager.status_of("a").name == "Renamed"
+        assert h.factory.clients[0].aclose_calls == 0
+
+
+async def test_apply_row_equal_row_is_noop() -> None:
+    async with Harness(("a",)) as h:
+        clients_before = len(h.factory.clients)
+        await h.sync.apply_row(_row("a", name="srv"))
+        assert len(h.factory.clients) == clients_before
+
+
+async def test_apply_row_disabled_stops_running_server() -> None:
+    async with Harness(("a",)) as h:
+        await h.sync.apply_row(_row("a", enabled=False))
+        assert h.manager.status() == []
+
+
+async def test_apply_row_disabled_absent_is_noop() -> None:
+    async with Harness() as h:
+        await h.sync.apply_row(_row("ghost", enabled=False))
+        assert h.manager.status() == []
+
+
+async def test_remove_row_stops_and_forgets() -> None:
+    async with Harness(("a",)) as h:
+        await h.sync.remove_row("a")
+        assert h.manager.status() == []
+
+
+async def test_remove_row_absent_is_noop() -> None:
+    async with Harness() as h:
+        await h.sync.remove_row("ghost")  # must not raise
+
+
+async def test_apply_row_serializes_against_full_sync() -> None:
+    """Concurrent apply_row + sync_rows never double-starts a server."""
+    async with Harness() as h:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(h.sync.apply_row, _row("x", name="X"))
+            tg.start_soon(h.sync.sync_rows, [_row("x", name="X")])
+        await _wait_state(h.manager, "x", "connected")
+        # Exactly one supervisor entry for "x", whichever order won.
+        assert [s.id for s in h.manager.status() if s.id == "x"] == ["x"]
+        assert len(h.factory.clients) == 1
+
+
 async def _wait_state(
     manager: McpServerManager, server_id: str, state: str
 ) -> object:

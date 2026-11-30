@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from octave.db.models.base import Base, UTCDateTime, utcnow
 
-__all__ = ["McpServer"]
+__all__ = ["McpServer", "McpToolTagDef"]
 
 
 class McpServer(Base):
@@ -41,7 +41,30 @@ class McpServer(Base):
     headers: Mapped[dict[str, str] | None] = mapped_column(JSON)
     """HTTP auth headers (secrets — never log). stdio rows leave NULL."""
 
+    tool_tags: Mapped[dict[str, list[str]] | None] = mapped_column(JSON)
+    """Internal Octave tags per discovered tool: ``{tool_name: [tag, ...]}``.
+    NULL = nothing tagged. Keys are original (unprefixed) MCP tool names —
+    the same addressing as ``ToolRegistry.call_tool``. Write-side validation
+    lives in ``octave.mcp.tagging``; malformed shapes degrade to untagged."""
+
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class McpToolTagDef(Base):
+    """One user-defined tool tag (issue #22). The name **is** the identity —
+    assignments reference it by value, so there is no surrogate id and no
+    rename (delete + create is the supported path)."""
+
+    __tablename__ = "mcp_tool_tag_defs"
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False
     )

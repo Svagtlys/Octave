@@ -9,9 +9,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from octave.mcp.errors import (
+    McpConfigError,
     McpTagInUse,
     McpTagInvalidName,
     McpTagNameTaken,
+    McpTagUndefined,
 )
 from octave.mcp.tagging import ToolTagStore
 
@@ -168,3 +170,94 @@ async def test_delete_force_cascades(
         maps = await store.all_tag_maps()
         assert maps["s1"] == {"read_file": frozenset({"keep_me"})}
         assert maps["s2"] == {}
+
+
+# -- assignment ------------------------------------------------------------
+
+
+async def test_assign_valid_tags(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1")
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        await store.assign_tags(server_id="s1", tool_name="read_file", tags=["file_ops"])
+        await session.commit()
+    async with session_factory() as session:
+        maps = await ToolTagStore(session).all_tag_maps()
+        assert maps["s1"] == {"read_file": frozenset({"file_ops"})}
+
+
+async def test_assign_rejects_undefined_tag(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1")
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        with pytest.raises(McpTagUndefined) as excinfo:
+            await store.assign_tags(
+                server_id="s1", tool_name="read_file", tags=["file_ops", "nope"]
+            )
+        assert excinfo.value.tags == ("nope",)
+
+
+async def test_assign_rejects_invalid_tag_name(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1")
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        with pytest.raises(McpTagInvalidName):
+            await store.assign_tags(server_id="s1", tool_name="x", tags=["Bad_Name"])
+
+
+async def test_assign_unknown_server_raises(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        with pytest.raises(McpConfigError):
+            await store.assign_tags(server_id="nope", tool_name="x", tags=["file_ops"])
+
+
+async def test_assign_replaces_and_empty_clears(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1", tool_tags={"read_file": ["old_tag"]})
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        await store.create_tag_def(name="context_retrieval")
+        # Full replacement, not a union:
+        await store.assign_tags(
+            server_id="s1", tool_name="read_file", tags=["file_ops", "context_retrieval"]
+        )
+        assert "old_tag" not in {
+            t
+            for tags in (await store.all_tag_maps())["s1"].values()
+            for t in tags
+        }
+        # Empty list clears the entry; emptied map becomes NULL:
+        await store.assign_tags(server_id="s1", tool_name="read_file", tags=[])
+        assert (await store.all_tag_maps())["s1"] == {}
+
+
+async def test_unassign(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(
+        session_factory, "s1", tool_tags={"read_file": ["file_ops"], "keep": ["file_ops"]}
+    )
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.unassign_tags(server_id="s1", tool_name="read_file")
+        await session.commit()
+    async with session_factory() as session:
+        maps = await ToolTagStore(session).all_tag_maps()
+        assert maps["s1"] == {"keep": frozenset({"file_ops"})}
+        # Unknown server -> config error; unknown tool key is a no-op.
+        with pytest.raises(McpConfigError):
+            await store.unassign_tags(server_id="nope", tool_name="x")

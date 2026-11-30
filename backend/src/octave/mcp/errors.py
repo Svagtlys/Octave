@@ -17,6 +17,7 @@ __all__ = [
     "McpTagInUse",
     "McpTagInvalidName",
     "McpTagNameTaken",
+    "McpTagUndefined",
     "McpTimeoutError",
 ]
 
@@ -79,3 +80,12 @@ class McpTagInUse(McpError):
     def __init__(self, message: str, *, server_ids: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.server_ids = server_ids
+
+
+class McpTagUndefined(McpError):
+    """Assignment references tags with no definition (issue #22).
+    ``tags`` lists the offenders (deduplicated, first-seen order)."""
+
+    def __init__(self, message: str, *, tags: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.tags = tags

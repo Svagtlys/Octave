@@ -655,3 +655,23 @@ async def test_slow_initialize_survives_tight_request_timeout() -> None:
         assert client.is_connected is True
     finally:
         await client.aclose()
+
+
+# ---------------------------------------------------------------------------
+# Inbound request handler registry (issue #82).
+# ---------------------------------------------------------------------------
+
+
+async def _echo_handler(params: dict) -> dict:
+    return params
+
+
+def test_set_request_handler_rejects_unsupported_method() -> None:
+    client = McpClient()
+    with pytest.raises(ValueError, match="sampling/createMessage"):
+        client.set_request_handler("foo/bar", _echo_handler)
+
+
+def test_remove_request_handler_is_noop_for_absent_method() -> None:
+    client = McpClient()
+    client.remove_request_handler("roots/list")  # must not raise

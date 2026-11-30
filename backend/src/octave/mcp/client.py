@@ -34,6 +34,7 @@ from octave.mcp.errors import (
 )
 from octave.mcp.transport import TransportStreams, open_transport
 from octave.mcp.types import (
+    InboundRequestHandler,
     Notification,
     ServerInfo,
     ToolContent,
@@ -42,6 +43,16 @@ from octave.mcp.types import (
 )
 
 __all__ = ["McpClient"]
+
+INBOUND_SAMPLING = "sampling/createMessage"
+INBOUND_LIST_ROOTS = "roots/list"
+INBOUND_ELICITATION = "elicitation/create"
+
+SUPPORTED_INBOUND_METHODS = frozenset(
+    {INBOUND_SAMPLING, INBOUND_LIST_ROOTS, INBOUND_ELICITATION}
+)
+"""The only inbound methods the SDK's ``ClientRequest`` union can parse; any
+other method string fails at registration, not silently on the wire."""
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +174,7 @@ class McpClient:
         self._closing = False
         self._death_reason: str | None = None
         self._request_scopes: set[anyio.CancelScope] = set()
+        self._request_handlers: dict[str, InboundRequestHandler] = {}
         self._config: ServerConfig | None = None
 
     async def connect(self, config: ServerConfig) -> None:
@@ -448,6 +460,36 @@ class McpClient:
                 self._notification_senders.remove(send)
             await send.aclose()
             await receive.aclose()
+
+    def set_request_handler(self, method: str, handler: InboundRequestHandler) -> None:
+        """Register the handler for one inbound server→client request method.
+
+        Registration before ``connect()`` wires the SDK callback (and advertises
+        the capability) at handshake. Registration on a live session is stored
+        but inert until the next ``connect()``/``restart()`` — the SDK has no
+        mid-session setter and spec-pure servers only send requests for
+        capabilities advertised at initialize.
+        """
+        if method not in SUPPORTED_INBOUND_METHODS:
+            raise ValueError(
+                f"unsupported inbound request method {method!r}; "
+                f"supported: {sorted(SUPPORTED_INBOUND_METHODS)}"
+            )
+        self._request_handlers[method] = handler
+        if self._session is not None:
+            logger.warning(
+                "Inbound handler for %s registered after connect(); "
+                "takes effect on next restart()",
+                method,
+            )
+
+    def remove_request_handler(self, method: str) -> None:
+        """Drop a registered handler. No-op if absent.
+
+        If the SDK callback was already wired for this method, it stays wired;
+        the dispatcher then answers -32601 (method-not-found).
+        """
+        self._request_handlers.pop(method, None)
 
     async def _on_inbound_message(self, *args: Any) -> None:
         """``ClientSession`` message_handler: fan notifications to subscribers.

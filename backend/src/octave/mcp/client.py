@@ -20,7 +20,16 @@ from mcp import ClientSession
 from mcp.client.session import MessageHandlerFnT
 from mcp.shared.exceptions import McpError as SdkMcpError
 from mcp.shared.message import SessionMessage
-from mcp.types import ClientNotification, ClientRequest, InitializeResult
+from mcp.types import (
+    INTERNAL_ERROR,
+    METHOD_NOT_FOUND,
+    ClientNotification,
+    ClientRequest,
+    CreateMessageRequestParams,
+    CreateMessageResult,
+    ErrorData,
+    InitializeResult,
+)
 from mcp.types import TextContent as SdkTextContent
 from pydantic import BaseModel, ConfigDict
 
@@ -148,6 +157,13 @@ class _RawResultModel(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+def _params_to_dict(params: BaseModel | None) -> dict[str, Any]:
+    """Normalize SDK params to a plain dict, matching notification fan-out."""
+    if params is None:
+        return {}
+    return dict(params.model_dump(by_alias=True, mode="json", exclude_none=True))
+
+
 class McpClient:
     """Typed façade over one MCP server connection.
 
@@ -186,6 +202,9 @@ class McpClient:
         try:
             streams = await stack.enter_async_context(self._transport_factory(config))
             monitored = _MonitoredReadStream(streams.read, self._on_transport_death)
+            session_kwargs: dict[str, Any] = {}
+            if INBOUND_SAMPLING in self._request_handlers:
+                session_kwargs["sampling_callback"] = self._on_sampling
             session = await stack.enter_async_context(
                 ClientSession(
                     cast(
@@ -196,6 +215,7 @@ class McpClient:
                     # ``*args`` absorbs both SDK handler conventions, so it
                     # can't structurally match the two-arg Protocol — cast.
                     message_handler=cast(MessageHandlerFnT, self._on_inbound_message),
+                    **session_kwargs,
                 )
             )
             init = await self._await_initialize(session)
@@ -490,6 +510,42 @@ class McpClient:
         the dispatcher then answers -32601 (method-not-found).
         """
         self._request_handlers.pop(method, None)
+
+    async def _dispatch_inbound(
+        self, method: str, params: BaseModel | None, result_model: type[BaseModel]
+    ) -> Any:
+        """Shared inbound-request path: look up, convert, await, validate.
+
+        Returns an SDK result model or ``ErrorData`` (the SDK's native
+        callback error channel — never raises into the session's receive
+        loop). Handler bugs answer -32603; ``McpRpcError`` answers with its
+        code verbatim; a missing handler answers -32601.
+        """
+        handler = self._request_handlers.get(method)
+        if handler is None:
+            return ErrorData(
+                code=METHOD_NOT_FOUND, message=f"no handler registered for {method}"
+            )
+        try:
+            result = await handler(_params_to_dict(params))
+            return result_model.model_validate(result)
+        except McpRpcError as exc:
+            logger.warning(
+                "Inbound request handler raised McpRpcError | method=%s code=%s",
+                method,
+                exc.code,
+            )
+            return ErrorData(code=exc.code, message=str(exc), data=exc.data)
+        except Exception:
+            logger.exception("Inbound request handler failed | method=%s", method)
+            return ErrorData(code=INTERNAL_ERROR, message="internal error in handler")
+
+    async def _on_sampling(
+        self, context: Any, params: CreateMessageRequestParams
+    ) -> Any:
+        return await self._dispatch_inbound(
+            INBOUND_SAMPLING, params, CreateMessageResult
+        )
 
     async def _on_inbound_message(self, *args: Any) -> None:
         """``ClientSession`` message_handler: fan notifications to subscribers.

@@ -14,6 +14,8 @@ __all__ = [
     "McpNotConnectedError",
     "McpRpcError",
     "McpServerNameTaken",
+    "McpTagInvalidName",
+    "McpTagNameTaken",
     "McpTimeoutError",
 ]
 
@@ -56,3 +58,14 @@ class McpRpcError(McpError):
         super().__init__(message)
         self.code = code
         self.data = data
+
+
+class McpTagInvalidName(McpError):
+    """Tool tag name fails ``^[a-z][a-z0-9_]{0,63}$`` (issue #22)."""
+
+
+class McpTagNameTaken(McpError):
+    """Another tool tag definition already owns this name."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"tool tag name already defined: {name!r}")

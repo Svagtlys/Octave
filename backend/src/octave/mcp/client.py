@@ -20,7 +20,19 @@ from mcp import ClientSession
 from mcp.client.session import MessageHandlerFnT
 from mcp.shared.exceptions import McpError as SdkMcpError
 from mcp.shared.message import SessionMessage
-from mcp.types import ClientNotification, ClientRequest, InitializeResult
+from mcp.types import (
+    INTERNAL_ERROR,
+    METHOD_NOT_FOUND,
+    ClientNotification,
+    ClientRequest,
+    CreateMessageRequestParams,
+    CreateMessageResult,
+    ElicitRequestParams,
+    ElicitResult,
+    ErrorData,
+    InitializeResult,
+    ListRootsResult,
+)
 from mcp.types import TextContent as SdkTextContent
 from pydantic import BaseModel, ConfigDict
 
@@ -34,6 +46,7 @@ from octave.mcp.errors import (
 )
 from octave.mcp.transport import TransportStreams, open_transport
 from octave.mcp.types import (
+    InboundRequestHandler,
     Notification,
     ServerInfo,
     ToolContent,
@@ -42,6 +55,16 @@ from octave.mcp.types import (
 )
 
 __all__ = ["McpClient"]
+
+INBOUND_SAMPLING = "sampling/createMessage"
+INBOUND_LIST_ROOTS = "roots/list"
+INBOUND_ELICITATION = "elicitation/create"
+
+SUPPORTED_INBOUND_METHODS = frozenset(
+    {INBOUND_SAMPLING, INBOUND_LIST_ROOTS, INBOUND_ELICITATION}
+)
+"""The only inbound methods the SDK's ``ClientRequest`` union can parse; any
+other method string fails at registration, not silently on the wire."""
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +160,13 @@ class _RawResultModel(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+def _params_to_dict(params: BaseModel | None) -> dict[str, Any]:
+    """Normalize SDK params to a plain dict, matching notification fan-out."""
+    if params is None:
+        return {}
+    return dict(params.model_dump(by_alias=True, mode="json", exclude_none=True))
+
+
 class McpClient:
     """Typed façade over one MCP server connection.
 
@@ -163,6 +193,7 @@ class McpClient:
         self._closing = False
         self._death_reason: str | None = None
         self._request_scopes: set[anyio.CancelScope] = set()
+        self._request_handlers: dict[str, InboundRequestHandler] = {}
         self._config: ServerConfig | None = None
 
     async def connect(self, config: ServerConfig) -> None:
@@ -174,6 +205,13 @@ class McpClient:
         try:
             streams = await stack.enter_async_context(self._transport_factory(config))
             monitored = _MonitoredReadStream(streams.read, self._on_transport_death)
+            session_kwargs: dict[str, Any] = {}
+            if INBOUND_SAMPLING in self._request_handlers:
+                session_kwargs["sampling_callback"] = self._on_sampling
+            if INBOUND_ELICITATION in self._request_handlers:
+                session_kwargs["elicitation_callback"] = self._on_elicitation
+            if INBOUND_LIST_ROOTS in self._request_handlers:
+                session_kwargs["list_roots_callback"] = self._on_list_roots
             session = await stack.enter_async_context(
                 ClientSession(
                     cast(
@@ -184,6 +222,7 @@ class McpClient:
                     # ``*args`` absorbs both SDK handler conventions, so it
                     # can't structurally match the two-arg Protocol — cast.
                     message_handler=cast(MessageHandlerFnT, self._on_inbound_message),
+                    **session_kwargs,
                 )
             )
             init = await self._await_initialize(session)
@@ -288,9 +327,7 @@ class McpClient:
                 # Teardown noise from a connection that is already dying —
                 # the SDK surfaces child-task crashes at context exit. The
                 # connection is going away regardless; don't mask the caller.
-                logger.debug(
-                    "MCP connection teardown error suppressed", exc_info=True
-                )
+                logger.debug("MCP connection teardown error suppressed", exc_info=True)
         self._closing = False
 
     @property
@@ -449,6 +486,78 @@ class McpClient:
             await send.aclose()
             await receive.aclose()
 
+    def set_request_handler(self, method: str, handler: InboundRequestHandler) -> None:
+        """Register the handler for one inbound server→client request method.
+
+        Registration before ``connect()`` wires the SDK callback (and advertises
+        the capability) at handshake. Registration on a live session is stored
+        but inert until the next ``connect()``/``restart()`` — the SDK has no
+        mid-session setter and spec-pure servers only send requests for
+        capabilities advertised at initialize.
+        """
+        if method not in SUPPORTED_INBOUND_METHODS:
+            raise ValueError(
+                f"unsupported inbound request method {method!r}; "
+                f"supported: {sorted(SUPPORTED_INBOUND_METHODS)}"
+            )
+        self._request_handlers[method] = handler
+        if self._session is not None:
+            logger.warning(
+                "Inbound handler for %s registered after connect(); "
+                "takes effect on next restart()",
+                method,
+            )
+
+    def remove_request_handler(self, method: str) -> None:
+        """Drop a registered handler. No-op if absent.
+
+        If the SDK callback was already wired for this method, it stays wired;
+        the dispatcher then answers -32601 (method-not-found).
+        """
+        self._request_handlers.pop(method, None)
+
+    async def _dispatch_inbound(
+        self, method: str, params: BaseModel | None, result_model: type[BaseModel]
+    ) -> Any:
+        """Shared inbound-request path: look up, convert, await, validate.
+
+        Returns an SDK result model or ``ErrorData`` (the SDK's native
+        callback error channel — never raises into the session's receive
+        loop). Handler bugs answer -32603; ``McpRpcError`` answers with its
+        code verbatim; a missing handler answers -32601.
+        """
+        handler = self._request_handlers.get(method)
+        if handler is None:
+            return ErrorData(
+                code=METHOD_NOT_FOUND, message=f"no handler registered for {method}"
+            )
+        try:
+            result = await handler(_params_to_dict(params))
+            return result_model.model_validate(result)
+        except McpRpcError as exc:
+            logger.warning(
+                "Inbound request handler raised McpRpcError | method=%s code=%s",
+                method,
+                exc.code,
+            )
+            return ErrorData(code=exc.code, message=str(exc), data=exc.data)
+        except Exception:
+            logger.exception("Inbound request handler failed | method=%s", method)
+            return ErrorData(code=INTERNAL_ERROR, message="internal error in handler")
+
+    async def _on_sampling(
+        self, context: Any, params: CreateMessageRequestParams
+    ) -> Any:
+        return await self._dispatch_inbound(
+            INBOUND_SAMPLING, params, CreateMessageResult
+        )
+
+    async def _on_elicitation(self, context: Any, params: ElicitRequestParams) -> Any:
+        return await self._dispatch_inbound(INBOUND_ELICITATION, params, ElicitResult)
+
+    async def _on_list_roots(self, context: Any) -> Any:
+        return await self._dispatch_inbound(INBOUND_LIST_ROOTS, None, ListRootsResult)
+
     async def _on_inbound_message(self, *args: Any) -> None:
         """``ClientSession`` message_handler: fan notifications to subscribers.
 
@@ -467,9 +576,7 @@ class McpClient:
         raw_params = getattr(root, "params", None)
         if raw_params is not None and hasattr(raw_params, "model_dump"):
             params = dict(
-                raw_params.model_dump(
-                    by_alias=True, mode="json", exclude_none=True
-                )
+                raw_params.model_dump(by_alias=True, mode="json", exclude_none=True)
             )
         else:
             params = dict(getattr(raw_params, "root", raw_params) or {})

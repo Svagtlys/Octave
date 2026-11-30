@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import anyio
@@ -40,6 +41,10 @@ _INIT_RESULT = {
     "capabilities": {},
     "serverInfo": {"name": "stub", "version": "0.0"},
 }
+
+SAMPLING = "sampling/createMessage"
+LIST_ROOTS = "roots/list"
+ELICITATION = "elicitation/create"
 
 
 def _fixture_tool(name: str) -> Tool:
@@ -655,3 +660,244 @@ async def test_slow_initialize_survives_tight_request_timeout() -> None:
         assert client.is_connected is True
     finally:
         await client.aclose()
+
+
+# ---------------------------------------------------------------------------
+# Inbound request handler registry (issue #82).
+# ---------------------------------------------------------------------------
+
+
+async def _echo_handler(params: dict) -> dict:
+    return params
+
+
+def test_set_request_handler_rejects_unsupported_method() -> None:
+    client = McpClient()
+    with pytest.raises(ValueError, match="sampling/createMessage"):
+        client.set_request_handler("foo/bar", _echo_handler)
+
+
+def test_remove_request_handler_is_noop_for_absent_method() -> None:
+    client = McpClient()
+    client.remove_request_handler("roots/list")  # must not raise
+
+
+@dataclass
+class _InboundPeer:
+    """Stub-peer controls: send inbound requests, read the client's replies."""
+
+    swrite: MemoryObjectSendStream[SessionMessage]
+    responses: MemoryObjectReceiveStream[JSONRPCMessage]
+    init_params: dict[str, Any]  # captured initialize params (capabilities live here)
+
+    async def send_request(
+        self, method: str, params: dict[str, Any] | None = None, *, request_id: int = 7
+    ) -> None:
+        await self.swrite.send(
+            SessionMessage(
+                JSONRPCMessage(
+                    root=JSONRPCRequest(
+                        jsonrpc="2.0", method=method, params=params or {}, id=request_id
+                    )
+                )
+            )
+        )
+
+    async def next_response(self) -> Any:
+        """The client's next JSON-RPC response/error root (-32600 etc.)."""
+        with anyio.fail_after(5):
+            message = await self.responses.receive()
+        return message.root
+
+
+@asynccontextmanager
+async def _inbound_harness(
+    request_handlers: dict[str, Any] | None = None,
+) -> AsyncIterator[tuple[McpClient, _InboundPeer]]:
+    """Client (with handlers registered pre-connect) wired to a stub peer."""
+    async with create_client_server_memory_streams() as (
+        (cread, cwrite),
+        (sread, swrite),
+    ):
+
+        @asynccontextmanager
+        async def _factory(_config: ServerConfig) -> AsyncIterator[TransportStreams]:
+            yield TransportStreams(read=cread, write=cwrite)
+
+        client = McpClient(
+            transport_factory=_factory,
+            settings=McpSettings(request_timeout_seconds=5.0),
+        )
+        for method, handler in (request_handlers or {}).items():
+            client.set_request_handler(method, handler)
+
+        init_params: dict[str, Any] = {}
+        responses_send, responses_receive = anyio.create_memory_object_stream[
+            JSONRPCMessage
+        ](max_buffer_size=10)
+
+        async def _peer() -> None:
+            async for message in sread:
+                root = message.message.root
+                if isinstance(root, JSONRPCRequest) and root.method == "initialize":
+                    init_params.update(dict(root.params or {}))
+                    await swrite.send(
+                        SessionMessage(
+                            JSONRPCMessage(
+                                root=JSONRPCResponse(
+                                    jsonrpc="2.0", id=root.id, result=_INIT_RESULT
+                                )
+                            )
+                        )
+                    )
+                elif isinstance(root, JSONRPCResponse | JSONRPCError):
+                    responses_send.send_nowait(message.message)
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(_peer)
+            await client.connect(StdioConfig(command="inbound-peer"))
+            try:
+                yield (
+                    client,
+                    _InboundPeer(
+                        swrite=swrite,
+                        responses=responses_receive,
+                        init_params=init_params,
+                    ),
+                )
+            finally:
+                await responses_send.aclose()
+                await client.aclose()
+                tg.cancel_scope.cancel()
+
+
+async def _sampling_handler(params: dict) -> dict:
+    assert params["maxTokens"] == 16  # SDK params arrive as a plain dict
+    return {
+        "role": "assistant",
+        "content": {"type": "text", "text": "pong"},
+        "model": "test-model",
+    }
+
+
+async def test_registered_sampling_handler_answers() -> None:
+    async with _inbound_harness({SAMPLING: _sampling_handler}) as (_client, peer):
+        await peer.send_request(
+            SAMPLING,
+            {
+                "messages": [
+                    {"role": "user", "content": {"type": "text", "text": "ping"}}
+                ],
+                "maxTokens": 16,
+            },
+        )
+        response = await peer.next_response()
+        assert isinstance(response, JSONRPCResponse)
+        assert response.result["model"] == "test-model"
+        assert response.result["content"]["text"] == "pong"
+
+
+async def test_sampling_capability_advertised_only_when_wired() -> None:
+    async with _inbound_harness() as (_client, peer):
+        assert "sampling" not in peer.init_params["capabilities"]
+    async with _inbound_harness({SAMPLING: _sampling_handler}) as (_client, peer):
+        assert "sampling" in peer.init_params["capabilities"]
+
+
+async def _boom_handler(_params: dict) -> dict:
+    raise RuntimeError("handler exploded")
+
+
+async def _rpc_boom_handler(_params: dict) -> dict:
+    raise McpRpcError("server-side refusal", code=-32001)
+
+
+_SAMPLING_PAYLOAD = {
+    "messages": [{"role": "user", "content": {"type": "text", "text": "x"}}],
+    "maxTokens": 8,
+}
+
+
+async def test_handler_crash_answers_32603_and_loop_survives() -> None:
+    async with _inbound_harness({SAMPLING: _boom_handler}) as (_client, peer):
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD, request_id=1)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32603
+        # Receive loop alive: a second request still gets answered.
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD, request_id=2)
+        second = await peer.next_response()
+        assert second.error is not None
+        assert second.error.code == -32603
+
+
+async def test_handler_mcp_rpc_error_code_passes_through() -> None:
+    async with _inbound_harness({SAMPLING: _rpc_boom_handler}) as (_client, peer):
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32001
+
+
+async def test_handler_result_validation_failure_answers_32603() -> None:
+    async with _inbound_harness({SAMPLING: lambda _p: _garbage()}) as (_client, peer):
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32603
+
+
+async def _garbage() -> dict:
+    return {"not": "a CreateMessageResult"}
+
+
+async def _roots_handler(_params: dict) -> dict:
+    return {"roots": [{"uri": "file:///tmp/alpha", "name": "alpha"}]}
+
+
+async def _elicit_accept(_params: dict) -> dict:
+    return {"action": "accept", "content": {"answer": "yes"}}
+
+
+async def test_roots_list_handler_answers() -> None:
+    async with _inbound_harness({LIST_ROOTS: _roots_handler}) as (_client, peer):
+        assert "roots" in peer.init_params["capabilities"]
+        await peer.send_request(LIST_ROOTS)
+        response = await peer.next_response()
+        assert isinstance(response, JSONRPCResponse)
+        assert response.result["roots"][0]["uri"] == "file:///tmp/alpha"
+
+
+async def test_elicitation_accept_answers() -> None:
+    async with _inbound_harness({ELICITATION: _elicit_accept}) as (_client, peer):
+        await peer.send_request(
+            ELICITATION,
+            {
+                "mode": "form",
+                "message": "Proceed?",
+                "requestedSchema": {"type": "object"},
+            },
+        )
+        response = await peer.next_response()
+        assert isinstance(response, JSONRPCResponse)
+        assert response.result["action"] == "accept"
+
+
+async def test_removed_handler_answers_32601() -> None:
+    async with _inbound_harness({SAMPLING: _sampling_handler}) as (client, peer):
+        client.remove_request_handler(SAMPLING)
+        # SDK callback stays wired (constructor-only); dispatcher rejects.
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32601
+
+
+async def test_post_connect_registration_inert_until_restart() -> None:
+    async with _inbound_harness() as (client, peer):
+        client.set_request_handler(SAMPLING, _sampling_handler)  # warns, stores
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        # SDK default callback still in place: handshake-time semantics.
+        assert response.error is not None
+        assert response.error.code == -32600

@@ -5,11 +5,13 @@ types (``Tool``, ``CallToolResult``, ``Implementation``, …) never appear in
 public Octave signatures — translation lives in ``octave.mcp.client``.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
 __all__ = [
+    "InboundRequestHandler",
     "Notification",
     "ServerInfo",
     "ToolContent",
@@ -59,3 +61,10 @@ class Notification(BaseModel):
 
     method: str
     params: dict[str, Any] = {}
+
+
+InboundRequestHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+"""Handler for one inbound server→client request kind: params dict in, JSON
+result dict out. SDK types never cross this boundary (translation lives in
+``octave.mcp.client``). Raising is the error channel: ``McpRpcError`` answers
+with its code, anything else answers -32603."""

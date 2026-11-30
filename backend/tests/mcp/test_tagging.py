@@ -9,10 +9,34 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from octave.mcp.errors import (
+    McpTagInUse,
     McpTagInvalidName,
     McpTagNameTaken,
 )
 from octave.mcp.tagging import ToolTagStore
+
+from octave.db.models import McpServer  # noqa: E402  (test-local seeding import)
+
+
+async def _seed_server(
+    session_factory: async_sessionmaker[AsyncSession],
+    server_id: str,
+    *,
+    tool_tags: dict[str, list[str]] | None = None,
+) -> None:
+    """Insert one mcp_servers row directly (chosen id, no config ceremony)."""
+    async with session_factory() as session:
+        session.add(
+            McpServer(
+                id=server_id,
+                name=f"srv-{server_id}",
+                transport="stdio",
+                command="cmd",
+                tool_tags=tool_tags,
+            )
+        )
+        await session.commit()
+
 
 # -- tag definitions -----------------------------------------------------------
 
@@ -80,3 +104,67 @@ async def test_update_description(
         assert updated is not None
         assert updated.description == "new"
         assert await store.update_tag_def("nope", description="x") is None
+
+
+# -- delete ----------------------------------------------------------------
+
+
+async def test_delete_unreferenced(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        assert await store.delete_tag_def("file_ops") is True
+        await session.commit()
+    async with session_factory() as session:
+        assert await ToolTagStore(session).get_tag_def("file_ops") is None
+
+
+async def test_delete_absent_returns_false(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        assert await ToolTagStore(session).delete_tag_def("nope") is False
+
+
+async def test_delete_in_use_rejected(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1", tool_tags={"read_file": ["file_ops"]})
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        await session.commit()
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        with pytest.raises(McpTagInUse) as excinfo:
+            await store.delete_tag_def("file_ops")
+        assert excinfo.value.server_ids == ("s1",)
+        # Still defined, assignment untouched.
+        assert await store.get_tag_def("file_ops") is not None
+
+
+async def test_delete_force_cascades(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(
+        session_factory,
+        "s1",
+        tool_tags={"read_file": ["file_ops", "keep_me"], "write_file": ["file_ops"]},
+    )
+    await _seed_server(session_factory, "s2", tool_tags={"read": ["file_ops"]})
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        await store.create_tag_def(name="file_ops")
+        await store.create_tag_def(name="keep_me")
+        await session.commit()
+    async with session_factory() as session:
+        store = ToolTagStore(session)
+        assert await store.delete_tag_def("file_ops", force=True) is True
+        await session.commit()
+    async with session_factory() as session:
+        assert await store.get_tag_def("file_ops") is None
+        maps = await store.all_tag_maps()
+        assert maps["s1"] == {"read_file": frozenset({"keep_me"})}
+        assert maps["s2"] == {}

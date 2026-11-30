@@ -26,8 +26,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.db.models import McpToolTagDef
-from octave.mcp.errors import McpTagInvalidName, McpTagNameTaken
+from octave.db.models import McpServer, McpToolTagDef
+from octave.mcp.errors import McpTagInUse, McpTagInvalidName, McpTagNameTaken
 
 __all__ = [
     "TAG_NAME_PATTERN",
@@ -73,6 +73,18 @@ def _parse_tag_map(raw: Any) -> dict[str, frozenset[str]]:
     return parsed
 
 
+def _strip_tag(raw: Any, tag: str) -> dict[str, list[str]] | None:
+    """Remove ``tag`` from every tool entry; empty entries are dropped and an
+    emptied map becomes NULL. Returns a fresh dict (JSON mutation detection
+    needs reassignment, not in-place edits)."""
+    stripped = {
+        tool: sorted(t for t in tags if t != tag)
+        for tool, tags in _parse_tag_map(raw).items()
+    }
+    stripped = {tool: tags for tool, tags in stripped.items() if tags}
+    return stripped or None
+
+
 class ToolTagStore:
     """Tag-def registry + per-tool assignments. One session per instance;
     never commits — callers own transaction boundaries."""
@@ -115,3 +127,40 @@ class ToolTagStore:
         row.description = description
         await self._session.flush()
         return row
+
+    # -- assignment reads (shared by the filter) ---------------------
+
+    async def all_tag_maps(self) -> dict[str, dict[str, frozenset[str]]]:
+        """server_id → {tool_name: tags} for every server, tolerantly parsed.
+
+        Registry-agnostic: rows exist independently of live fleet membership
+        (a stopped server's tags survive and resolve on next connect).
+        """
+        rows = (await self._session.execute(select(McpServer))).scalars().all()
+        return {row.id: _parse_tag_map(row.tool_tags) for row in rows}
+
+    async def delete_tag_def(self, name: str, *, force: bool = False) -> bool:
+        """Delete one definition. Referenced + ``force=False`` raises
+        ``McpTagInUse``; ``force=True`` strips the tag from every assignment
+        map in the same transaction. Returns existence (idempotent for
+        absent names)."""
+        row = await self._session.get(McpToolTagDef, name)
+        if row is None:
+            return False
+        server_rows = (await self._session.execute(select(McpServer))).scalars().all()
+        referencing = [
+            s
+            for s in server_rows
+            if any(name in tags for tags in _parse_tag_map(s.tool_tags).values())
+        ]
+        if referencing and not force:
+            offenders = ", ".join(sorted(s.id for s in referencing))
+            raise McpTagInUse(
+                f"tool tag {name!r} is assigned on servers: {offenders}",
+                server_ids=tuple(sorted(s.id for s in referencing)),
+            )
+        for s in referencing:
+            s.tool_tags = _strip_tag(s.tool_tags, name)
+        await self._session.delete(row)
+        await self._session.flush()
+        return True

@@ -14,6 +14,7 @@ __all__ = [
     "McpNotConnectedError",
     "McpRpcError",
     "McpServerNameTaken",
+    "McpTagInUse",
     "McpTagInvalidName",
     "McpTagNameTaken",
     "McpTimeoutError",
@@ -69,3 +70,12 @@ class McpTagNameTaken(McpError):
 
     def __init__(self, name: str) -> None:
         super().__init__(f"tool tag name already defined: {name!r}")
+
+
+class McpTagInUse(McpError):
+    """Delete blocked: per-server assignments still reference this tag
+    (issue #22). ``server_ids`` lists the offending servers."""
+
+    def __init__(self, message: str, *, server_ids: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.server_ids = server_ids

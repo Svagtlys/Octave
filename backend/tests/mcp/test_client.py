@@ -797,3 +797,50 @@ async def test_sampling_capability_advertised_only_when_wired() -> None:
         assert "sampling" not in peer.init_params["capabilities"]
     async with _inbound_harness({SAMPLING: _sampling_handler}) as (_client, peer):
         assert "sampling" in peer.init_params["capabilities"]
+
+
+async def _boom_handler(_params: dict) -> dict:
+    raise RuntimeError("handler exploded")
+
+
+async def _rpc_boom_handler(_params: dict) -> dict:
+    raise McpRpcError("server-side refusal", code=-32001)
+
+
+_SAMPLING_PAYLOAD = {
+    "messages": [{"role": "user", "content": {"type": "text", "text": "x"}}],
+    "maxTokens": 8,
+}
+
+
+async def test_handler_crash_answers_32603_and_loop_survives() -> None:
+    async with _inbound_harness({SAMPLING: _boom_handler}) as (_client, peer):
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD, request_id=1)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32603
+        # Receive loop alive: a second request still gets answered.
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD, request_id=2)
+        second = await peer.next_response()
+        assert second.error is not None
+        assert second.error.code == -32603
+
+
+async def test_handler_mcp_rpc_error_code_passes_through() -> None:
+    async with _inbound_harness({SAMPLING: _rpc_boom_handler}) as (_client, peer):
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32001
+
+
+async def test_handler_result_validation_failure_answers_32603() -> None:
+    async with _inbound_harness({SAMPLING: lambda _p: _garbage()}) as (_client, peer):
+        await peer.send_request(SAMPLING, _SAMPLING_PAYLOAD)
+        response = await peer.next_response()
+        assert response.error is not None
+        assert response.error.code == -32603
+
+
+async def _garbage() -> dict:
+    return {"not": "a CreateMessageResult"}

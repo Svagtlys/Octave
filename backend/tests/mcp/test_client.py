@@ -757,8 +757,13 @@ async def _inbound_harness(
             tg.start_soon(_peer)
             await client.connect(StdioConfig(command="inbound-peer"))
             try:
-                yield client, _InboundPeer(
-                    swrite=swrite, responses=responses_receive, init_params=init_params
+                yield (
+                    client,
+                    _InboundPeer(
+                        swrite=swrite,
+                        responses=responses_receive,
+                        init_params=init_params,
+                    ),
                 )
             finally:
                 await responses_send.aclose()
@@ -867,7 +872,11 @@ async def test_elicitation_accept_answers() -> None:
     async with _inbound_harness({ELICITATION: _elicit_accept}) as (_client, peer):
         await peer.send_request(
             ELICITATION,
-            {"mode": "form", "message": "Proceed?", "requestedSchema": {"type": "object"}},
+            {
+                "mode": "form",
+                "message": "Proceed?",
+                "requestedSchema": {"type": "object"},
+            },
         )
         response = await peer.next_response()
         assert isinstance(response, JSONRPCResponse)

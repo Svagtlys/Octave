@@ -327,9 +327,7 @@ class McpClient:
                 # Teardown noise from a connection that is already dying —
                 # the SDK surfaces child-task crashes at context exit. The
                 # connection is going away regardless; don't mask the caller.
-                logger.debug(
-                    "MCP connection teardown error suppressed", exc_info=True
-                )
+                logger.debug("MCP connection teardown error suppressed", exc_info=True)
         self._closing = False
 
     @property
@@ -578,9 +576,7 @@ class McpClient:
         raw_params = getattr(root, "params", None)
         if raw_params is not None and hasattr(raw_params, "model_dump"):
             params = dict(
-                raw_params.model_dump(
-                    by_alias=True, mode="json", exclude_none=True
-                )
+                raw_params.model_dump(by_alias=True, mode="json", exclude_none=True)
             )
         else:
             params = dict(getattr(raw_params, "root", raw_params) or {})

@@ -844,3 +844,31 @@ async def test_handler_result_validation_failure_answers_32603() -> None:
 
 async def _garbage() -> dict:
     return {"not": "a CreateMessageResult"}
+
+
+async def _roots_handler(_params: dict) -> dict:
+    return {"roots": [{"uri": "file:///tmp/alpha", "name": "alpha"}]}
+
+
+async def _elicit_accept(_params: dict) -> dict:
+    return {"action": "accept", "content": {"answer": "yes"}}
+
+
+async def test_roots_list_handler_answers() -> None:
+    async with _inbound_harness({LIST_ROOTS: _roots_handler}) as (_client, peer):
+        assert "roots" in peer.init_params["capabilities"]
+        await peer.send_request(LIST_ROOTS)
+        response = await peer.next_response()
+        assert isinstance(response, JSONRPCResponse)
+        assert response.result["roots"][0]["uri"] == "file:///tmp/alpha"
+
+
+async def test_elicitation_accept_answers() -> None:
+    async with _inbound_harness({ELICITATION: _elicit_accept}) as (_client, peer):
+        await peer.send_request(
+            ELICITATION,
+            {"mode": "form", "message": "Proceed?", "requestedSchema": {"type": "object"}},
+        )
+        response = await peer.next_response()
+        assert isinstance(response, JSONRPCResponse)
+        assert response.result["action"] == "accept"

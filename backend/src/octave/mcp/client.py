@@ -27,8 +27,11 @@ from mcp.types import (
     ClientRequest,
     CreateMessageRequestParams,
     CreateMessageResult,
+    ElicitRequestParams,
+    ElicitResult,
     ErrorData,
     InitializeResult,
+    ListRootsResult,
 )
 from mcp.types import TextContent as SdkTextContent
 from pydantic import BaseModel, ConfigDict
@@ -205,6 +208,10 @@ class McpClient:
             session_kwargs: dict[str, Any] = {}
             if INBOUND_SAMPLING in self._request_handlers:
                 session_kwargs["sampling_callback"] = self._on_sampling
+            if INBOUND_ELICITATION in self._request_handlers:
+                session_kwargs["elicitation_callback"] = self._on_elicitation
+            if INBOUND_LIST_ROOTS in self._request_handlers:
+                session_kwargs["list_roots_callback"] = self._on_list_roots
             session = await stack.enter_async_context(
                 ClientSession(
                     cast(
@@ -546,6 +553,12 @@ class McpClient:
         return await self._dispatch_inbound(
             INBOUND_SAMPLING, params, CreateMessageResult
         )
+
+    async def _on_elicitation(self, context: Any, params: ElicitRequestParams) -> Any:
+        return await self._dispatch_inbound(INBOUND_ELICITATION, params, ElicitResult)
+
+    async def _on_list_roots(self, context: Any) -> Any:
+        return await self._dispatch_inbound(INBOUND_LIST_ROOTS, None, ListRootsResult)
 
     async def _on_inbound_message(self, *args: Any) -> None:
         """``ClientSession`` message_handler: fan notifications to subscribers.

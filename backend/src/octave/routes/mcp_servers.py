@@ -11,16 +11,20 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user, require_owner
 from octave.db.deps import get_db_session
 from octave.db.models import McpServer, User
+from octave.mcp.config import HttpConfig, ServerConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore
 from octave.mcp.deps import get_mcp_manager, get_mcp_sync
+from octave.mcp.errors import McpServerNameTaken
 from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
+from octave.mcp.probe import probe_server
+from octave.mcp.secrets import SecretMergeError, merge_secret_map
 from octave.mcp.sync import FleetSynchronizer
 
 __all__ = ["router"]
@@ -121,4 +125,295 @@ async def sync_servers(
         unchanged=list(report.unchanged),
         skipped=list(report.skipped),
         failed=list(report.failed),
+    )
+
+
+# --- CRUD + ephemeral test (issue #48) ---
+
+
+class McpServerDetail(BaseModel):
+    """Owner-only detail for the edit form. env/headers are key-visible /
+    value-masked (values are None by construction — the redaction boundary
+    extends the #47 posture: keys are metadata, values are secrets)."""
+
+    id: str
+    name: str
+    enabled: bool
+    transport: Literal["stdio", "http"]
+    command: str | None = None
+    args: list[str] | None = None
+    env_keys: dict[str, None] | None = None
+    url: str | None = None
+    headers_keys: dict[str, None] | None = None
+
+
+def _detail_from_row(row: McpServer) -> McpServerDetail:
+    if row.transport == "stdio":
+        return McpServerDetail(
+            id=row.id,
+            name=row.name,
+            enabled=row.enabled,
+            transport="stdio",
+            command=row.command,
+            args=list(row.args or []),
+            env_keys={key: None for key in (row.env or {})},
+        )
+    return McpServerDetail(
+        id=row.id,
+        name=row.name,
+        enabled=row.enabled,
+        transport="http",
+        url=row.url,
+        headers_keys={key: None for key in (row.headers or {})},
+    )
+
+
+class McpServerCreateBody(BaseModel):
+    name: str
+    enabled: bool = True
+    transport: Literal["stdio", "http"]
+    command: str | None = None
+    args: list[str] | None = None
+    env: dict[str, str] | None = None
+    url: str | None = None
+    headers: dict[str, str] | None = None
+
+    @model_validator(mode="after")
+    def _coherent(self) -> "McpServerCreateBody":
+        if self.transport == "stdio" and not self.command:
+            raise ValueError("stdio transport requires a non-empty command")
+        if self.transport == "http" and not self.url:
+            raise ValueError("http transport requires a non-empty url")
+        return self
+
+
+class McpServerUpdateBody(BaseModel):
+    """Partial update. Plaintext fields replace stored values; env/headers
+    carry per-key keep semantics (null = keep, absent = delete — spec §2)."""
+
+    name: str | None = None
+    enabled: bool | None = None
+    transport: Literal["stdio", "http"] | None = None
+    command: str | None = None
+    args: list[str] | None = None
+    env: dict[str, str | None] | None = None
+    url: str | None = None
+    headers: dict[str, str | None] | None = None
+
+
+class McpToggleBody(BaseModel):
+    enabled: bool
+
+
+class McpTestBody(McpServerUpdateBody):
+    """Form config + optional server_id (edit mode: blank secrets merge
+    from the stored row before probing)."""
+
+    server_id: str | None = None
+
+
+class McpTestResponse(BaseModel):
+    ok: bool
+    tool_count: int | None
+    error: str | None
+
+
+def _merged_config(row: McpServer, body: McpServerUpdateBody) -> ServerConfig:
+    """Resolve an update/test body against the stored row into a complete
+    config. Same transport: omitted plaintext keeps stored values. Changed
+    transport: the new transport's plaintext fields must be provided.
+    Secret maps go through merge_secret_map (SecretMergeError -> 422)."""
+    transport = body.transport or row.transport
+    same = body.transport is None or body.transport == row.transport
+    try:
+        if transport == "stdio":
+            command = body.command or (row.command if same else None)
+            if not command:
+                raise HTTPException(
+                    status_code=422,
+                    detail="stdio transport requires a non-empty command",
+                )
+            args = (
+                body.args
+                if body.args is not None
+                else (list(row.args or []) if same else [])
+            )
+            env = merge_secret_map(dict(row.env or {}), body.env)
+            return StdioConfig(command=command, args=args, env=env)
+        url = body.url or (row.url if same else None)
+        if not url:
+            raise HTTPException(
+                status_code=422, detail="http transport requires a non-empty url"
+            )
+        headers = merge_secret_map(dict(row.headers or {}), body.headers)
+        return HttpConfig(url=url, headers=headers)
+    except SecretMergeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+async def _row_or_404(session: AsyncSession, server_id: str) -> McpServer:
+    row = await session.get(McpServer, server_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    return row
+
+
+@router.get("/servers/{server_id}")
+async def get_server(
+    server_id: str,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> McpServerDetail:
+    """Owner-only detail for the edit form (issue #48). Read-only."""
+    return _detail_from_row(await _row_or_404(session, server_id))
+
+
+@router.post("/servers", status_code=201)
+async def create_server(
+    body: McpServerCreateBody,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
+) -> McpServerDetail:
+    """Create + immediately reconcile this server in the live fleet."""
+    if body.transport == "stdio":
+        config: ServerConfig = StdioConfig(
+            command=body.command or "",
+            args=list(body.args or []),
+            env=dict(body.env or {}),
+        )
+    else:
+        config = HttpConfig(url=body.url or "", headers=dict(body.headers or {}))
+    try:
+        entry = await McpConfigStore(session).create(
+            name=body.name, config=config, enabled=body.enabled
+        )
+    except McpServerNameTaken as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"a server named {body.name!r} already exists",
+        ) from exc
+    await session.commit()
+    row = await _row_or_404(session, entry.id)
+    try:
+        await sync.apply_row(row)
+    except Exception as exc:  # noqa: BLE001 — row committed; fleet failed
+        raise HTTPException(
+            status_code=502,
+            detail="Saved, but the live fleet could not be updated",
+        ) from exc
+    return _detail_from_row(row)
+
+
+@router.put("/servers/{server_id}")
+async def update_server(
+    server_id: str,
+    body: McpServerUpdateBody,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
+) -> McpServerDetail:
+    """Full update with per-key secret merge (spec §2), then auto-apply."""
+    row = await _row_or_404(session, server_id)
+    config = _merged_config(row, body)
+    try:
+        entry = await McpConfigStore(session).update(
+            server_id, name=body.name, config=config, enabled=body.enabled
+        )
+    except McpServerNameTaken as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"a server named {body.name!r} already exists",
+        ) from exc
+    if entry is None:
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    await session.commit()
+    row = await _row_or_404(session, server_id)
+    try:
+        await sync.apply_row(row)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail="Saved, but the live fleet could not be updated",
+        ) from exc
+    return _detail_from_row(row)
+
+
+@router.patch("/servers/{server_id}")
+async def toggle_server(
+    server_id: str,
+    body: McpToggleBody,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
+) -> McpServerDetail:
+    """Enable/disable + auto-apply (disable retires from the fleet)."""
+    if not await McpConfigStore(session).set_enabled(server_id, body.enabled):
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    await session.commit()
+    row = await _row_or_404(session, server_id)
+    try:
+        await sync.apply_row(row)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail="Saved, but the live fleet could not be updated",
+        ) from exc
+    return _detail_from_row(row)
+
+
+@router.delete("/servers/{server_id}", status_code=204)
+async def delete_server(
+    server_id: str,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
+) -> None:
+    """Remove the row + retire the fleet entry."""
+    if not await McpConfigStore(session).delete(server_id):
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    await session.commit()
+    try:
+        await sync.remove_row(server_id)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail="Deleted, but the live fleet could not be updated",
+        ) from exc
+
+
+@router.post("/servers/test")
+async def test_server(
+    body: McpTestBody,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> McpTestResponse:
+    """Ephemeral connect with the (unsaved) form config — never persists,
+    never touches the fleet. With server_id, blank secret values keep the
+    stored ones (merge, spec §3)."""
+    if body.server_id is not None:
+        config = _merged_config(await _row_or_404(session, body.server_id), body)
+    elif body.transport == "http":
+        if not body.url:
+            raise HTTPException(
+                status_code=422, detail="http transport requires a non-empty url"
+            )
+        config = HttpConfig(
+            url=body.url,
+            headers={k: v for k, v in (body.headers or {}).items() if v},
+        )
+    else:
+        if not body.command:
+            raise HTTPException(
+                status_code=422,
+                detail="stdio transport requires a non-empty command",
+            )
+        config = StdioConfig(
+            command=body.command,
+            args=list(body.args or []),
+            env={k: v for k, v in (body.env or {}).items() if v},
+        )
+    result = await probe_server(config)
+    return McpTestResponse(
+        ok=result.ok, tool_count=result.tool_count, error=result.error
     )

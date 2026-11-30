@@ -329,3 +329,261 @@ async def test_list_servers_never_serializes_secrets(app_and_factory) -> None:
             "state",
             "last_error",
         }
+
+
+# --- CRUD + probe routes (issue #48) ---
+
+
+class CrudSyncStub:
+    """Records apply_row/remove_row calls; full sync stays a no-op."""
+
+    def __init__(self) -> None:
+        self.applied: list[str] = []
+        self.removed: list[str] = []
+
+    async def sync_rows(self, rows):  # noqa: ANN001, ANN201 - duck type
+        return SyncReport()
+
+    async def apply_row(self, row) -> None:  # noqa: ANN001 - duck type
+        self.applied.append(row.id)
+
+    async def remove_row(self, id: str) -> None:
+        self.removed.append(id)
+
+
+async def _seed_stdio(factory, *, name="Alpha", env=None, enabled=True) -> str:
+    async with factory() as session:
+        entry = await McpConfigStore(session).create(
+            name=name,
+            config=StdioConfig(command="run", args=["--x"], env=env or {}),
+            enabled=enabled,
+        )
+        await session.commit()
+        return entry.id
+
+
+@pytest_asyncio.fixture
+async def crud_app(app_and_factory):
+    app, factory = app_and_factory
+    app.state.mcp_sync = CrudSyncStub()
+    return app, factory
+
+
+async def test_crud_member_forbidden_everywhere(crud_app) -> None:
+    app, factory = crud_app
+    await _make_member(factory)
+    body = {"name": "N", "transport": "stdio", "command": "c"}
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        assert (await client.get("/api/mcp/servers/any")).status_code == 403
+        assert (await client.post("/api/mcp/servers", json=body)).status_code == 403
+        assert (
+            await client.put("/api/mcp/servers/any", json={"name": "X"})
+        ).status_code == 403
+        assert (
+            await client.patch("/api/mcp/servers/any", json={"enabled": False})
+        ).status_code == 403
+        assert (await client.delete("/api/mcp/servers/any")).status_code == 403
+        assert (
+            await client.post("/api/mcp/servers/test", json=body)
+        ).status_code == 403
+
+
+async def test_create_returns_detail_and_applies(crud_app) -> None:
+    app, factory = crud_app
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/mcp/servers",
+            json={
+                "name": "Alpha",
+                "transport": "stdio",
+                "command": "run",
+                "args": ["--x"],
+                "env": {"TOKEN": "s3cret"},
+            },
+        )
+    assert response.status_code == 201
+    detail = response.json()
+    assert detail["name"] == "Alpha"
+    assert detail["transport"] == "stdio"
+    assert detail["command"] == "run"
+    assert detail["args"] == ["--x"]
+    assert detail["env_keys"] == {"TOKEN": None}  # values never serialize
+    assert "s3cret" not in response.text
+    assert len(app.state.mcp_sync.applied) == 1
+    async with factory() as session:
+        assert len(await McpConfigStore(session).list_rows()) == 1
+
+
+async def test_create_duplicate_name_409(crud_app) -> None:
+    app, factory = crud_app
+    await _seed_stdio(factory, name="Alpha")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/mcp/servers",
+            json={"name": "Alpha", "transport": "stdio", "command": "c"},
+        )
+    assert response.status_code == 409
+
+
+async def test_create_incoherent_422(crud_app) -> None:
+    app, _ = crud_app
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        assert (
+            await client.post(
+                "/api/mcp/servers", json={"name": "A", "transport": "stdio"}
+            )
+        ).status_code == 422  # stdio without command
+        assert (
+            await client.post(
+                "/api/mcp/servers", json={"name": "B", "transport": "http"}
+            )
+        ).status_code == 422  # http without url
+
+
+async def test_detail_masks_secret_values(crud_app) -> None:
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory, env={"TOKEN": "s3cret", "OTHER": "x"})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{server_id}")
+    assert response.status_code == 200
+    assert response.json()["env_keys"] == {"TOKEN": None, "OTHER": None}
+    assert "s3cret" not in response.text
+
+
+async def test_detail_unknown_404(crud_app) -> None:
+    app, _ = crud_app
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        assert (await client.get("/api/mcp/servers/nope")).status_code == 404
+
+
+async def test_update_blank_keeps_stored_secret(crud_app) -> None:
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory, env={"A": "1", "B": "2"})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            f"/api/mcp/servers/{server_id}",
+            json={"env": {"A": None, "C": "3"}},  # A keep, B delete, C add
+        )
+    assert response.status_code == 200
+    async with factory() as session:
+        entry = await McpConfigStore(session).get(server_id)
+    assert entry.config.env == {"A": "1", "C": "3"}
+
+
+async def test_update_blank_unknown_key_422(crud_app) -> None:
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory, env={"A": "1"})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            f"/api/mcp/servers/{server_id}", json={"env": {"GHOST": None}}
+        )
+    assert response.status_code == 422
+
+
+async def test_update_transport_change_requires_fields(crud_app) -> None:
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory)
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        assert (
+            await client.put(
+                f"/api/mcp/servers/{server_id}", json={"transport": "http"}
+            )
+        ).status_code == 422  # switching transports needs the new url
+        ok = await client.put(
+            f"/api/mcp/servers/{server_id}",
+            json={"transport": "http", "url": "http://remote/mcp"},
+        )
+    assert ok.status_code == 200
+    async with factory() as session:
+        entry = await McpConfigStore(session).get(server_id)
+    assert entry.config.url == "http://remote/mcp"
+
+
+async def test_toggle_enabled_round_trip(crud_app) -> None:
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory)
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.patch(
+            f"/api/mcp/servers/{server_id}", json={"enabled": False}
+        )
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    async with factory() as session:
+        entry = await McpConfigStore(session).get(server_id)
+    assert entry.enabled is False
+    assert app.state.mcp_sync.removed == []  # apply_row, not remove_row
+    assert len(app.state.mcp_sync.applied) == 1
+
+
+async def test_delete_removes_row_and_fleet_entry(crud_app) -> None:
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory)
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete(f"/api/mcp/servers/{server_id}")
+    assert response.status_code == 204
+    assert app.state.mcp_sync.removed == [server_id]
+    async with factory() as session:
+        assert await McpConfigStore(session).get(server_id) is None
+    async with await _client(app) as client:
+        await _login(client, "alice")  # owner already bootstrapped above
+        assert (
+            await client.delete(f"/api/mcp/servers/{server_id}")
+        ).status_code == 404
+
+
+async def test_test_endpoint_probes_and_persists_nothing(
+    crud_app, monkeypatch
+) -> None:
+    from octave.mcp.probe import ProbeResult
+    from octave.routes import mcp_servers as routes_module
+
+    seen: list = []
+
+    async def fake_probe(config, *, settings=None):  # noqa: ANN001
+        seen.append(config)
+        return ProbeResult(ok=True, tool_count=7, error=None)
+
+    monkeypatch.setattr(routes_module, "probe_server", fake_probe)
+    app, factory = crud_app
+    server_id = await _seed_stdio(factory, env={"TOKEN": "s3cret"})
+    async with factory() as session:
+        rows_before = len(await McpConfigStore(session).list_rows())
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/mcp/servers/test",
+            json={
+                "server_id": server_id,
+                "transport": "stdio",
+                "command": "edited-cmd",
+                "env": {"TOKEN": None},  # blank = keep the stored secret
+            },
+        )
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "tool_count": 7, "error": None}
+    assert seen[0].command == "edited-cmd"  # unsaved form value used
+    assert seen[0].env == {"TOKEN": "s3cret"}  # merged with stored secret
+    async with factory() as session:
+        assert len(await McpConfigStore(session).list_rows()) == rows_before
+
+
+async def test_crud_without_fleet_state_503(app_and_factory) -> None:
+    app, factory = app_and_factory  # no mcp_sync on state
+    server_id = await _seed_stdio(factory)
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.patch(
+            f"/api/mcp/servers/{server_id}", json={"enabled": False}
+        )
+    assert response.status_code == 503

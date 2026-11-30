@@ -3,16 +3,19 @@
 // (POST /mcp/servers/sync per ADR 0002's explicit-reconciliation posture).
 // No h1 here — the TopBar renders the route title (shell.spec.ts pins it).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, Button, Card } from '../components/ui';
+import { Badge, Button, Card, Checkbox, Modal } from '../components/ui';
 import type { BadgeTone } from '../components/ui';
 import { useAuth } from '../lib/auth/useAuth';
 import {
+  deleteMcpServer,
   fetchMcpServers,
+  setMcpServerEnabled,
   syncMcpServers,
   type McpServerState,
   type McpServerView,
   type McpSyncReport,
 } from '../lib/api/mcpServers';
+import McpServerForm from './McpServerForm';
 import styles from './McpServersView.module.css';
 
 const STATUS_META: Record<McpServerState, { label: string; tone: BadgeTone }> = {
@@ -56,6 +59,11 @@ export default function McpServersView() {
   const [syncing, setSyncing] = useState(false);
   const [syncReport, setSyncReport] = useState<McpSyncReport | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<McpServerView | null>(null);
+  const [pendingToggle, setPendingToggle] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const requestRef = useRef(0);
 
   const refresh = useCallback(() => {
@@ -92,15 +100,59 @@ export default function McpServersView() {
     }
   }, [refresh]);
 
+  const openAdd = useCallback(() => {
+    setEditingId(null);
+    setFormOpen(true);
+  }, []);
+
+  const openEdit = useCallback((id: string) => {
+    setEditingId(id);
+    setFormOpen(true);
+  }, []);
+
+  const toggleEnabled = useCallback(
+    async (server: McpServerView) => {
+      setPendingToggle(server.id);
+      setMutationError(null);
+      try {
+        await setMcpServerEnabled(server.id, !server.enabled);
+        refresh();
+      } catch {
+        setMutationError(`Couldn't update ${server.name}.`);
+      } finally {
+        setPendingToggle(null);
+      }
+    },
+    [refresh]
+  );
+
+  const confirmDelete = useCallback(async () => {
+    if (deleting === null) return;
+    setMutationError(null);
+    const target = deleting;
+    setDeleting(null);
+    try {
+      await deleteMcpServer(target.id);
+      refresh();
+    } catch {
+      setMutationError(`Couldn't delete ${target.name}.`);
+    }
+  }, [deleting, refresh]);
+
   return (
     <Card>
       <div className={styles.actions}>
+        {isOwner && (
+          <Button variant="primary" size="sm" onClick={openAdd}>
+            Add server
+          </Button>
+        )}
         <Button variant="secondary" size="sm" onClick={refresh} disabled={state === 'loading'}>
           Refresh
         </Button>
         {isOwner && (
           <Button
-            variant="primary"
+            variant="secondary"
             size="sm"
             onClick={() => void applyChanges()}
             disabled={syncing}
@@ -123,6 +175,7 @@ export default function McpServersView() {
         </div>
       )}
       {syncError !== null && <p className={styles.errorText}>{syncError}</p>}
+      {mutationError !== null && <p className={styles.errorText}>{mutationError}</p>}
 
       {state === 'loading' && <p className={styles.status}>Loading servers…</p>}
       {state === 'error' && (
@@ -135,7 +188,7 @@ export default function McpServersView() {
       )}
       {state === 'ready' && servers.length === 0 && (
         <p className={styles.status}>
-          No MCP servers configured. Server management lands in a future update.
+          No MCP servers configured. Add your first server to get started.
         </p>
       )}
       {state === 'ready' && servers.length > 0 && (
@@ -148,6 +201,7 @@ export default function McpServersView() {
               <th className={styles.thServer}>Server</th>
               <th className={styles.thTransport}>Transport</th>
               <th className={styles.thStatus}>Octave connector status</th>
+              {isOwner && <th className={styles.thActions}>Actions</th>}
             </tr>
           </thead>
           <tbody>
@@ -167,11 +221,65 @@ export default function McpServersView() {
                     {STATUS_META[server.state].label}
                   </Badge>
                 </td>
+                {isOwner && (
+                  <td className={styles.cellActions}>
+                    <Checkbox
+                      aria-label={`Enable ${server.name}`}
+                      checked={server.enabled}
+                      disabled={pendingToggle === server.id}
+                      onCheckedChange={() => void toggleEnabled(server)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Edit ${server.name}`}
+                      onClick={() => openEdit(server.id)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Delete ${server.name}`}
+                      onClick={() => setDeleting(server)}
+                    >
+                      Delete
+                    </Button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {isOwner && (
+        <Modal
+          open={deleting !== null}
+          onOpenChange={(next) => !next && setDeleting(null)}
+          title="Remove server?"
+          description={
+            deleting
+              ? `${deleting.name} will be removed from the fleet and the saved config.`
+              : ''
+          }
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDeleting(null)}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void confirmDelete()}>
+                Remove
+              </Button>
+            </>
+          }
+        />
+      )}
+      <McpServerForm
+        open={formOpen}
+        serverId={editingId}
+        onOpenChange={setFormOpen}
+        onSaved={refresh}
+      />
     </Card>
   );
 }

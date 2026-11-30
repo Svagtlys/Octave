@@ -8,6 +8,13 @@ import McpServersView from '../../src/views/McpServersView';
 const api = vi.hoisted(() => ({
   fetchMcpServers: vi.fn(),
   syncMcpServers: vi.fn(),
+  setMcpServerEnabled: vi.fn(),
+  deleteMcpServer: vi.fn(),
+  fetchMcpServerDetail: vi.fn(),
+  // Pulled in via the mounted McpServerForm; unused until the form saves.
+  createMcpServer: vi.fn(),
+  updateMcpServer: vi.fn(),
+  testMcpServer: vi.fn(),
 }));
 vi.mock('../../src/lib/api/mcpServers', () => api);
 
@@ -47,6 +54,19 @@ beforeEach(() => {
   authMocks.role = 'owner';
   api.fetchMcpServers.mockResolvedValue([]);
   api.syncMcpServers.mockResolvedValue(emptyReport);
+  api.setMcpServerEnabled.mockResolvedValue({});
+  api.deleteMcpServer.mockResolvedValue(undefined);
+  api.fetchMcpServerDetail.mockResolvedValue({
+    id: 's1',
+    name: 'Alpha',
+    enabled: true,
+    transport: 'stdio',
+    command: 'run',
+    args: [],
+    env_keys: {},
+    url: null,
+    headers_keys: null,
+  });
 });
 
 describe('McpServersView', () => {
@@ -87,7 +107,7 @@ describe('McpServersView', () => {
 
   it('renders the empty state', async () => {
     render(<McpServersView />);
-    expect(await screen.findByText(/No MCP servers configured/)).toBeTruthy();
+    expect(await screen.findByText(/Add your first server/)).toBeTruthy();
   });
 
   it('shows an error banner with Retry that re-fetches', async () => {
@@ -96,7 +116,7 @@ describe('McpServersView', () => {
     expect(await screen.findByText(/load servers/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(api.fetchMcpServers).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(/No MCP servers configured/)).toBeTruthy();
+    expect(await screen.findByText(/Add your first server/)).toBeTruthy();
   });
 
   it('member does not see Apply changes', async () => {
@@ -137,5 +157,57 @@ describe('McpServersView', () => {
     await screen.findByText(/Started 1/);
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/Started 1/)).toBeNull();
+  });
+});
+
+describe('McpServersView CRUD affordances (issue #48)', () => {
+  it('owner sees Add server and row actions; member sees none', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    const owner = render(<McpServersView />);
+    expect(await screen.findByRole('button', { name: 'Add server' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit Alpha' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete Alpha' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Enable Alpha' })).toBeTruthy();
+    owner.unmount();
+    authMocks.role = 'member';
+    render(<McpServersView />);
+    await waitFor(() => expect(api.fetchMcpServers).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: 'Add server' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit Alpha' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Enable Alpha' })).toBeNull();
+  });
+
+  it('toggling the row checkbox PATCHes and refetches', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    await userEvent.click(
+      await screen.findByRole('checkbox', { name: 'Enable Alpha' })
+    );
+    await waitFor(() =>
+      expect(api.setMcpServerEnabled).toHaveBeenCalledWith('s1', false)
+    );
+    await waitFor(() => expect(api.fetchMcpServers).toHaveBeenCalledTimes(2));
+  });
+
+  it('delete asks for confirmation before removing', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Alpha' }));
+    expect(
+      await screen.findByText(/will be removed from the fleet/)
+    ).toBeTruthy();
+    expect(api.deleteMcpServer).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(api.deleteMcpServer).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(api.fetchMcpServers).toHaveBeenCalledTimes(2));
+  });
+
+  it('opening Edit mounts the form on the row', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Edit MCP server' })
+    ).toBeTruthy();
   });
 });

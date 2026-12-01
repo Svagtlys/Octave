@@ -99,3 +99,47 @@ Response `200` (ids only; configs carry secrets and never appear):
 
 `503` when no MCP fleet is configured. Corrupt rows land in `skipped`;
 per-server failures in `failed` (the rest of the sync proceeds).
+
+### `GET /api/mcp/servers/{id}`
+
+Owner-only detail for the edit form (issue #48). `env`/`headers` arrive
+key-visible / value-masked — `{ "TOKEN": null }` means "stored, never sent".
+`404` unknown id.
+
+### `POST /api/mcp/servers`
+
+Create a server (owner-only). Body: `name`, `enabled`, `transport`
+(`stdio`: `command`/`args`/`env`; `http`: `url`/`headers`). `201` + detail
+shape; the server is reconciled into the live fleet immediately. `409` name
+taken, `422` incoherent transport body.
+
+### `PUT /api/mcp/servers/{id}`
+
+Update with per-key secret merge (owner-only): `env`/`headers` maps use
+`null` = keep stored value, absent key = delete. Plaintext fields
+(`command`/`args`/`url`) replace stored values; changing `transport`
+requires the new transport's fields. `422` blank value for an unknown key,
+incoherent result, or transport switch without fields; `409` rename
+collision; `404` unknown id. Auto-applies to the fleet.
+
+### `PATCH /api/mcp/servers/{id}`
+
+Toggle `enabled` (owner-only). Disable retires the server from the live
+fleet; enable starts it. `200` + detail shape; `404` unknown id.
+
+### `DELETE /api/mcp/servers/{id}`
+
+Remove the row and retire the fleet entry (owner-only). `204`; `404`
+unknown id.
+
+### `POST /api/mcp/servers/test`
+
+Ephemeral connect with the (unsaved) form config: initialize + `tools/list`
+then close. Never persists, never touches the fleet. With `server_id`,
+blank secret values keep the stored ones (merged server-side). `200`
+`{ "ok": true, "tool_count": 3, "error": null }` — connection failure is
+also `200` with `ok: false` and a redacted `error`. `422` incoherent body;
+`404` unknown `server_id`.
+
+Fleet-mutation failure after a committed CRUD write returns `502` — the row
+persists and the next sync heals (spec §6).

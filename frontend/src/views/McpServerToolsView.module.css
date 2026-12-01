@@ -52,6 +52,10 @@
   grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
   gap: 20px;
   align-items: start;
+  /* Contain the panes: a long schema must never widen the card/page. */
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .toolList {
@@ -103,6 +107,8 @@
 
 .detail {
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .detailName {
@@ -127,4 +133,9 @@
      sized to the viewport like the tool list so both panes match. */
   max-height: calc(100vh - 220px);
   margin: 0;
+  /* Long JSON lines wrap instead of widening the pane (guarantees the
+     section can never expand horizontally). */
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

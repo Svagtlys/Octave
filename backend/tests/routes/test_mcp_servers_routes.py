@@ -20,7 +20,10 @@ from octave.db._bootstrap import create_sqlite_engine
 from octave.db.models import Base, McpServer, User
 from octave.mcp.config import HttpConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore
+from octave.mcp.errors import McpConfigError
 from octave.mcp.manager import ServerStatus
+from octave.mcp.registry import ServerToolInventory
+from octave.mcp.types import ToolInfo
 from octave.mcp.sync import SyncReport
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
@@ -587,3 +590,194 @@ async def test_crud_without_fleet_state_503(app_and_factory) -> None:
             f"/api/mcp/servers/{server_id}", json={"enabled": False}
         )
     assert response.status_code == 503
+
+
+# --- GET /api/mcp/servers/{id}/tools (issue #49) ---
+
+
+class StubRegistry:
+    """ToolRegistry stand-in keyed by id; unknown ids raise McpConfigError
+    exactly like the real registry's manager.status_of."""
+
+    def __init__(self, inventories: dict[str, ServerToolInventory]) -> None:
+        self._inventories = inventories
+        self.refresh_calls: list[str] = []
+
+    async def inventory_for(self, id: str) -> ServerToolInventory:
+        if id not in self._inventories:
+            raise McpConfigError(f"unknown server id: {id}")
+        return self._inventories[id]
+
+    async def refresh(self, id: str) -> None:
+        self.refresh_calls.append(id)
+        if id not in self._inventories:
+            raise McpConfigError(f"unknown server id: {id}")
+
+
+def _inventory(
+    id_: str,
+    *,
+    name: str = "Alpha",
+    state: str = "connected",
+    tools: list[ToolInfo] | None = None,
+    fetched_at: object = None,
+    last_error: str | None = None,
+) -> ServerToolInventory:
+    return ServerToolInventory(
+        server_id=id_,
+        server_name=name,
+        state=state,  # type: ignore[arg-type]
+        tools=tools or [],
+        fetched_at=fetched_at,  # type: ignore[arg-type]
+        last_error=last_error,
+    )
+
+
+def _tool(name: str) -> ToolInfo:
+    return ToolInfo(name=name, description=f"{name} does things", input_schema={"type": "object"})
+
+
+async def test_tools_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = StubRegistry({})
+    async with await _client(app) as client:
+        response = await client.get("/api/mcp/servers/x/tools")
+    assert response.status_code == 401
+
+
+async def test_tools_member_readable(app_and_factory) -> None:
+    """Reading is visibility (issue #47 posture)."""
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    app.state.mcp_registry = StubRegistry({alpha.id: _inventory(alpha.id)})
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    assert response.status_code == 200
+
+
+async def test_tools_without_registry_503(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    assert response.status_code == 503
+
+
+async def test_tools_unknown_row_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = StubRegistry({})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers/nope/tools")
+    assert response.status_code == 404
+
+
+async def test_tools_not_registered_returns_empty_registered_false(app_and_factory) -> None:
+    """Row exists but the fleet has no entry (stopped/disabled)."""
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    app.state.mcp_registry = StubRegistry({})  # id not in the live fleet
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["registered"] is False
+    assert body["state"] == "stopped"
+    assert body["tools"] == []
+    assert body["fetched_at"] is None
+    assert body["last_error"] is None
+
+
+async def test_tools_registered_returns_inventory(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    app.state.mcp_registry = StubRegistry(
+        {alpha.id: _inventory(alpha.id, tools=[_tool("echo")], fetched_at=datetime.now(UTC))}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["registered"] is True
+    assert body["state"] == "connected"
+    assert body["server_name"] == "alpha"
+    assert body["transport"] == "stdio"
+    assert body["enabled"] is True
+    assert body["fetched_at"] is not None
+    assert body["tools"] == [
+        {"name": "echo", "description": "echo does things", "input_schema": {"type": "object"}}
+    ]
+
+
+async def test_tools_registered_crashed_surfaces_last_error(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    app.state.mcp_registry = StubRegistry(
+        {alpha.id: _inventory(alpha.id, state="crashed", tools=[_tool("stale")], last_error="boom")}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    body = response.json()
+    assert body["state"] == "crashed"
+    assert body["last_error"] == "boom"
+    assert [t["name"] for t in body["tools"]] == ["stale"]  # last-known-good kept
+
+
+async def test_tools_disabled_row_reports_disabled_state(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a"), enabled=False
+        )
+        await session.commit()
+    app.state.mcp_registry = StubRegistry({})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    body = response.json()
+    assert body["registered"] is False
+    assert body["state"] == "disabled"
+
+
+async def test_tools_never_serializes_secrets(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="secret-binary", env={"TOKEN": "shhh"})
+        )
+        await session.commit()
+    app.state.mcp_registry = StubRegistry(
+        {alpha.id: _inventory(alpha.id, tools=[_tool("echo")])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get(f"/api/mcp/servers/{alpha.id}/tools")
+    body_text = response.text
+    assert "shhh" not in body_text and "secret-binary" not in body_text
+    assert set(response.json()) == {
+        "server_id",
+        "server_name",
+        "transport",
+        "enabled",
+        "state",
+        "registered",
+        "fetched_at",
+        "last_error",
+        "tools",
+    }

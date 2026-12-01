@@ -179,6 +179,26 @@ describe('McpServersView', () => {
     const link = await screen.findByRole('link', { name: 'Alpha' });
     expect(link.getAttribute('href')).toBe('/mcp/servers/s1');
   });
+
+  it('every non-action cell navigates to the tool explorer', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    await screen.findByRole('link', { name: 'Alpha' });
+    expect(screen.getByRole('link', { name: 'stdio' }).getAttribute('href')).toBe(
+      '/mcp/servers/s1'
+    );
+    expect(screen.getByRole('link', { name: 'Connected' }).getAttribute('href')).toBe(
+      '/mcp/servers/s1'
+    );
+  });
+
+  it('the Tools button links to the explorer', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    const tools = await screen.findByRole('link', { name: 'View Alpha tools' });
+    expect(tools.getAttribute('href')).toBe('/mcp/servers/s1');
+    expect(tools.textContent).toBe('Tools');
+  });
 });
 
 describe('McpServersView CRUD affordances (issue #48)', () => {

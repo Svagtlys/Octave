@@ -3,6 +3,7 @@
 // (POST /mcp/servers/sync per ADR 0002's explicit-reconciliation posture).
 // No h1 here — the TopBar renders the route title (shell.spec.ts pins it).
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Badge, Button, Card, Checkbox, Modal } from '../components/ui';
 import { useAuth } from '../lib/auth/useAuth';
@@ -17,6 +18,28 @@ import {
 } from '../lib/api/mcpServers';
 import McpServerForm from './McpServerForm';
 import styles from './McpServersView.module.css';
+
+/** Wraps a row cell's content in the explorer navigation link (issue #49):
+ * every non-action cell on a row directs to that server's tools page. */
+function ExplorerLink({
+  serverId,
+  className,
+  children,
+}: {
+  serverId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      to="/mcp/servers/$serverId"
+      params={{ serverId }}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
 
 function describeError(error: unknown, action: string): string {
   if (error instanceof Error && 'status' in error) {
@@ -211,12 +234,16 @@ export default function McpServersView() {
                   )}
                 </td>
                 <td className={styles.cellTransport}>
-                  <Badge tone="neutral">{server.transport}</Badge>
+                  <ExplorerLink serverId={server.id} className={styles.cellLink}>
+                    <Badge tone="neutral">{server.transport}</Badge>
+                  </ExplorerLink>
                 </td>
                 <td className={styles.cellStatus}>
-                  <Badge tone={MCP_STATUS_META[server.state].tone}>
-                    {MCP_STATUS_META[server.state].label}
-                  </Badge>
+                  <ExplorerLink serverId={server.id} className={styles.cellLink}>
+                    <Badge tone={MCP_STATUS_META[server.state].tone}>
+                      {MCP_STATUS_META[server.state].label}
+                    </Badge>
+                  </ExplorerLink>
                 </td>
                 {isOwner && (
                   <td className={styles.cellActions}>
@@ -226,6 +253,14 @@ export default function McpServersView() {
                       disabled={pendingToggle === server.id}
                       onCheckedChange={() => void toggleEnabled(server)}
                     />
+                    <Link
+                      to="/mcp/servers/$serverId"
+                      params={{ serverId: server.id }}
+                      className={styles.toolsLink}
+                      aria-label={`View ${server.name} tools`}
+                    >
+                      Tools
+                    </Link>
                     <Button
                       variant="ghost"
                       size="sm"

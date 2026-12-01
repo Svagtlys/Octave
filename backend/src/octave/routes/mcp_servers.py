@@ -179,7 +179,7 @@ class McpServerCreateBody(BaseModel):
     headers: dict[str, str] | None = None
 
     @model_validator(mode="after")
-    def _coherent(self) -> "McpServerCreateBody":
+    def _coherent(self) -> McpServerCreateBody:
         if self.transport == "stdio" and not self.command:
             raise ValueError("stdio transport requires a non-empty command")
         if self.transport == "http" and not self.url:

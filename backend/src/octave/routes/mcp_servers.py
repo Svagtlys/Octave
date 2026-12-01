@@ -511,3 +511,24 @@ async def get_server_tools(
     except McpConfigError:
         return _tools_response(row, registered=False, inventory=None)
     return _tools_response(row, registered=True, inventory=inventory)
+
+
+@router.post("/servers/{server_id}/tools/refresh")
+async def refresh_server_tools(
+    server_id: str,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+) -> McpServerToolsResponse:
+    """Force re-discovery for one server (issue #49). Owner-only (it spends a
+    tools/list round-trip against a live server). A server the fleet hasn't
+    registered is a 409; a discovery I/O failure is NOT an error — refresh
+    keeps last-known-good tools and records last_error, so the response is 200
+    with last_error set."""
+    row = await _row_or_404(session, server_id)
+    try:
+        await registry.refresh(server_id)
+    except McpConfigError as exc:
+        raise HTTPException(status_code=409, detail="server is not running") from exc
+    inventory = await registry.inventory_for(server_id)
+    return _tools_response(row, registered=True, inventory=inventory)

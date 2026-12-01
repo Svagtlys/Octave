@@ -781,3 +781,68 @@ async def test_tools_never_serializes_secrets(app_and_factory) -> None:
         "last_error",
         "tools",
     }
+
+
+# --- POST /api/mcp/servers/{id}/tools/refresh (issue #49) ---
+
+
+async def test_refresh_tools_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = StubRegistry({})
+    async with await _client(app) as client:
+        response = await client.post("/api/mcp/servers/x/tools/refresh")
+    assert response.status_code == 401
+
+
+async def test_refresh_tools_member_forbidden(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    app.state.mcp_registry = StubRegistry({alpha.id: _inventory(alpha.id)})
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.post(f"/api/mcp/servers/{alpha.id}/tools/refresh")
+    assert response.status_code == 403
+
+
+async def test_refresh_tools_unknown_row_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = StubRegistry({})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post("/api/mcp/servers/nope/tools/refresh")
+    assert response.status_code == 404
+
+
+async def test_refresh_tools_not_running_409(app_and_factory) -> None:
+    """Row exists but the fleet has no entry: refresh raises McpConfigError."""
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    app.state.mcp_registry = StubRegistry({})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(f"/api/mcp/servers/{alpha.id}/tools/refresh")
+    assert response.status_code == 409
+
+
+async def test_refresh_tools_owner_calls_registry_and_returns_inventory(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        await session.commit()
+    registry = StubRegistry(
+        {alpha.id: _inventory(alpha.id, tools=[_tool("echo")], fetched_at=datetime.now(UTC))}
+    )
+    app.state.mcp_registry = registry
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(f"/api/mcp/servers/{alpha.id}/tools/refresh")
+    assert response.status_code == 200
+    assert registry.refresh_calls == [alpha.id]
+    body = response.json()
+    assert body["registered"] is True
+    assert [t["name"] for t in body["tools"]] == ["echo"]

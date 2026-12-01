@@ -53,7 +53,7 @@
 .table td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--color-border);
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .row {
@@ -73,7 +73,10 @@
   white-space: nowrap;
 }
 
-.cellServer {
+/* Flex belongs on an inner div, not the td — display:flex on a td drops its
+   table-cell layout semantics, so columns stop constraining each other and
+   the actions content overlaps the previous cells. */
+.serverCellInner {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -82,15 +85,83 @@
 .name {
   font-size: var(--font-md);
   font-weight: 600;
+  /* The name links to the tool explorer; keep it styled as plain text — the
+     browser's default anchor colors (blue / red / visited-purple) are
+     author-overridable, so pin all link states to the regular text color. */
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.name:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+
+.name:visited,
+.name:active {
+  color: var(--color-text);
 }
 
 .thActions {
   text-align: right;
+  width: 1%;
+  white-space: nowrap;
 }
 
 .cellActions {
-  display: flex;
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* Inline gap between the checkbox / Tools / Edit / Delete controls (they are
+   inline-flex elements flowing inside the table cell). */
+.cellActions > * + * {
+  margin-left: var(--space-2, 0.5rem);
+}
+
+/* Cell-content links (transport/status badges): the whole cell navigates to
+   the explorer, so suppress every anchor color/decoration state. */
+.cellLink {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2, 0.5rem);
-  justify-content: flex-end;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cellLink:visited,
+.cellLink:active,
+.cellLink:hover {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* "Tools" reads as a ghost button but is a real link to the explorer. */
+.toolsLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  line-height: 1;
+  padding: 6px var(--space-3);
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--color-text-dim);
+  text-decoration: none;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.toolsLink:visited,
+.toolsLink:active {
+  color: var(--color-text-dim);
+  text-decoration: none;
+}
+
+.toolsLink:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  text-decoration: none;
 }

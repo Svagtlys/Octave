@@ -1,6 +1,7 @@
 // McpServersView (issue #47): list + status pills, empty/error states,
 // owner-gated Apply changes (sync) with a summary strip and refetch.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { ReactNode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import McpServersView from '../../src/views/McpServersView';
@@ -27,6 +28,19 @@ vi.mock('../../src/lib/auth/useAuth', () => ({
     logout: vi.fn(),
     bootstrap: vi.fn(),
   }),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    params,
+    ...rest
+  }: {
+    children: ReactNode;
+    to: string;
+    params: Record<string, string>;
+  }) => <a href={to.replace('$serverId', params.serverId)} {...rest}>{children}</a>,
 }));
 
 const server = (overrides = {}) => ({
@@ -157,6 +171,33 @@ describe('McpServersView', () => {
     await screen.findByText(/Started 1/);
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/Started 1/)).toBeNull();
+  });
+
+  it('links each server name to the tool explorer', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    const link = await screen.findByRole('link', { name: 'Alpha' });
+    expect(link.getAttribute('href')).toBe('/mcp/servers/s1');
+  });
+
+  it('every non-action cell navigates to the tool explorer', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    await screen.findByRole('link', { name: 'Alpha' });
+    expect(screen.getByRole('link', { name: 'stdio' }).getAttribute('href')).toBe(
+      '/mcp/servers/s1'
+    );
+    expect(screen.getByRole('link', { name: 'Connected' }).getAttribute('href')).toBe(
+      '/mcp/servers/s1'
+    );
+  });
+
+  it('the Tools button links to the explorer', async () => {
+    api.fetchMcpServers.mockResolvedValue([server()]);
+    render(<McpServersView />);
+    const tools = await screen.findByRole('link', { name: 'View Alpha tools' });
+    expect(tools.getAttribute('href')).toBe('/mcp/servers/s1');
+    expect(tools.textContent).toBe('Tools');
   });
 });
 

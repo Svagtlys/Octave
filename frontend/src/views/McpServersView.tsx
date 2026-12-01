@@ -3,29 +3,39 @@
 // (POST /mcp/servers/sync per ADR 0002's explicit-reconciliation posture).
 // No h1 here — the TopBar renders the route title (shell.spec.ts pins it).
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { Badge, Button, Card, Checkbox, Modal } from '../components/ui';
-import type { BadgeTone } from '../components/ui';
 import { useAuth } from '../lib/auth/useAuth';
+import { MCP_STATUS_META } from '../lib/mcpStatus';
 import {
   deleteMcpServer,
   fetchMcpServers,
   setMcpServerEnabled,
   syncMcpServers,
-  type McpServerState,
   type McpServerView,
   type McpSyncReport,
 } from '../lib/api/mcpServers';
 import McpServerForm from './McpServerForm';
 import styles from './McpServersView.module.css';
 
-const STATUS_META: Record<McpServerState, { label: string; tone: BadgeTone }> = {
-  connected: { label: 'Connected', tone: 'ok' },
-  starting: { label: 'Starting', tone: 'warn' },
-  restarting: { label: 'Restarting', tone: 'warn' },
-  crashed: { label: 'Crashed', tone: 'err' },
-  stopped: { label: 'Stopped', tone: 'neutral' },
-  disabled: { label: 'Disabled', tone: 'neutral' },
-};
+/** Wraps a row cell's content in the explorer navigation link (issue #49):
+ * every non-action cell on a row directs to that server's tools page. */
+function ExplorerLink({
+  serverId,
+  className,
+  children,
+}: {
+  serverId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link to="/mcp/servers/$serverId" params={{ serverId }} className={className}>
+      {children}
+    </Link>
+  );
+}
 
 function describeError(error: unknown, action: string): string {
   if (error instanceof Error && 'status' in error) {
@@ -208,18 +218,30 @@ export default function McpServersView() {
             {servers.map((server) => (
               <tr key={server.id} className={styles.row}>
                 <td className={styles.cellServer}>
-                  <span className={styles.name}>{server.name}</span>
-                  {server.state === 'crashed' && server.last_error !== null && (
-                    <span className={styles.errorText}>{server.last_error}</span>
-                  )}
+                  <div className={styles.serverCellInner}>
+                    <Link
+                      to="/mcp/servers/$serverId"
+                      params={{ serverId: server.id }}
+                      className={styles.name}
+                    >
+                      {server.name}
+                    </Link>
+                    {server.state === 'crashed' && server.last_error !== null && (
+                      <span className={styles.errorText}>{server.last_error}</span>
+                    )}
+                  </div>
                 </td>
                 <td className={styles.cellTransport}>
-                  <Badge tone="neutral">{server.transport}</Badge>
+                  <ExplorerLink serverId={server.id} className={styles.cellLink}>
+                    <Badge tone="neutral">{server.transport}</Badge>
+                  </ExplorerLink>
                 </td>
                 <td className={styles.cellStatus}>
-                  <Badge tone={STATUS_META[server.state].tone}>
-                    {STATUS_META[server.state].label}
-                  </Badge>
+                  <ExplorerLink serverId={server.id} className={styles.cellLink}>
+                    <Badge tone={MCP_STATUS_META[server.state].tone}>
+                      {MCP_STATUS_META[server.state].label}
+                    </Badge>
+                  </ExplorerLink>
                 </td>
                 {isOwner && (
                   <td className={styles.cellActions}>
@@ -229,6 +251,14 @@ export default function McpServersView() {
                       disabled={pendingToggle === server.id}
                       onCheckedChange={() => void toggleEnabled(server)}
                     />
+                    <Link
+                      to="/mcp/servers/$serverId"
+                      params={{ serverId: server.id }}
+                      className={styles.toolsLink}
+                      aria-label={`View ${server.name} tools`}
+                    >
+                      Tools
+                    </Link>
                     <Button
                       variant="ghost"
                       size="sm"

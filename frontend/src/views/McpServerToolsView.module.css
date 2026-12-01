@@ -1,0 +1,146 @@
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.backLink {
+  font-size: var(--font-sm);
+  color: var(--color-text-dim);
+  text-decoration: none;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.serverName {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  margin: 0;
+}
+
+.badges {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.status {
+  font-size: var(--font-md);
+  color: var(--color-text-dim);
+}
+
+.errorText {
+  color: var(--color-err);
+  font-size: var(--font-sm);
+}
+
+.panes {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+  gap: 20px;
+  /* Fixed height = viewport minus the chrome above the panes (TopBar +
+     content padding + view header). Both panes scroll internally; the card
+     never grows past the screen no matter how long the schema is. */
+  height: calc(100vh - 220px);
+  min-height: 300px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.toolList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.toolItem,
+.toolSelected {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: var(--color-bg-deep);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  cursor: pointer;
+  color: inherit;
+}
+
+.toolSelected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.toolName {
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.toolDesc {
+  font-size: var(--font-sm);
+  color: var(--color-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.detail {
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.detailName {
+  font-size: var(--font-md);
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.detailDesc {
+  font-size: var(--font-md);
+  margin: 0 0 12px;
+}
+
+.schema {
+  background: var(--color-bg-deep);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  font-size: var(--font-sm);
+  /* Fill the detail pane's fixed height; scroll internally. min-height: 0
+     lets the flex child shrink below its content so the card can never
+     stretch past the screen. */
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* Long JSON lines wrap instead of widening the pane (guarantees the
+     section can never expand horizontally). */
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}

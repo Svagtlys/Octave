@@ -431,3 +431,46 @@ def test_detach_before_start_raises() -> None:
     registry = ToolRegistry(manager=FakeManager())
     with pytest.raises(McpError):
         registry.detach("s1")
+
+
+# --- inventory_for: public full-inventory read (issue #49) ---
+
+
+async def test_inventory_for_returns_full_inventory() -> None:
+    manager = FakeManager()
+    client = manager.add("s1", name="One")
+    client.tools = [_tool("alpha"), _tool("beta")]
+    registry = ToolRegistry(manager=manager)
+    inventory = await registry.inventory_for("s1")
+    assert inventory.server_id == "s1"
+    assert inventory.server_name == "One"
+    assert inventory.state == "connected"
+    assert [t.name for t in inventory.tools] == ["alpha", "beta"]
+    assert inventory.fetched_at is not None
+    assert inventory.last_error is None
+
+
+async def test_inventory_for_refreshes_when_never_fetched() -> None:
+    manager = FakeManager()
+    client = manager.add("s1", name="One")
+    client.tools = [_tool("alpha")]
+    registry = ToolRegistry(manager=manager)
+    assert client.list_tools_calls == 0
+    await registry.inventory_for("s1")
+    assert client.list_tools_calls == 1
+
+
+async def test_inventory_for_serves_cache_when_fresh() -> None:
+    manager = FakeManager()
+    client = manager.add("s1", name="One")
+    client.tools = [_tool("alpha")]
+    registry = ToolRegistry(manager=manager)
+    await registry.inventory_for("s1")
+    await registry.inventory_for("s1")  # second read: cache is fresh
+    assert client.list_tools_calls == 1
+
+
+async def test_inventory_for_unknown_id_raises_config_error() -> None:
+    registry = ToolRegistry(manager=FakeManager())
+    with pytest.raises(McpConfigError):
+        await registry.inventory_for("ghost")

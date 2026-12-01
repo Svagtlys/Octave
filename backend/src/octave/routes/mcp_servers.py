@@ -9,7 +9,8 @@ belong to the future CRUD endpoints (#48).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, model_validator
@@ -20,10 +21,11 @@ from octave.db.deps import get_db_session
 from octave.db.models import McpServer, User
 from octave.mcp.config import HttpConfig, ServerConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore
-from octave.mcp.deps import get_mcp_manager, get_mcp_sync
-from octave.mcp.errors import McpServerNameTaken
+from octave.mcp.deps import get_mcp_manager, get_mcp_sync, get_tool_registry
+from octave.mcp.errors import McpConfigError, McpServerNameTaken
 from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
 from octave.mcp.probe import probe_server
+from octave.mcp.registry import ServerToolInventory, ToolRegistry
 from octave.mcp.secrets import SecretMergeError, merge_secret_map
 from octave.mcp.sync import FleetSynchronizer
 
@@ -417,3 +419,116 @@ async def test_server(
     return McpTestResponse(
         ok=result.ok, tool_count=result.tool_count, error=result.error
     )
+
+
+# --- Tool explorer (issue #49) ---
+
+
+class McpToolView(BaseModel):
+    """One discovered tool. ``input_schema`` is the raw JSON Schema dict,
+    forwarded untouched (Octave never interprets it)."""
+
+    name: str
+    description: str | None
+    input_schema: dict[str, Any]
+
+
+class McpServerToolsResponse(BaseModel):
+    """One server's tool inventory for the explorer page. Header fields come
+    from the row (source of truth); freshness from the registry. Config
+    material is structurally absent — this is not a detail view."""
+
+    server_id: str
+    server_name: str
+    transport: Literal["stdio", "http"]
+    enabled: bool
+    state: Literal[
+        "disabled", "stopped", "starting", "connected", "restarting", "crashed"
+    ]
+    registered: bool
+    fetched_at: datetime | None
+    last_error: str | None
+    tools: list[McpToolView]
+
+
+def _derived_state(
+    row: McpServer, inventory: ServerToolInventory | None
+) -> Literal[
+    "disabled", "stopped", "starting", "connected", "restarting", "crashed"
+]:
+    """Same derivation as _merge_server_views (spec §2.2): disabled wins, then
+    enabled-but-unregistered is 'stopped', else the live/registered state."""
+    if not row.enabled:
+        return "disabled"
+    if inventory is None:
+        return "stopped"
+    return inventory.state
+
+
+def _tools_response(
+    row: McpServer,
+    *,
+    registered: bool,
+    inventory: ServerToolInventory | None,
+) -> McpServerToolsResponse:
+    return McpServerToolsResponse(
+        server_id=row.id,
+        server_name=row.name,
+        transport=row.transport,  # type: ignore[arg-type]
+        enabled=row.enabled,
+        state=_derived_state(row, inventory),
+        registered=registered,
+        fetched_at=inventory.fetched_at if inventory else None,
+        last_error=inventory.last_error if inventory else None,
+        tools=(
+            [
+                McpToolView(
+                    name=t.name,
+                    description=t.description,
+                    input_schema=t.input_schema,
+                )
+                for t in inventory.tools
+            ]
+            if inventory is not None
+            else []
+        ),
+    )
+
+
+@router.get("/servers/{server_id}/tools")
+async def get_server_tools(
+    server_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+) -> McpServerToolsResponse:
+    """One server's cached tool inventory (issue #49). Any authenticated user:
+    reading is visibility. Row is the 404 gate; a row the fleet hasn't
+    registered reads as ``registered: false`` with an empty tool list."""
+    row = await _row_or_404(session, server_id)
+    try:
+        inventory = await registry.inventory_for(server_id)
+    except McpConfigError:
+        return _tools_response(row, registered=False, inventory=None)
+    return _tools_response(row, registered=True, inventory=inventory)
+
+
+@router.post("/servers/{server_id}/tools/refresh")
+async def refresh_server_tools(
+    server_id: str,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+) -> McpServerToolsResponse:
+    """Force re-discovery for one server (issue #49). Owner-only (it spends a
+    tools/list round-trip against a live server). A server the fleet hasn't
+    registered is a 409; a discovery I/O failure is NOT an error — refresh
+    keeps last-known-good tools and records last_error, so the response is 200
+    with last_error set."""
+    row = await _row_or_404(session, server_id)
+    try:
+        await registry.refresh(server_id)
+    except McpConfigError as exc:
+        raise HTTPException(status_code=409, detail="server is not running") from exc
+    inventory = await registry.inventory_for(server_id)
+    return _tools_response(row, registered=True, inventory=inventory)

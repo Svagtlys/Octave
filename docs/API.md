@@ -141,5 +141,48 @@ blank secret values keep the stored ones (merged server-side). `200`
 also `200` with `ok: false` and a redacted `error`. `422` incoherent body;
 `404` unknown `server_id`.
 
+### `GET /api/mcp/servers/{id}/tools`
+
+One server's tool inventory for the explorer (issue #49). Any authenticated
+user (reading is visibility). Row is the `404` gate. A row the fleet has not
+registered (stopped/disabled) reads as `registered: false` with an empty
+`tools` list; a registered server returns its cached inventory (the registry
+auto-refetches when stale or after a restart). `config` material never
+serializes — this is not a detail view.
+
+Response `200`:
+
+```json
+{
+  "server_id": "abc123",
+  "server_name": "Alpha",
+  "transport": "stdio",
+  "enabled": true,
+  "state": "connected",
+  "registered": true,
+  "fetched_at": "2026-12-01T10:00:00Z",
+  "last_error": null,
+  "tools": [
+    {
+      "name": "echo",
+      "description": "Echo the input",
+      "input_schema": { "type": "object", "properties": { "text": { "type": "string" } } }
+    }
+  ]
+}
+```
+
+`state` derivation matches `GET /api/mcp/servers`. Errors: `401`
+unauthenticated, `404` unknown id, `503` when no MCP fleet is configured.
+
+### `POST /api/mcp/servers/{id}/tools/refresh`
+
+Force `tools/list` re-discovery for one server (owner-only). A server the
+fleet has not registered is a `409` (`server is not running`). A discovery
+I/O failure is **not** an error: the registry keeps last-known-good tools and
+records `last_error`, so the response is `200` with `last_error` set. Returns
+the same shape as `GET …/tools`. Errors: `401` unauthenticated, `403`
+non-owner, `404` unknown id, `409` not running, `503` no fleet configured.
+
 Fleet-mutation failure after a committed CRUD write returns `502` — the row
 persists and the next sync heals (spec §6).

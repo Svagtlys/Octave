@@ -23,8 +23,8 @@ from octave.mcp.config_store import McpConfigStore
 from octave.mcp.errors import McpConfigError
 from octave.mcp.manager import ServerStatus
 from octave.mcp.registry import ServerToolInventory
-from octave.mcp.types import ToolInfo
 from octave.mcp.sync import SyncReport
+from octave.mcp.types import ToolInfo
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
 from octave.routes.mcp_servers import McpServerView, _merge_server_views
@@ -634,7 +634,9 @@ def _inventory(
 
 
 def _tool(name: str) -> ToolInfo:
-    return ToolInfo(name=name, description=f"{name} does things", input_schema={"type": "object"})
+    return ToolInfo(
+        name=name, description=f"{name} does things", input_schema={"type": "object"}
+    )
 
 
 async def test_tools_requires_auth(app_and_factory) -> None:
@@ -649,7 +651,9 @@ async def test_tools_member_readable(app_and_factory) -> None:
     """Reading is visibility (issue #47 posture)."""
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     app.state.mcp_registry = StubRegistry({alpha.id: _inventory(alpha.id)})
     await _make_member(factory)
@@ -662,7 +666,9 @@ async def test_tools_member_readable(app_and_factory) -> None:
 async def test_tools_without_registry_503(app_and_factory) -> None:
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -679,11 +685,15 @@ async def test_tools_unknown_row_404(app_and_factory) -> None:
     assert response.status_code == 404
 
 
-async def test_tools_not_registered_returns_empty_registered_false(app_and_factory) -> None:
+async def test_tools_not_registered_returns_empty_registered_false(
+    app_and_factory,
+) -> None:
     """Row exists but the fleet has no entry (stopped/disabled)."""
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     app.state.mcp_registry = StubRegistry({})  # id not in the live fleet
     async with await _client(app) as client:
@@ -701,10 +711,16 @@ async def test_tools_not_registered_returns_empty_registered_false(app_and_facto
 async def test_tools_registered_returns_inventory(app_and_factory) -> None:
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     app.state.mcp_registry = StubRegistry(
-        {alpha.id: _inventory(alpha.id, tools=[_tool("echo")], fetched_at=datetime.now(UTC))}
+        {
+            alpha.id: _inventory(
+                alpha.id, tools=[_tool("echo")], fetched_at=datetime.now(UTC)
+            )
+        }
     )
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -718,17 +734,27 @@ async def test_tools_registered_returns_inventory(app_and_factory) -> None:
     assert body["enabled"] is True
     assert body["fetched_at"] is not None
     assert body["tools"] == [
-        {"name": "echo", "description": "echo does things", "input_schema": {"type": "object"}}
+        {
+            "name": "echo",
+            "description": "echo does things",
+            "input_schema": {"type": "object"},
+        }
     ]
 
 
 async def test_tools_registered_crashed_surfaces_last_error(app_and_factory) -> None:
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     app.state.mcp_registry = StubRegistry(
-        {alpha.id: _inventory(alpha.id, state="crashed", tools=[_tool("stale")], last_error="boom")}
+        {
+            alpha.id: _inventory(
+                alpha.id, state="crashed", tools=[_tool("stale")], last_error="boom"
+            )
+        }
     )
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -759,7 +785,8 @@ async def test_tools_never_serializes_secrets(app_and_factory) -> None:
     app, factory = app_and_factory
     async with factory() as session:
         alpha = await McpConfigStore(session).create(
-            name="alpha", config=StdioConfig(command="secret-binary", env={"TOKEN": "shhh"})
+            name="alpha",
+            config=StdioConfig(command="secret-binary", env={"TOKEN": "shhh"}),
         )
         await session.commit()
     app.state.mcp_registry = StubRegistry(
@@ -797,7 +824,9 @@ async def test_refresh_tools_requires_auth(app_and_factory) -> None:
 async def test_refresh_tools_member_forbidden(app_and_factory) -> None:
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     app.state.mcp_registry = StubRegistry({alpha.id: _inventory(alpha.id)})
     await _make_member(factory)
@@ -820,7 +849,9 @@ async def test_refresh_tools_not_running_409(app_and_factory) -> None:
     """Row exists but the fleet has no entry: refresh raises McpConfigError."""
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     app.state.mcp_registry = StubRegistry({})
     async with await _client(app) as client:
@@ -829,13 +860,21 @@ async def test_refresh_tools_not_running_409(app_and_factory) -> None:
     assert response.status_code == 409
 
 
-async def test_refresh_tools_owner_calls_registry_and_returns_inventory(app_and_factory) -> None:
+async def test_refresh_tools_owner_calls_registry_and_returns_inventory(
+    app_and_factory,
+) -> None:
     app, factory = app_and_factory
     async with factory() as session:
-        alpha = await McpConfigStore(session).create(name="alpha", config=StdioConfig(command="a"))
+        alpha = await McpConfigStore(session).create(
+            name="alpha", config=StdioConfig(command="a")
+        )
         await session.commit()
     registry = StubRegistry(
-        {alpha.id: _inventory(alpha.id, tools=[_tool("echo")], fetched_at=datetime.now(UTC))}
+        {
+            alpha.id: _inventory(
+                alpha.id, tools=[_tool("echo")], fetched_at=datetime.now(UTC)
+            )
+        }
     )
     app.state.mcp_registry = registry
     async with await _client(app) as client:

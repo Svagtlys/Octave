@@ -24,8 +24,8 @@ from octave.mcp.config_store import McpConfigStore
 from octave.mcp.deps import get_mcp_manager, get_mcp_sync, get_tool_registry
 from octave.mcp.errors import McpConfigError, McpServerNameTaken
 from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
-from octave.mcp.registry import ServerToolInventory, ToolRegistry
 from octave.mcp.probe import probe_server
+from octave.mcp.registry import ServerToolInventory, ToolRegistry
 from octave.mcp.secrets import SecretMergeError, merge_secret_map
 from octave.mcp.sync import FleetSynchronizer
 
@@ -462,7 +462,7 @@ def _derived_state(
         return "disabled"
     if inventory is None:
         return "stopped"
-    return inventory.state  # type: ignore[return-value]
+    return inventory.state
 
 
 def _tools_response(

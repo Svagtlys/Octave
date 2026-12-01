@@ -6,15 +6,7 @@
 // Test probes the unsaved config; in edit mode it carries server_id so kept
 // secrets merge server-side (spec §3).
 import { useEffect, useState } from 'react';
-import {
-  Button,
-  Checkbox,
-  Field,
-  Input,
-  KeyValueList,
-  Modal,
-  Select,
-} from '../components/ui';
+import { Button, Checkbox, Field, Input, KeyValueList, Modal, Select } from '../components/ui';
 import { ApiError } from '../lib/api/client';
 import {
   createMcpServer,
@@ -159,14 +151,10 @@ export default function McpServerForm({
 
   const validate = (): string | null => {
     if (!form.name.trim()) return 'Name is required.';
-    if (form.transport === 'stdio' && !form.command.trim())
-      return 'Command is required.';
-    if (form.transport === 'http' && !form.url.trim())
-      return 'URL is required.';
-    if (hasBlankNewRows(form.env))
-      return 'New env rows need a value (blank means keep).';
-    if (hasBlankNewRows(form.headers))
-      return 'New header rows need a value (blank means keep).';
+    if (form.transport === 'stdio' && !form.command.trim()) return 'Command is required.';
+    if (form.transport === 'http' && !form.url.trim()) return 'URL is required.';
+    if (hasBlankNewRows(form.env)) return 'New env rows need a value (blank means keep).';
+    if (hasBlankNewRows(form.headers)) return 'New header rows need a value (blank means keep).';
     return null;
   };
 
@@ -300,18 +288,12 @@ export default function McpServerForm({
               id="mcp-form-transport"
               options={TRANSPORT_OPTIONS}
               value={form.transport}
-              onValueChange={(value) =>
-                update('transport', value === 'http' ? 'http' : 'stdio')
-              }
+              onValueChange={(value) => update('transport', value === 'http' ? 'http' : 'stdio')}
             />
           </Field>
           {form.transport === 'stdio' ? (
             <>
-              <Field
-                htmlFor="mcp-form-command"
-                label="Command"
-                description="Executable to spawn"
-              >
+              <Field htmlFor="mcp-form-command" label="Command" description="Executable to spawn">
                 <Input
                   id="mcp-form-command"
                   value={form.command}
@@ -359,9 +341,7 @@ export default function McpServerForm({
                 onChange={(headers) => update('headers', headers)}
                 makeRow={() => ({ key: '', value: '', stored: false })}
                 labelFor={(index, part) =>
-                  part === 'key'
-                    ? `Header ${index + 1} name`
-                    : `Header ${index + 1} value`
+                  part === 'key' ? `Header ${index + 1} name` : `Header ${index + 1} value`
                 }
               />
             </Field>
@@ -384,13 +364,7 @@ export default function McpServerForm({
   );
 }
 
-function ArgList({
-  args,
-  onChange,
-}: {
-  args: string[];
-  onChange: (args: string[]) => void;
-}) {
+function ArgList({ args, onChange }: { args: string[]; onChange: (args: string[]) => void }) {
   return (
     <div className={styles.list}>
       {args.map((arg, index) => (

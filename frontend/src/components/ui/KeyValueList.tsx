@@ -41,26 +41,16 @@ export function KeyValueList<T extends KeyValueRow>({
             value={row.key}
             placeholder={keyPlaceholder}
             onChange={(event) =>
-              onChange(
-                rows.map((r, i) =>
-                  i === index ? { ...r, key: event.target.value } : r
-                )
-              )
+              onChange(rows.map((r, i) => (i === index ? { ...r, key: event.target.value } : r)))
             }
           />
           <Input
             aria-label={labelFor(index, 'value')}
             className={styles.value}
             value={row.value ?? ''}
-            placeholder={
-              row.value === null ? 'Saved — leave blank to keep' : 'value'
-            }
+            placeholder={row.value === null ? 'Saved — leave blank to keep' : 'value'}
             onChange={(event) =>
-              onChange(
-                rows.map((r, i) =>
-                  i === index ? { ...r, value: event.target.value } : r
-                )
-              )
+              onChange(rows.map((r, i) => (i === index ? { ...r, value: event.target.value } : r)))
             }
           />
           <Button

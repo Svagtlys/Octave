@@ -92,9 +92,7 @@ export async function fetchMcpServerDetail(id: string): Promise<McpServerDetail>
   return get<McpServerDetail>(`/api/mcp/servers/${id}`);
 }
 
-export async function createMcpServer(
-  input: McpServerCreateInput
-): Promise<McpServerDetail> {
+export async function createMcpServer(input: McpServerCreateInput): Promise<McpServerDetail> {
   return post<McpServerDetail>('/api/mcp/servers', input);
 }
 
@@ -105,10 +103,7 @@ export async function updateMcpServer(
   return put<McpServerDetail>(`/api/mcp/servers/${id}`, input);
 }
 
-export async function setMcpServerEnabled(
-  id: string,
-  enabled: boolean
-): Promise<McpServerDetail> {
+export async function setMcpServerEnabled(id: string, enabled: boolean): Promise<McpServerDetail> {
   return patch<McpServerDetail>(`/api/mcp/servers/${id}`, { enabled });
 }
 

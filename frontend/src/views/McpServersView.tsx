@@ -258,9 +258,7 @@ export default function McpServersView() {
           onOpenChange={(next) => !next && setDeleting(null)}
           title="Remove server?"
           description={
-            deleting
-              ? `${deleting.name} will be removed from the fleet and the saved config.`
-              : ''
+            deleting ? `${deleting.name} will be removed from the fleet and the saved config.` : ''
           }
           footer={
             <>

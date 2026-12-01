@@ -145,3 +145,46 @@ class FleetSynchronizer:
             skipped=tuple(skipped),
             failed=tuple(failed),
         )
+
+    async def apply_row(self, row: McpServer) -> None:
+        """Reconcile ONE server to its row (issue #48 CRUD auto-apply).
+
+        Same ordering rules as ``_sync_locked`` narrowed to one id, under
+        the same lock: a CRUD mutation and a full sync can never interleave
+        fleet mutations. ``to_server_config`` raises McpConfigError only for
+        rows that bypassed write-side validation (unreachable via the API).
+        """
+        async with self._lock:
+            entry = McpServerEntry(
+                id=row.id, name=row.name, enabled=row.enabled,
+                config=to_server_config(row),
+            )
+            live = {s.id: s for s in self._manager.status()}
+            live_configs = self._manager.fleet_configs()
+            if not entry.enabled:
+                if entry.id in live:
+                    self._registry.detach(entry.id)
+                    await self._manager.retire(entry.id)
+                return
+            if entry.id not in live:
+                await self._manager.add(
+                    id=entry.id, name=entry.name, config=entry.config
+                )
+                self._registry.attach(entry.id)
+            elif live_configs[entry.id] != entry.config:
+                self._registry.detach(entry.id)
+                await self._manager.retire(entry.id)
+                await self._manager.add(
+                    id=entry.id, name=entry.name, config=entry.config
+                )
+                self._registry.attach(entry.id)
+            elif live[entry.id].name != entry.name:
+                self._manager.rename(entry.id, entry.name)
+
+    async def remove_row(self, id: str) -> None:
+        """Retire ONE server from the fleet; no-op when absent (issue #48)."""
+        async with self._lock:
+            live = {s.id for s in self._manager.status()}
+            if id in live:
+                self._registry.detach(id)
+                await self._manager.retire(id)

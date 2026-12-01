@@ -26,5 +26,7 @@ export { Badge } from './Badge';
 export type { BadgeProps, BadgeTone } from './Badge';
 export { Modal } from './Modal';
 export type { ModalProps } from './Modal';
+export { KeyValueList } from './KeyValueList';
+export type { KeyValueListProps, KeyValueRow } from './KeyValueList';
 export { Tooltip, TooltipProvider } from './Tooltip';
 export type { TooltipProps } from './Tooltip';

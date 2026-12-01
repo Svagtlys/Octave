@@ -19,6 +19,7 @@ import SessionsHubView from './views/SessionsHubView';
 import AgentsView from './views/AgentsView';
 import SettingsView from './views/SettingsView';
 import McpServersView from './views/McpServersView';
+import McpServerToolsView from './views/McpServerToolsView';
 
 function NotFoundView() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -133,6 +134,20 @@ const mcpRoute = createRoute({
   component: McpServersView,
 });
 
+/** Tool explorer for one server (issue #49): tools + JSON Schema. Params read
+ * via useParams (hand-written route tree, no codegen inference). */
+function McpServerToolsRoute() {
+  const { serverId } = useParams({ from: '/protected/mcp/servers/$serverId' });
+  return <McpServerToolsView serverId={serverId} />;
+}
+
+const mcpServerToolsRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/mcp/servers/$serverId',
+  staticData: { title: 'MCP Tools' },
+  component: McpServerToolsRoute,
+});
+
 const agentsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/agents',
@@ -178,6 +193,7 @@ export const routeTree = rootRoute.addChildren([
     sessionDetailRoute,
     vaultRoute,
     mcpRoute,
+    mcpServerToolsRoute,
     agentsRoute,
     settingsRoute,
   ]),

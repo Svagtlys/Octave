@@ -7,11 +7,7 @@ import { Link } from '@tanstack/react-router';
 import { Badge, Button, Card } from '../components/ui';
 import { useAuth } from '../lib/auth/useAuth';
 import { MCP_STATUS_META } from '../lib/mcpStatus';
-import {
-  fetchServerTools,
-  refreshServerTools,
-  type McpServerTools,
-} from '../lib/api/mcpTools';
+import { fetchServerTools, refreshServerTools, type McpServerTools } from '../lib/api/mcpTools';
 import styles from './McpServerToolsView.module.css';
 
 function describeError(error: unknown, action: string): string {
@@ -135,9 +131,7 @@ export default function McpServerToolsView({ serverId }: { serverId: string }) {
                   onClick={() => setSelected(tool.name)}
                 >
                   <span className={styles.toolName}>{tool.name}</span>
-                  {tool.description && (
-                    <span className={styles.toolDesc}>{tool.description}</span>
-                  )}
+                  {tool.description && <span className={styles.toolDesc}>{tool.description}</span>}
                 </button>
               </li>
             ))}

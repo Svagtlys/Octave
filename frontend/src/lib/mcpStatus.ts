@@ -3,10 +3,7 @@
 import type { BadgeTone } from '../components/ui';
 import type { McpServerState } from './api/mcpServers';
 
-export const MCP_STATUS_META: Record<
-  McpServerState,
-  { label: string; tone: BadgeTone }
-> = {
+export const MCP_STATUS_META: Record<McpServerState, { label: string; tone: BadgeTone }> = {
   connected: { label: 'Connected', tone: 'ok' },
   starting: { label: 'Starting', tone: 'warn' },
   restarting: { label: 'Restarting', tone: 'warn' },

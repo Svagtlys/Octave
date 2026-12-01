@@ -31,11 +31,7 @@ function ExplorerLink({
   children: ReactNode;
 }) {
   return (
-    <Link
-      to="/mcp/servers/$serverId"
-      params={{ serverId }}
-      className={className}
-    >
+    <Link to="/mcp/servers/$serverId" params={{ serverId }} className={className}>
       {children}
     </Link>
   );

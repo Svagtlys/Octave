@@ -221,6 +221,13 @@ class ToolRegistry:
         inventory = await self._read(id)
         return list(inventory.tools)
 
+    async def inventory_for(self, id: str) -> ServerToolInventory:
+        """One server's full inventory (tools + freshness/state), refreshed
+        synchronously when stale. Unknown id -> ``McpConfigError`` (the
+        registry's semantics, preserved on read). The explorer's public read
+        path (issue #49); ``tools_for`` drops the header fields this returns."""
+        return await self._read(id)
+
     async def _read(self, id: str) -> ServerToolInventory:
         entry = self._entry(id)
         if self._is_stale(id, entry):

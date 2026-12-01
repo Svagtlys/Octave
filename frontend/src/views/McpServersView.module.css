@@ -82,6 +82,21 @@
 .name {
   font-size: var(--font-md);
   font-weight: 600;
+  /* The name links to the tool explorer; keep it styled as plain text — the
+     browser's default anchor colors (blue / red / visited-purple) are
+     author-overridable, so pin all link states to the regular text color. */
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.name:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+
+.name:visited,
+.name:active {
+  color: var(--color-text);
 }
 
 .thActions {

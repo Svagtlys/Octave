@@ -29,7 +29,11 @@ export default function AppShell({ children }: { children?: ReactNode }) {
 const styles: Record<string, CSSProperties> = {
   shell: {
     display: 'flex',
-    minHeight: '100vh',
+    // Exactly viewport-tall: the sidebar (and its health footer) stays put
+    // while <main> scrolls internally. minHeight would let a long view —
+    // e.g. the tool explorer's schema pane — grow the document and push the
+    // sidebar footer below the fold.
+    height: '100vh',
     background: colors.bg,
   },
   mainColumn: {

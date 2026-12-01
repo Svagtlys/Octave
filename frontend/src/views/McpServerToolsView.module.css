@@ -119,6 +119,8 @@
   border-radius: var(--radius-md);
   padding: 12px;
   font-size: var(--font-sm);
-  overflow-x: auto;
+  overflow: auto;
+  /* Long schemas scroll inside the pane instead of stretching the page. */
+  max-height: 60vh;
   margin: 0;
 }

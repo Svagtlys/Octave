@@ -222,16 +222,18 @@ export default function McpServersView() {
             {servers.map((server) => (
               <tr key={server.id} className={styles.row}>
                 <td className={styles.cellServer}>
-                  <Link
-                    to="/mcp/servers/$serverId"
-                    params={{ serverId: server.id }}
-                    className={styles.name}
-                  >
-                    {server.name}
-                  </Link>
-                  {server.state === 'crashed' && server.last_error !== null && (
-                    <span className={styles.errorText}>{server.last_error}</span>
-                  )}
+                  <div className={styles.serverCellInner}>
+                    <Link
+                      to="/mcp/servers/$serverId"
+                      params={{ serverId: server.id }}
+                      className={styles.name}
+                    >
+                      {server.name}
+                    </Link>
+                    {server.state === 'crashed' && server.last_error !== null && (
+                      <span className={styles.errorText}>{server.last_error}</span>
+                    )}
+                  </div>
                 </td>
                 <td className={styles.cellTransport}>
                   <ExplorerLink serverId={server.id} className={styles.cellLink}>

@@ -73,7 +73,10 @@
   white-space: nowrap;
 }
 
-.cellServer {
+/* Flex belongs on an inner div, not the td — display:flex on a td drops its
+   table-cell layout semantics, so columns stop constraining each other and
+   the actions content overlaps the previous cells. */
+.serverCellInner {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -108,10 +111,13 @@
 .cellActions {
   width: 1%;
   white-space: nowrap;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2, 0.5rem);
-  justify-content: flex-end;
+  text-align: right;
+}
+
+/* Inline gap between the checkbox / Tools / Edit / Delete controls (they are
+   inline-flex elements flowing inside the table cell). */
+.cellActions > * + * {
+  margin-left: var(--space-2, 0.5rem);
 }
 
 /* Cell-content links (transport/status badges): the whole cell navigates to

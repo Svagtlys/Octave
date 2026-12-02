@@ -1,0 +1,3 @@
+.form { display: flex; flex-direction: column; gap: 12px; }
+.hint { color: var(--text-muted, #8a8a9a); font-size: 0.85rem; margin: 0; }
+.runError { color: var(--err, #e5646c); font-size: 0.85rem; margin: 0; }

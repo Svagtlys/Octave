@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from octave.agent import AgentInstanceManager, AgentRegistry
 from octave.agent.decider import Decision, DecisionState
 from octave.agent.errors import DeciderChoiceError, NotAMemberError
-from octave.agent.router import MessageRouter, StopReason, TurnReply, _transcript_messages
+from octave.agent.router import (
+    MessageRouter,
+    StopReason,
+    TurnReply,
+    _transcript_messages,
+)
 from octave.db.event_store import EventStore
 from octave.db.models import (
     Agent,

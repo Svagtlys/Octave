@@ -157,8 +157,9 @@ export function ChatInput({ onSend, disabled, tools = [], onToolSelected }: Chat
                 key={`${tool.server_id}/${tool.name}`}
                 role="option"
                 aria-selected={index === activeIndex}
-                className={[styles.option, index === activeIndex ? styles.optionActive : '']
-                  .join(' ')}
+                className={[styles.option, index === activeIndex ? styles.optionActive : ''].join(
+                  ' '
+                )}
                 onMouseDown={(event) => {
                   event.preventDefault(); // keep textarea focus
                   select(tool);

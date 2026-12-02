@@ -57,8 +57,12 @@ describe('fetchFleetTools', () => {
     clientMocks.get.mockResolvedValue({
       tools: [
         {
-          server_id: 's1', server_name: 'Alpha', state: 'connected',
-          name: 'echo', description: null, input_schema: { type: 'object' },
+          server_id: 's1',
+          server_name: 'Alpha',
+          state: 'connected',
+          name: 'echo',
+          description: null,
+          input_schema: { type: 'object' },
         },
       ],
     });

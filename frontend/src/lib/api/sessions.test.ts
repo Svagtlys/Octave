@@ -166,8 +166,14 @@ describe('callSessionTool', () => {
       ok: true,
       text: async () =>
         JSON.stringify({
-          call_id: 'c1', seq: 9, tool_call_seq: 8, tool: 'echo',
-          server_id: 's1', arguments: '{}', content: 'ok', is_error: false,
+          call_id: 'c1',
+          seq: 9,
+          tool_call_seq: 8,
+          tool: 'echo',
+          server_id: 's1',
+          arguments: '{}',
+          content: 'ok',
+          is_error: false,
         }),
     });
     const res = await callSessionTool('a b', {

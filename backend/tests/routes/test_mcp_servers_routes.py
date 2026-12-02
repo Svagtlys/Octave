@@ -902,8 +902,12 @@ async def test_fleet_tools_lists_all_servers(app_and_factory) -> None:
     app, _ = app_and_factory
     app.state.mcp_registry = FleetStubRegistry(
         {
-            "s1": _inventory("s1", name="Alpha", state="connected", tools=[_tool("read")]),
-            "s2": _inventory("s2", name="Beta", state="crashed", tools=[_tool("write")]),
+            "s1": _inventory(
+                "s1", name="Alpha", state="connected", tools=[_tool("read")]
+            ),
+            "s2": _inventory(
+                "s2", name="Beta", state="crashed", tools=[_tool("write")]
+            ),
         }
     )
     async with await _client(app) as client:

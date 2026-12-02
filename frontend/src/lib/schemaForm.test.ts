@@ -21,10 +21,20 @@ describe('fieldsFromSchema', () => {
   it('maps primitive kinds and marks required', () => {
     const fields = fieldsFromSchema(schema as Record<string, unknown>);
     expect(fields.map((f) => f.name)).toEqual([
-      'query', 'limit', 'ratio', 'verbose', 'mode', 'filter', 'tags', 'weird', 'untyped',
+      'query',
+      'limit',
+      'ratio',
+      'verbose',
+      'mode',
+      'filter',
+      'tags',
+      'weird',
+      'untyped',
     ]);
     expect(fields.find((f) => f.name === 'query')).toMatchObject({
-      kind: 'string', required: true, description: 'Search text',
+      kind: 'string',
+      required: true,
+      description: 'Search text',
     });
     expect(fields.find((f) => f.name === 'mode')?.kind).toBe('enum');
     expect(fields.find((f) => f.name === 'mode')?.enumValues).toEqual(['fast', 'deep']);
@@ -43,11 +53,24 @@ describe('buildArguments', () => {
   it('coerces primitives, parses json fields, omits empty optionals', () => {
     const fields = fieldsFromSchema(schema as Record<string, unknown>);
     const result = buildArguments(fields, {
-      query: 'hello', limit: '5', ratio: '', verbose: true, mode: 'fast',
-      filter: '{"tag":"x"}', tags: '', weird: '', untyped: '',
+      query: 'hello',
+      limit: '5',
+      ratio: '',
+      verbose: true,
+      mode: 'fast',
+      filter: '{"tag":"x"}',
+      tags: '',
+      weird: '',
+      untyped: '',
     });
     expect(result.errors).toEqual({});
-    expect(result.arguments).toEqual({ query: 'hello', limit: 5, verbose: true, mode: 'fast', filter: { tag: 'x' } });
+    expect(result.arguments).toEqual({
+      query: 'hello',
+      limit: 5,
+      verbose: true,
+      mode: 'fast',
+      filter: { tag: 'x' },
+    });
   });
 
   it('reports required, numeric, integer, and JSON parse errors', () => {

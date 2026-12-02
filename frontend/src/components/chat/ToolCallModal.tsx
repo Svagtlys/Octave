@@ -24,10 +24,7 @@ type FieldValues = Record<string, string | boolean>;
  * Submit runs the tool and reports the result; HTTP failures stay inline.
  */
 export function ToolCallModal({ open, sessionId, tool, onClose, onResult }: ToolCallModalProps) {
-  const fields = useMemo(
-    () => (tool ? fieldsFromSchema(tool.input_schema) : []),
-    [tool]
-  );
+  const fields = useMemo(() => (tool ? fieldsFromSchema(tool.input_schema) : []), [tool]);
   const [values, setValues] = useState<FieldValues>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [running, setRunning] = useState(false);
@@ -55,8 +52,9 @@ export function ToolCallModal({ open, sessionId, tool, onClose, onResult }: Tool
       onClose();
     } catch (error) {
       setRunError(
-        error instanceof ApiError ? error.message || `Request failed (${error.status})`
-        : 'Could not reach the server.'
+        error instanceof ApiError
+          ? error.message || `Request failed (${error.status})`
+          : 'Could not reach the server.'
       );
     } finally {
       setRunning(false);
@@ -71,7 +69,9 @@ export function ToolCallModal({ open, sessionId, tool, onClose, onResult }: Tool
       description={tool.description ?? 'Run this MCP tool in the current session.'}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
           <Button onClick={() => void run()} disabled={running}>
             {running ? 'Running…' : 'Run'}
           </Button>
@@ -84,30 +84,51 @@ export function ToolCallModal({ open, sessionId, tool, onClose, onResult }: Tool
           const id = `tool-field-${field.name}`;
           const error = errors[field.name];
           return (
-            <Field key={field.name} htmlFor={id} label={field.name}
-              description={field.description} error={error}>
+            <Field
+              key={field.name}
+              htmlFor={id}
+              label={field.name}
+              description={field.description}
+              error={error}
+            >
               {field.kind === 'boolean' ? (
-                <Checkbox id={id} label={field.name}
+                <Checkbox
+                  id={id}
+                  label={field.name}
                   checked={values[field.name] === true}
-                  onCheckedChange={(checked) => update(field.name, checked === true)} />
+                  onCheckedChange={(checked) => update(field.name, checked === true)}
+                />
               ) : field.kind === 'enum' ? (
-                <Select id={id} value={String(values[field.name] ?? '')}
-                  onValueChange={(value) => update(field.name, value)}
-                  options={(field.enumValues ?? []).map((v) => ({ value: v, label: v }))} />
-              ) : field.kind === 'json' ? (
-                <Textarea id={id} rows={3} placeholder="{ }"
+                <Select
+                  id={id}
                   value={String(values[field.name] ?? '')}
-                  onChange={(event) => update(field.name, event.target.value)} />
+                  onValueChange={(value) => update(field.name, value)}
+                  options={(field.enumValues ?? []).map((v) => ({ value: v, label: v }))}
+                />
+              ) : field.kind === 'json' ? (
+                <Textarea
+                  id={id}
+                  rows={3}
+                  placeholder="{ }"
+                  value={String(values[field.name] ?? '')}
+                  onChange={(event) => update(field.name, event.target.value)}
+                />
               ) : (
-                <Input id={id}
+                <Input
+                  id={id}
                   type={field.kind === 'number' || field.kind === 'integer' ? 'number' : 'text'}
                   value={String(values[field.name] ?? '')}
-                  onChange={(event) => update(field.name, event.target.value)} />
+                  onChange={(event) => update(field.name, event.target.value)}
+                />
               )}
             </Field>
           );
         })}
-        {runError && <p role="alert" className={styles.runError}>{runError}</p>}
+        {runError && (
+          <p role="alert" className={styles.runError}>
+            {runError}
+          </p>
+        )}
       </div>
     </Modal>
   );

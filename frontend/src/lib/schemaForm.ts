@@ -49,8 +49,7 @@ export function fieldsFromSchema(schema: Record<string, unknown>): SchemaField[]
       kind,
       required: required.includes(name),
       description: typeof prop.description === 'string' ? prop.description : undefined,
-      enumValues:
-        kind === 'enum' ? (prop.enum as unknown[]).map(String) : undefined,
+      enumValues: kind === 'enum' ? (prop.enum as unknown[]).map(String) : undefined,
     };
   });
 }

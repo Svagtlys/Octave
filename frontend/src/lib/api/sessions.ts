@@ -114,8 +114,5 @@ export async function callSessionTool(
   sessionId: string,
   input: ToolCallInput
 ): Promise<ToolCallResult> {
-  return post<ToolCallResult>(
-    `/api/sessions/${encodeURIComponent(sessionId)}/tool-calls`,
-    input
-  );
+  return post<ToolCallResult>(`/api/sessions/${encodeURIComponent(sessionId)}/tool-calls`, input);
 }

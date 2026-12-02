@@ -565,7 +565,7 @@ async def list_fleet_tools(
             FleetToolView(
                 server_id=inv.server_id,
                 server_name=inv.server_name,
-                state=inv.state,  # type: ignore[arg-type]
+                state=inv.state,
                 name=tool.name,
                 description=tool.description,
                 input_schema=tool.input_schema,

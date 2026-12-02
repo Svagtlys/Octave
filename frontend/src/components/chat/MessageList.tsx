@@ -1,5 +1,6 @@
 import type { TranscriptMessage } from '../../lib/api/sessions';
 import { Badge } from '../ui';
+import { ToolCallCard } from './ToolCallCard';
 import styles from './MessageList.module.css';
 
 export interface MessageListProps {
@@ -57,9 +58,61 @@ export function MessageList({ messages }: MessageListProps) {
     );
   }
 
+  // Pair tool rows by call_id (issue #113): the tool_result row owns the
+  // card (arguments borrowed from its call); an unpaired call renders an
+  // error card (the turn died before the result). Paired tool_call rows are
+  // skipped — the result row renders them. Both maps are built in this
+  // pre-pass so the skip check works even though the call row precedes
+  // its result in seq order.
+  const sorted = sortBySeq(messages);
+  const callByCallId = new Map<string, TranscriptMessage>();
+  const pairedCallSeqs = new Set<number>();
+  for (const message of sorted) {
+    if (message.kind === 'tool_call' && message.call_id) {
+      callByCallId.set(message.call_id, message);
+    }
+  }
+  for (const message of sorted) {
+    if (message.kind === 'tool_result' && message.call_id) {
+      const call = callByCallId.get(message.call_id);
+      if (call) pairedCallSeqs.add(call.seq);
+    }
+  }
+
   return (
     <ol className={styles.list} aria-label="Chat messages">
-      {sortBySeq(messages).map((message) => {
+      {sorted.map((message) => {
+        if (message.kind === 'tool_result') {
+          const call = message.call_id ? callByCallId.get(message.call_id) : undefined;
+          return (
+            <li key={message.seq} className={[styles.row, styles.userRow].join(' ')}>
+              <div className={styles.body}>
+                <ToolCallCard
+                  name={message.tool ?? message.exposed_tool ?? 'tool'}
+                  server={message.server_id ?? undefined}
+                  status={message.is_error ? 'error' : 'done'}
+                  arguments={call?.arguments ?? ''}
+                  output={message.content}
+                />
+              </div>
+            </li>
+          );
+        }
+        if (message.kind === 'tool_call') {
+          if (pairedCallSeqs.has(message.seq)) return null;
+          return (
+            <li key={message.seq} className={[styles.row, styles.userRow].join(' ')}>
+              <div className={styles.body}>
+                <ToolCallCard
+                  name={message.tool ?? message.exposed_tool ?? 'tool'}
+                  server={message.server_id ?? undefined}
+                  status="error"
+                  arguments={message.arguments ?? ''}
+                />
+              </div>
+            </li>
+          );
+        }
         const isAgent = message.kind === 'assistant_message';
         const time = formatTime(message.timestamp);
         return (

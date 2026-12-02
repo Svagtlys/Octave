@@ -14,6 +14,22 @@ function msg(overrides: Partial<TranscriptMessage> = {}): TranscriptMessage {
   };
 }
 
+function toolCall(seq: number, callId: string): TranscriptMessage {
+  return msg({
+    seq, kind: 'tool_call', author: 'You', content: null,
+    timestamp: '2026-12-01T10:00:00Z', call_id: callId, server_id: 's1',
+    tool: 'read', exposed_tool: 'mcp__s1__read', arguments: '{"path":"a"}',
+  });
+}
+
+function toolResult(seq: number, callId: string, isError = false): TranscriptMessage {
+  return msg({
+    seq, kind: 'tool_result', author: 'You', content: 'body',
+    timestamp: '2026-12-01T10:00:01Z', call_id: callId, server_id: 's1',
+    tool: 'read', exposed_tool: 'mcp__s1__read', is_error: isError,
+  });
+}
+
 describe('MessageList', () => {
   it('renders author, content and role badge for user and agent messages', () => {
     render(
@@ -108,5 +124,22 @@ describe('MessageList', () => {
   it('omits the thinking block when thinking is absent', () => {
     render(<MessageList messages={[msg({ kind: 'assistant_message', content: 'plain' })]} />);
     expect(screen.queryByText('Thinking')).toBeNull();
+  });
+
+  it('pairs tool_call + tool_result into one card', () => {
+    render(<MessageList messages={[toolCall(1, 'c1'), toolResult(2, 'c1')]} />);
+    expect(screen.getAllByText('read')).toHaveLength(1);
+    expect(screen.getByText('body')).toBeDefined();
+    expect(screen.getByText('{"path":"a"}')).toBeDefined();
+  });
+
+  it('renders an error card for a tool_result with is_error', () => {
+    render(<MessageList messages={[toolCall(1, 'c1'), toolResult(2, 'c1', true)]} />);
+    expect(screen.getByText('error')).toBeDefined();
+  });
+
+  it('renders an error card for an unpaired tool_call', () => {
+    render(<MessageList messages={[toolCall(1, 'c1')]} />);
+    expect(screen.getByText('error')).toBeDefined();
   });
 });

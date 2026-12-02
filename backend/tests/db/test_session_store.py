@@ -497,7 +497,8 @@ async def test_resolve_access_owner_without_membership_still_granted(
 async def test_message_page_filters_kinds_and_orders_by_seq(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Only user/assistant messages; seq ascending; other kinds excluded."""
+    """Chat + tool kinds; seq ascending; system events excluded (issue #113
+    widens the transcript page to tool rows)."""
     async with session_factory() as session:
         await _seed_user(
             session, user_id="u_1", participant_id="p_1", display_name="Alice"
@@ -522,7 +523,9 @@ async def test_message_page_filters_kinds_and_orders_by_seq(
         )
         assert [(r.seq, r.kind) for r in rows] == [
             (1, "user_message"),
+            (2, "tool_call"),
             (3, "assistant_message"),
+            (5, "tool_result"),
         ]
 
 
@@ -653,6 +656,55 @@ async def test_message_page_never_commits(
         assert len(rows) == 1
 
 
+async def test_list_message_page_includes_tool_kinds(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Canonical tool payload fields surface on transcript rows (issue #113)."""
+    async with session_factory() as session:
+        await _seed_user(
+            session, user_id="u_1", participant_id="p_1", display_name="Alice"
+        )
+        await _make_session(
+            session, session_id="s_1", owner_user_id="u_1", created_at=_dt(1)
+        )
+        await _append(session, "s_1", EventKind.USER_MESSAGE, "hi", author="p_1")
+        await EventStore(session).append(
+            "s_1",
+            EventKind.TOOL_CALL,
+            author_participant_id="p_1",
+            payload={
+                "call_id": "c1", "server_id": "s1", "tool": "echo",
+                "exposed_tool": "mcp__s1__echo", "arguments": '{"x": 1}',
+            },
+        )
+        await EventStore(session).append(
+            "s_1",
+            EventKind.TOOL_RESULT,
+            author_participant_id="p_1",
+            payload={
+                "call_id": "c1", "server_id": "s1", "tool": "echo",
+                "exposed_tool": "mcp__s1__echo", "content": "one", "is_error": True,
+            },
+        )
+        await session.commit()
+
+    async with session_factory() as session:
+        rows = await SessionStore(session).list_message_page(
+            "s_1", after_seq=0, limit=10
+        )
+    assert [row.kind for row in rows] == ["user_message", "tool_call", "tool_result"]
+    call_row, result_row = rows[1], rows[2]
+    assert call_row.call_id == "c1"
+    assert call_row.server_id == "s1"
+    assert call_row.tool == "echo"
+    assert call_row.exposed_tool == "mcp__s1__echo"
+    assert call_row.arguments == '{"x": 1}'
+    assert call_row.content is None
+    assert result_row.content == "one"
+    assert result_row.is_error is True
+    assert result_row.arguments is None
+
+
 # -- list_message_page_before (issue #43) -------------------------------------------
 
 
@@ -705,7 +757,7 @@ async def test_message_page_before_seq_excludes_upper_window(
 async def test_message_page_before_filters_kinds(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Non-message kinds are excluded, same filter as the forward page."""
+    """Tool kinds ride the backward page too (issue #113); system stays out."""
     async with session_factory() as session:
         await _seed_user(
             session, user_id="u_1", participant_id="p_1", display_name="Alice"

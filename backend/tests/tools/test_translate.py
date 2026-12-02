@@ -142,3 +142,15 @@ def test_description_none_omitted_from_dump() -> None:
     assert (
         result.tools[0].model_dump(exclude_none=True)["description"] == "Reads files"
     )
+
+
+def test_exposed_tool_name_matches_translator_output():
+    from octave.tools import exposed_tool_name
+    from octave.tools.translate import _exposed_name
+
+    assert exposed_tool_name("fs", "read") == "mcp__fs__read"
+    # Sanitization + truncation behave exactly like the translator.
+    assert exposed_tool_name("my server!", "do it") == "mcp__my_server___do_it"
+    long_name = exposed_tool_name("s" * 40, "t" * 40)
+    assert len(long_name) <= 64
+    assert long_name == _exposed_name("s" * 40, "t" * 40)

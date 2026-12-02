@@ -6,7 +6,7 @@ this boundary (guarded by tests/tools/test_package.py).
 """
 
 from octave.tools.errors import ToolError, ToolNameCollisionError, ToolTranslationError
-from octave.tools.translate import translate_tools
+from octave.tools.translate import exposed_tool_name, translate_tools
 from octave.tools.types import ProviderToolset, ToolRoute
 
 __all__ = [
@@ -15,5 +15,6 @@ __all__ = [
     "ToolNameCollisionError",
     "ToolRoute",
     "ToolTranslationError",
+    "exposed_tool_name",
     "translate_tools",
 ]

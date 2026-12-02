@@ -15,6 +15,13 @@ export interface TranscriptMessage {
   /** Dialect reasoning content (issue #45); present on agent rows when the
    * model emitted thinking. Rendered collapsed. */
   thinking?: string | null;
+  /** Tool card fields (issue #113); set on tool_call/tool_result rows only. */
+  call_id?: string | null;
+  server_id?: string | null;
+  tool?: string | null;
+  exposed_tool?: string | null;
+  arguments?: string | null;
+  is_error?: boolean | null;
 }
 
 export interface TranscriptPage {
@@ -81,4 +88,31 @@ export async function createSession(title?: string): Promise<SessionSummary> {
  */
 export async function deleteSession(sessionId: string): Promise<void> {
   await deleteRequest<void>(`/api/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+// --- user-initiated tool calls (issue #113) ---
+
+export interface ToolCallResult {
+  call_id: string;
+  seq: number;
+  tool_call_seq: number;
+  tool: string;
+  server_id: string;
+  arguments: string;
+  content: string;
+  is_error: boolean;
+}
+
+export interface ToolCallInput {
+  server_id: string;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+}
+
+/** Run one MCP tool in this session (issue #113). 201 -> the merged result. */
+export async function callSessionTool(
+  sessionId: string,
+  input: ToolCallInput
+): Promise<ToolCallResult> {
+  return post<ToolCallResult>(`/api/sessions/${encodeURIComponent(sessionId)}/tool-calls`, input);
 }

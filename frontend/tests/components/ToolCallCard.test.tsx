@@ -22,4 +22,16 @@ describe('ToolCallCard', () => {
     render(<ToolCallCard name="mcp__fs__read" status="error" arguments="{}" output="boom" />);
     expect(screen.getByText('error')).toBeDefined();
   });
+
+  it('renders the server badge when provided', () => {
+    render(
+      <ToolCallCard name="read" server="filesystem" status="done" arguments="{}" output="ok" />
+    );
+    expect(screen.getByText('filesystem')).toBeDefined();
+  });
+
+  it('omits the server badge when absent', () => {
+    render(<ToolCallCard name="read" status="done" arguments="{}" output="ok" />);
+    expect(screen.queryByText('filesystem')).toBeNull();
+  });
 });

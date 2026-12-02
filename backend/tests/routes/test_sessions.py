@@ -434,11 +434,12 @@ async def test_messages_returns_transcript_with_labels(app_and_factory) -> None:
         body = (await client.get(f"/api/sessions/{session_id}/messages")).json()
     assert [item["kind"] for item in body["items"]] == [
         "user_message",
+        "tool_call",
         "assistant_message",
     ]
-    assert [item["seq"] for item in body["items"]] == [1, 3]
-    assert [item["content"] for item in body["items"]] == ["hi", "hello"]
-    assert [item["author"] for item in body["items"]] == ["Alice", "Alice"]
+    assert [item["seq"] for item in body["items"]] == [1, 2, 3]
+    assert [item["content"] for item in body["items"]] == ["hi", "tool", "hello"]
+    assert [item["author"] for item in body["items"]] == ["Alice", "Alice", "Alice"]
     assert body["items"][0]["timestamp"].startswith("2026-01-05")
     assert body["next_cursor"] is None
 
@@ -665,3 +666,125 @@ async def test_delete_repeat_404(app_and_factory) -> None:
         response = await client.delete(f"/api/sessions/{session_id}")
         assert response.status_code == 404
         assert "Session not found" in response.json()["detail"]
+
+
+# --- POST /api/sessions/{id}/tool-calls (issue #113) -------------------------
+
+
+class _FakeRegistry:
+    def __init__(self, result=None, error=None) -> None:
+        self._result, self._error = result, error
+        self.calls: list[tuple[str, str, dict]] = []
+
+    async def call_tool(self, id, name, arguments=None):
+        self.calls.append((id, name, arguments or {}))
+        if self._error:
+            raise self._error
+        from octave.mcp.types import ToolContent, ToolResult
+
+        return self._result or ToolResult(
+            content=[ToolContent(kind="text", text="ok")], is_error=False
+        )
+
+    async def inventory(self):
+        from octave.mcp.registry import ServerToolInventory
+        from octave.mcp.types import ToolInfo
+
+        return [
+            ServerToolInventory(
+                server_id="s1",
+                server_name="Alpha",
+                state="connected",
+                tools=[ToolInfo(name="echo", description=None, input_schema={})],
+            )
+        ]
+
+
+def _tool_app(app_and_factory, registry):
+    app, factory = app_and_factory
+    app.state.mcp_registry = registry
+    return app, factory
+
+
+async def test_tool_call_persists_pair_and_responds(app_and_factory) -> None:
+    app, factory = _tool_app(app_and_factory, _FakeRegistry())
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        response = await client.post(
+            f"/api/sessions/{session_id}/tool-calls",
+            json={"server_id": "s1", "tool_name": "echo", "arguments": {"x": 1}},
+        )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["tool"] == "echo" and body["is_error"] is False
+    assert body["arguments"] == '{"x": 1}'
+    assert body["seq"] > body["tool_call_seq"]
+    async with factory() as db:
+        kinds = (
+            await db.execute(
+                select(Event.kind)
+                .where(Event.session_id == session_id)
+                .order_by(Event.seq)
+            )
+        ).scalars().all()
+    assert kinds == ["tool_call", "tool_result"]
+
+
+async def test_tool_call_maps_errors(tmp_path: Path) -> None:
+    from octave.mcp.errors import (
+        McpConfigError,
+        McpNotConnectedError,
+        McpTimeoutError,
+    )
+
+    for idx, (error, status) in enumerate(
+        [
+            (McpConfigError("nope"), 409),
+            (McpNotConnectedError("down"), 409),
+            (McpTimeoutError("slow"), 502),
+        ]
+    ):
+        # Fresh app + DB per case: bootstrap is one-shot per database.
+        app, _ = await _sessions_app(tmp_path / f"case{idx}")
+        app.state.mcp_registry = _FakeRegistry(error=error)
+        async with await _client(app) as client:
+            await _bootstrap(client)
+            session_id = (await client.post("/api/sessions", json={})).json()["id"]
+            response = await client.post(
+                f"/api/sessions/{session_id}/tool-calls",
+                json={"server_id": "s1", "tool_name": "x", "arguments": {}},
+            )
+        assert response.status_code == status, error
+
+
+async def test_tool_call_tool_level_error_persists_as_result(app_and_factory) -> None:
+    from octave.mcp.types import ToolContent, ToolResult
+
+    registry = _FakeRegistry(
+        result=ToolResult(
+            content=[ToolContent(kind="text", text="boom")], is_error=True
+        )
+    )
+    app, _ = _tool_app(app_and_factory, registry)
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        response = await client.post(
+            f"/api/sessions/{session_id}/tool-calls",
+            json={"server_id": "s1", "tool_name": "echo", "arguments": {}},
+        )
+    assert response.status_code == 201
+    assert response.json()["is_error"] is True
+
+
+async def test_tool_call_access_gate(app_and_factory) -> None:
+    app, _ = _tool_app(app_and_factory, _FakeRegistry())
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        assert (
+            await client.post(
+                "/api/sessions/nope/tool-calls",
+                json={"server_id": "s1", "tool_name": "x", "arguments": {}},
+            )
+        ).status_code == 404

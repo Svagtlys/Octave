@@ -9,6 +9,7 @@ Never commits (router convention). is_error is read back from the loop's
 """
 
 import logging
+import uuid
 from collections.abc import Callable, Sequence
 
 from pydantic import TypeAdapter, ValidationError
@@ -30,6 +31,7 @@ from octave.inference.adapter import InferenceAdapter
 from octave.inference.types import Message
 from octave.mcp import ToolRegistry
 from octave.tools import translate_tools
+from octave.tools.types import ToolRoute
 
 __all__ = ["DefaultTurnRunner"]
 
@@ -77,7 +79,9 @@ class DefaultTurnRunner:
             stream_sink=self._stream_sink,
         )
         turn = await loop.run(list(messages), toolset, model=model)
-        await self._record_bracket(instance, turn.messages[len(messages) :])
+        await self._record_bracket(
+            instance, turn.messages[len(messages) :], toolset.routes
+        )
         return TurnReply(text=turn.result.text, thinking=turn.result.thinking)
 
     async def _resolve_model(self, agent_id: str) -> str:
@@ -103,33 +107,46 @@ class DefaultTurnRunner:
         return resolved.model
 
     async def _record_bracket(
-        self, instance: RunningAgent, appended: Sequence[Message]
+        self,
+        instance: RunningAgent,
+        appended: Sequence[Message],
+        routes: dict[str, ToolRoute],
     ) -> None:
-        """Record tool events in the turn bracket. The final assistant
-        message (no tool_calls) is skipped — the router records it."""
+        """Record tool events in the turn bracket (canonical payloads per
+        issue #113: call_id + server_id + original/exposed names). The final
+        assistant message (no tool_calls) is skipped — the router records it."""
         author = await self._session.scalar(
             select(Participant.id).where(Participant.agent_id == instance.agent_id)
         )
         for message in appended:
             if message.tool_calls:
                 for call in message.tool_calls:
+                    route = routes.get(call.name)
                     await self._events.append(
                         instance.session_id,
                         EventKind.TOOL_CALL,
                         author_participant_id=author,
                         payload={
-                            "tool": call.name,
+                            "call_id": call.id or f"call_{uuid.uuid4().hex}",
+                            "server_id": route.server_id if route else "",
+                            "tool": route.tool_name if route else call.name,
+                            "exposed_tool": call.name,
                             "arguments": call.arguments or "{}",
                         },
                     )
             elif message.role == "tool":
                 content = message.content or ""
+                route = routes.get(message.name or "")
                 await self._events.append(
                     instance.session_id,
                     EventKind.TOOL_RESULT,
                     author_participant_id=author,
                     payload={
-                        "tool": message.name or "",
+                        "call_id": message.tool_call_id
+                        or f"call_{uuid.uuid4().hex}",
+                        "server_id": route.server_id if route else "",
+                        "tool": route.tool_name if route else (message.name or ""),
+                        "exposed_tool": message.name or "",
                         "content": content,
                         "is_error": content.startswith(_TOOL_ERROR_PREFIX),
                     },

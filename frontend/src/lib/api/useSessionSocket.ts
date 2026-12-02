@@ -26,6 +26,12 @@ export interface SocketEvent {
   kind: string;
   author: string | null;
   content: string | null;
+  /** Tool card fields (issue #113); merged tool_result frames only. */
+  tool?: string | null;
+  server_id?: string | null;
+  call_id?: string | null;
+  arguments?: string | null;
+  is_error?: boolean | null;
 }
 
 export interface SocketError {

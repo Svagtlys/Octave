@@ -532,3 +532,45 @@ async def refresh_server_tools(
         raise HTTPException(status_code=409, detail="server is not running") from exc
     inventory = await registry.inventory_for(server_id)
     return _tools_response(row, registered=True, inventory=inventory)
+
+
+class FleetToolView(BaseModel):
+    """One tool with its server identity for composer autocomplete (#113)."""
+
+    server_id: str
+    server_name: str
+    state: Literal[
+        "disabled", "stopped", "starting", "connected", "restarting", "crashed"
+    ]
+    name: str
+    description: str | None
+    input_schema: dict[str, Any]
+
+
+class FleetToolsResponse(BaseModel):
+    tools: list[FleetToolView]
+
+
+@router.get("/tools")
+async def list_fleet_tools(
+    user: Annotated[User, Depends(get_current_user)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+) -> FleetToolsResponse:
+    """Fleet-wide tool snapshot for the composer's `!` autocomplete (issue
+    #113). Any authenticated user — reading is visibility, mirroring
+    GET /servers/{id}/tools. Stale inventories refresh synchronously."""
+    inventories = await registry.inventory()
+    return FleetToolsResponse(
+        tools=[
+            FleetToolView(
+                server_id=inv.server_id,
+                server_name=inv.server_name,
+                state=inv.state,
+                name=tool.name,
+                description=tool.description,
+                input_schema=tool.input_schema,
+            )
+            for inv in inventories
+            for tool in inv.tools
+        ]
+    )

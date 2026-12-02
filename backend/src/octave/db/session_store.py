@@ -33,6 +33,10 @@ __all__ = [
 ]
 
 _MESSAGE_KINDS = (str(EventKind.USER_MESSAGE), str(EventKind.ASSISTANT_MESSAGE))
+_TOOL_KINDS = (str(EventKind.TOOL_CALL), str(EventKind.TOOL_RESULT))
+_TRANSCRIPT_PAGE_KINDS = _MESSAGE_KINDS + _TOOL_KINDS
+"""Transcript-page filter (issue #113): chat rows plus tool cards. Session
+preview subqueries keep _MESSAGE_KINDS — tool events never produce a preview."""
 
 AccessVerdict = Literal["missing", "denied", "granted"]
 """Session-read access outcome (issue #151). `granted` = owner or current
@@ -66,21 +70,46 @@ class TranscriptMessageRow:
     created_at: datetime
     thinking: str | None = None
     """Dialect reasoning content on assistant rows (issue #45); None elsewhere."""
+    call_id: str | None = None
+    """Tool event pairing key (issue #113); None on non-tool rows."""
+    server_id: str | None = None
+    tool: str | None = None
+    """Original (unprefixed) MCP tool name on tool rows."""
+    exposed_tool: str | None = None
+    """Provider-exposed name (mcp__server__tool) on tool rows."""
+    arguments: str | None = None
+    """Raw JSON arguments string on tool_call rows."""
+    is_error: bool | None = None
+    """MCP-level failure flag on tool_result rows."""
 
 
 def _to_transcript_row(row: Any) -> TranscriptMessageRow:
     """Map a joined ``(seq, kind, label, payload, created_at)`` row; corrupt
-    payloads degrade to ``content=None`` (preview-subquery tolerance)."""
+    payloads degrade to ``content=None`` (preview-subquery tolerance). Tool
+    kinds extract their canonical payload fields (issue #113)."""
     raw: Any = row.payload
-    content = raw.get("content") if isinstance(raw, dict) else None
-    thinking = raw.get("thinking") if isinstance(raw, dict) else None
+    payload = raw if isinstance(raw, dict) else {}
+    if row.kind in _TOOL_KINDS:
+        return TranscriptMessageRow(
+            seq=row.seq,
+            kind=row.kind,
+            author_label=row.label,
+            content=payload.get("content"),
+            created_at=row.created_at,
+            call_id=payload.get("call_id"),
+            server_id=payload.get("server_id"),
+            tool=payload.get("tool"),
+            exposed_tool=payload.get("exposed_tool"),
+            arguments=payload.get("arguments"),
+            is_error=payload.get("is_error"),
+        )
     return TranscriptMessageRow(
         seq=row.seq,
         kind=row.kind,
         author_label=row.label,
-        content=content,
+        content=payload.get("content") if isinstance(raw, dict) else None,
         created_at=row.created_at,
-        thinking=thinking,
+        thinking=payload.get("thinking"),
     )
 
 
@@ -250,7 +279,7 @@ class SessionStore:
             .outerjoin(Participant, Participant.id == Event.author_participant_id)
             .where(
                 Event.session_id == session_id,
-                Event.kind.in_(_MESSAGE_KINDS),
+                Event.kind.in_(_TRANSCRIPT_PAGE_KINDS),
                 Event.seq > after_seq,
             )
             .order_by(Event.seq)
@@ -278,7 +307,7 @@ class SessionStore:
             .outerjoin(Participant, Participant.id == Event.author_participant_id)
             .where(
                 Event.session_id == session_id,
-                Event.kind.in_(_MESSAGE_KINDS),
+                Event.kind.in_(_TRANSCRIPT_PAGE_KINDS),
             )
             .order_by(Event.seq.desc())
             .limit(limit)

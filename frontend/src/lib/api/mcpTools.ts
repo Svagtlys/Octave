@@ -30,3 +30,18 @@ export async function fetchServerTools(id: string): Promise<McpServerTools> {
 export async function refreshServerTools(id: string): Promise<McpServerTools> {
   return post<McpServerTools>(`/api/mcp/servers/${id}/tools/refresh`);
 }
+
+export interface FleetTool {
+  server_id: string;
+  server_name: string;
+  state: McpServerState;
+  name: string;
+  description: string | null;
+  input_schema: Record<string, unknown>;
+}
+
+/** Fleet-wide tool snapshot for the composer's `!` autocomplete (issue #113). */
+export async function fetchFleetTools(): Promise<FleetTool[]> {
+  const res = await get<{ tools: FleetTool[] }>('/api/mcp/tools');
+  return res.tools;
+}

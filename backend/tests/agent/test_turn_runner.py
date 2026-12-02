@@ -122,12 +122,38 @@ async def test_tool_round_recorded_in_bracket(
         "tool_result",
     ]
     call_payload = events[1][1]
-    assert call_payload["tool"] == "mcp__fs__write"
+    assert call_payload["tool"] == "write"
+    assert call_payload["exposed_tool"] == "mcp__fs__write"
     assert call_payload["arguments"] == '{"path": "a.txt"}'
     result_payload = events[2][1]
-    assert result_payload["tool"] == "mcp__fs__write"
+    assert result_payload["tool"] == "write"
     assert result_payload["content"] == "wrote it"
     assert result_payload["is_error"] is False
+
+
+async def test_record_bracket_emits_canonical_tool_payloads(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """tool_call/tool_result events carry call_id, server_id, tool, exposed_tool."""
+    instance_id = await _seed(session_factory)
+    adapter = ScriptedAdapter(
+        [
+            tool_result(tool_call("c1", "mcp__fs__write", '{"x": 1}')),
+            final_result("done"),
+        ]
+    )
+    await _run(session_factory, adapter, FakeRegistry(), instance_id)
+    events = await _kinds(session_factory)
+    call = next(p for k, p in events if k == "tool_call")
+    result = next(p for k, p in events if k == "tool_result")
+    assert call["call_id"] == "c1"
+    assert call["server_id"] == "fs"
+    assert call["tool"] == "write"
+    assert call["exposed_tool"] == "mcp__fs__write"
+    assert call["arguments"] == '{"x": 1}'
+    assert result["call_id"] == call["call_id"]
+    assert result["tool"] == "write"
+    assert result["is_error"] is False
 
 
 async def test_error_tool_result_flagged(

@@ -29,10 +29,18 @@ def _sanitize(component: str) -> str:
     return _INVALID_CHARS.sub("_", component)
 
 
-def _exposed_name(server_name: str, tool_name: str) -> str:
-    """``mcp__<server>__<tool>``, sanitized and truncated to 64 chars."""
+def exposed_tool_name(server_name: str, tool_name: str) -> str:
+    """``mcp__<server>__<tool>``, sanitized and truncated to 64 chars.
+
+    Public surface (issue #113): writers of tool transcript events need the
+    provider-exposed name without importing the private translator helper.
+    """
     name = f"{_NAME_PREFIX}__{_sanitize(server_name)}__{_sanitize(tool_name)}"
     return name[:_MAX_NAME_LENGTH]
+
+
+def _exposed_name(server_name: str, tool_name: str) -> str:
+    return exposed_tool_name(server_name, tool_name)
 
 
 def _parameters(schema: dict[str, Any]) -> dict[str, Any]:

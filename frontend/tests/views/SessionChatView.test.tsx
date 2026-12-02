@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import type { MutableRefObject } from 'react';
 import SessionChatView from '../../src/views/SessionChatView';
-import { fetchLatestMessages, fetchOlderMessages } from '../../src/lib/api/sessions';
+import {
+  fetchLatestMessages,
+  fetchOlderMessages,
+  callSessionTool,
+} from '../../src/lib/api/sessions';
 import { ApiError } from '../../src/lib/api/client';
 import {
   useSessionSocket,
@@ -20,7 +24,12 @@ vi.mock('../../src/lib/api/sessions', () => ({
   fetchSessions: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 }),
   createSession: vi.fn(),
   deleteSession: vi.fn(),
+  callSessionTool: vi.fn(),
 }));
+
+// The composer's !tool autocomplete needs the fleet snapshot (issue #113).
+const fleetTools = vi.hoisted(() => ({ fetchFleetTools: vi.fn() }));
+vi.mock('../../src/lib/api/mcpTools', () => fleetTools);
 
 vi.mock('../../src/lib/api/useSessionSocket', () => ({
   useSessionSocket: vi.fn(),
@@ -74,9 +83,25 @@ const latestPage = {
   prev_cursor: 2,
 };
 
+const FLEET = [
+  {
+    server_id: 's1',
+    server_name: 'filesystem',
+    state: 'connected' as const,
+    name: 'read',
+    description: 'Read a file',
+    input_schema: {
+      type: 'object',
+      properties: { path: { type: 'string' } },
+      required: ['path'],
+    },
+  },
+];
+
 beforeEach(() => {
   vi.mocked(fetchLatestMessages).mockReset();
   vi.mocked(fetchOlderMessages).mockReset();
+  fleetTools.fetchFleetTools.mockReset().mockResolvedValue(FLEET);
   frameSink = null;
   socketStatus = 'open';
   sendUserMessage.mockReset();
@@ -377,5 +402,59 @@ describe('SessionChatView composer', () => {
     pushFrame({ type: 'stream_text', session_id: 's_1', round: 0, delta: 'partial' });
     pushFrame({ type: 'error', error: 'boom' });
     expect(screen.queryByText('partial')).toBeNull();
+  });
+});
+
+describe('SessionChatView user-initiated tool calls (#113)', () => {
+  it('fetches fleet tools and opens the modal on selection', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(latestPage);
+    render(<SessionChatView sessionId="s_1" />);
+    await screen.findByText('Hello there');
+    expect(fleetTools.fetchFleetTools).toHaveBeenCalled();
+
+    const box = await screen.findByRole('textbox');
+    await userEvent.type(box, '!read');
+    await screen.findByRole('listbox');
+    await userEvent.keyboard('{enter}');
+    // The modal opens with the tool's fully-qualified title.
+    expect(await screen.findByText('filesystem/read')).toBeDefined();
+  });
+
+  it('appends a merged tool card row after a successful run', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(latestPage);
+    vi.mocked(callSessionTool).mockResolvedValue({
+      call_id: 'c1', seq: 42, tool_call_seq: 41, tool: 'read', server_id: 's1',
+      arguments: '{"path":"a"}', content: 'file body', is_error: false,
+    });
+    render(<SessionChatView sessionId="s_1" />);
+    await screen.findByText('Hello there');
+
+    const box = await screen.findByRole('textbox');
+    await userEvent.type(box, '!read');
+    await screen.findByRole('listbox');
+    await userEvent.keyboard('{enter}');
+    await screen.findByText('filesystem/read');
+
+    await userEvent.type(screen.getByLabelText(/path/i), 'a');
+    await userEvent.click(screen.getByRole('button', { name: /^run$/i }));
+
+    expect(callSessionTool).toHaveBeenCalledWith('s_1', {
+      server_id: 's1', tool_name: 'read', arguments: { path: 'a' },
+    });
+    // The transcript region renders the committed card with its output.
+    expect(await screen.findByText('file body')).toBeDefined();
+  });
+
+  it('renders a tool_result hub frame as a card', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(latestPage);
+    render(<SessionChatView sessionId="s_1" />);
+    await screen.findByText('Hello there');
+
+    pushFrame({
+      type: 'event', session_id: 's_1', seq: 42, kind: 'tool_result',
+      author: 'You', tool: 'read', server_id: 's1', call_id: 'c1',
+      arguments: '{"path":"a"}', content: 'hub body', is_error: false,
+    } as SocketFrame);
+    expect(await screen.findByText('hub body')).toBeDefined();
   });
 });

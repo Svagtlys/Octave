@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
-import type { TranscriptMessage } from '../lib/api/sessions';
+import type { TranscriptMessage, ToolCallResult } from '../lib/api/sessions';
+import { fetchFleetTools } from '../lib/api/mcpTools';
+import type { FleetTool } from '../lib/api/mcpTools';
 import { useSessionSocket, type FrameSink, type SocketFrame } from '../lib/api/useSessionSocket';
 import { MessageList } from '../components/chat/MessageList';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
+import { ToolCallModal } from '../components/chat/ToolCallModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { useConversations } from '../lib/api/useConversations';
 import { Button } from '../components/ui';
@@ -60,6 +63,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [prepending, setPrepending] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [provisional, setProvisional] = useState<ProvisionalState>(EMPTY_PROVISIONAL);
+  // !tool autocomplete fleet snapshot + open modal (issue #113).
+  const [fleetTools, setFleetTools] = useState<FleetTool[]>([]);
+  const [modalTool, setModalTool] = useState<FleetTool | null>(null);
   // Guards against out-of-order responses and setState-after-unmount when
   // the sessionId changes mid-flight.
   const requestRef = useRef(0);
@@ -103,6 +109,22 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     hasOpenedRef.current = false;
     loadLatest();
   }, [loadLatest]);
+
+  // Fleet snapshot for the composer autocomplete (issue #113): one request
+  // per chat open; failure degrades to no suggestions rather than blocking.
+  useEffect(() => {
+    let cancelled = false;
+    fetchFleetTools()
+      .then((tools) => {
+        if (!cancelled) setFleetTools(tools);
+      })
+      .catch(() => {
+        if (!cancelled) setFleetTools([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Older page: prepends above the current window; the newest messages
   // stay anchored at the bottom.
@@ -184,8 +206,12 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         return;
       }
       if (frame.type !== 'event') return;
-      const isChat = frame.kind === 'user_message' || frame.kind === 'assistant_message';
-      if (!isChat) return; // tool/system frames are not transcript rows.
+      const isChat =
+        frame.kind === 'user_message' ||
+        frame.kind === 'assistant_message' ||
+        frame.kind === 'tool_call' ||
+        frame.kind === 'tool_result';
+      if (!isChat) return; // system frames are not transcript rows.
       if (frame.kind === 'assistant_message') {
         setAwaitingReply(false);
         setProvisional((p) => ({ ...p, thinking: '', text: '' })); // reconcile: committed row wins (Decision 5)
@@ -199,8 +225,43 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
             kind: frame.kind,
             author: frame.author,
             content: frame.content,
+            ...(frame.kind === 'tool_result'
+              ? {
+                  call_id: frame.call_id,
+                  server_id: frame.server_id,
+                  tool: frame.tool,
+                  arguments: frame.arguments,
+                  is_error: frame.is_error,
+                }
+              : {}),
             // Echo frames carry no timestamp (design Decision 6); reload
             // restores authoritative values from the transcript API.
+            timestamp: new Date().toISOString(),
+          },
+        ].sort((a, b) => a.seq - b.seq)
+      );
+    },
+    [applyMessages]
+  );
+
+  // POST response appends the committed card immediately; the hub echo
+  // dedupes by seq (issue #113).
+  const handleToolResult = useCallback(
+    (result: ToolCallResult) => {
+      if (messagesRef.current.some((m) => m.seq === result.seq)) return;
+      applyMessages((prev) =>
+        [
+          ...prev,
+          {
+            seq: result.seq,
+            kind: 'tool_result',
+            author: 'You',
+            content: result.content,
+            call_id: result.call_id,
+            server_id: result.server_id,
+            tool: result.tool,
+            arguments: result.arguments,
+            is_error: result.is_error,
             timestamp: new Date().toISOString(),
           },
         ].sort((a, b) => a.seq - b.seq)
@@ -349,7 +410,19 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 ))}
               </div>
             )}
-            <ChatInput onSend={handleSend} disabled={status !== 'open'} />
+            <ChatInput
+              onSend={handleSend}
+              disabled={status !== 'open'}
+              tools={fleetTools}
+              onToolSelected={setModalTool}
+            />
+            <ToolCallModal
+              open={modalTool !== null}
+              sessionId={sessionId}
+              tool={modalTool}
+              onClose={() => setModalTool(null)}
+              onResult={handleToolResult}
+            />
             {status !== 'open' && (
               <p className={styles.disconnected} role="status">
                 Disconnected — retrying…

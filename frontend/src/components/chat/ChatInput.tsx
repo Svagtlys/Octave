@@ -51,7 +51,7 @@ export function filterTools(tools: FleetTool[], token: SlashToken): FleetTool[] 
         (t.description ?? '').toLowerCase().includes(flat)
       );
     })
-    .slice(0, 10);
+    .slice(0, 50);
 }
 
 /**

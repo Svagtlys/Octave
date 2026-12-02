@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChatInput } from '../../src/components/chat/ChatInput';
+import type { FleetTool } from '../../src/lib/api/mcpTools';
 
 describe('ChatInput', () => {
   it('renders a labelled textarea and a Send button', () => {
@@ -58,5 +59,67 @@ describe('ChatInput', () => {
     );
     await userEvent.type(box, 'suppressed{Enter}');
     expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
+const TOOLS: FleetTool[] = [
+  { server_id: 's1', server_name: 'filesystem', state: 'connected', name: 'read', description: 'Read a file', input_schema: {} },
+  { server_id: 's2', server_name: 'web', state: 'connected', name: 'search', description: 'Search the web', input_schema: {} },
+  { server_id: 's3', server_name: 'dead', state: 'crashed', name: 'ping', description: null, input_schema: {} },
+];
+
+function renderInput(props: Partial<Parameters<typeof ChatInput>[0]> = {}) {
+  const onSend = vi.fn();
+  const onToolSelected = vi.fn();
+  render(
+    <ChatInput
+      onSend={onSend}
+      onToolSelected={onToolSelected}
+      tools={TOOLS}
+      disabled={false}
+      {...props}
+    />
+  );
+  return { onSend, onToolSelected };
+}
+
+describe('ChatInput !tool autocomplete', () => {
+  it('shows matching tools once ! is typed', async () => {
+    renderInput();
+    await userEvent.type(screen.getByRole('textbox', { name: /message input/i }), '!read');
+    const options = await screen.findAllByRole('option');
+    expect(options.some((o) => o.textContent?.includes('filesystem/read'))).toBe(true);
+    expect(options.find((o) => o.textContent?.includes('dead/ping'))).toBeUndefined();
+  });
+
+  it('Enter on a highlighted option selects the tool, not sends', async () => {
+    const { onSend, onToolSelected } = renderInput();
+    const box = screen.getByRole('textbox', { name: /message input/i });
+    await userEvent.type(box, '!filesystem/re{enter}');
+    expect(onToolSelected).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'read', server_name: 'filesystem' })
+    );
+    expect(onSend).not.toHaveBeenCalled();
+    expect((box as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('Escape dismisses the dropdown; plain send still works', async () => {
+    const { onSend } = renderInput();
+    const box = screen.getByRole('textbox', { name: /message input/i });
+    await userEvent.type(box, '!');
+    await userEvent.keyboard('{escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await userEvent.clear(box);
+    await userEvent.type(box, 'just talking{enter}');
+    expect(onSend).toHaveBeenCalledWith('just talking');
+  });
+
+  it('no-match hint shows and send falls through as a message', async () => {
+    const { onSend } = renderInput();
+    const box = screen.getByRole('textbox', { name: /message input/i });
+    await userEvent.type(box, '!zzz');
+    expect(screen.getByText(/no matching tools/i)).toBeDefined();
+    await userEvent.keyboard('{enter}');
+    expect(onSend).toHaveBeenCalledWith('!zzz');
   });
 });

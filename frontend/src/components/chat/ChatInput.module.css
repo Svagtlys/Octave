@@ -10,3 +10,33 @@
   resize: none;
   overflow-y: auto;
 }
+
+/* !tool autocomplete dropdown (issue #113) */
+.wrapper { position: relative; }
+.dropdown {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin: 0 0 4px;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel, #1c1c26);
+  border: 1px solid var(--border, #33333f);
+  border-radius: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  z-index: 20;
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.optionActive { background: var(--panel-hover, #26262f); }
+.optionName { font-family: var(--font-mono, monospace); font-size: 0.85rem; }
+.optionDescription { font-size: 0.75rem; color: var(--text-muted, #8a8a9a); }
+.noMatch { padding: 6px 8px; font-size: 0.8rem; color: var(--text-muted, #8a8a9a); }

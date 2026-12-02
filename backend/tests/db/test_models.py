@@ -510,3 +510,19 @@ async def test_auth_session_round_trip_and_cascade(
         await session.commit()
     async with session_factory() as session:
         assert await session.get(AuthSession, "tok_hash") is None
+
+
+def test_mcp_global_config_table_shape():
+    from octave.db.models import McpGlobalConfig
+
+    table = McpGlobalConfig.__table__
+    assert table.name == "mcp_global_config"
+    assert table.c.id.primary_key
+    assert table.c.transport.nullable is False
+    assert table.c.request_timeout_seconds.nullable is False
+    assert table.c.initialize_timeout_seconds.nullable is False
+    assert table.c.restart_base_delay_seconds.nullable is False
+    assert table.c.restart_max_delay_seconds.nullable is False
+    assert table.c.restart_max_attempts.nullable is False
+    constraint_names = {c.name for c in table.constraints}
+    assert "ck_mcp_global_config_transport" in constraint_names

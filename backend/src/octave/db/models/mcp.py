@@ -6,12 +6,12 @@ redact ``***`` per the coding rules.
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Float, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from octave.db.models.base import Base, UTCDateTime, utcnow
 
-__all__ = ["McpServer", "McpToolTagDef"]
+__all__ = ["McpGlobalConfig", "McpServer", "McpToolTagDef"]
 
 
 class McpServer(Base):
@@ -48,6 +48,36 @@ class McpServer(Base):
     lives in ``octave.mcp.tagging``; malformed shapes degrade to untagged."""
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class McpGlobalConfig(Base):
+    """MCP plane-wide defaults (issue #58). Singleton row (id = "default"):
+    existence means "saved via Settings"; absence means "fall back to
+    ``McpSettings`` env". No secrets — every field is non-sensitive."""
+
+    __tablename__ = "mcp_global_config"
+    __table_args__ = (
+        CheckConstraint(
+            "transport IN ('stdio', 'http')",
+            name="ck_mcp_global_config_transport",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """Fixed singleton id ``"default"`` — the store never generates ids."""
+    transport: Mapped[str] = mapped_column(Text, nullable=False)
+    """``stdio | http`` — UI pre-selection for new servers."""
+    request_timeout_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    initialize_timeout_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    restart_base_delay_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    restart_max_delay_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    restart_max_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False
     )

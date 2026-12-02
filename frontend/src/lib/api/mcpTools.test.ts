@@ -9,7 +9,7 @@ const clientMocks = vi.hoisted(() => ({
 }));
 vi.mock('./client', () => clientMocks);
 
-import { fetchServerTools, refreshServerTools } from './mcpTools';
+import { fetchFleetTools, fetchServerTools, refreshServerTools } from './mcpTools';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -49,5 +49,21 @@ describe('refreshServerTools', () => {
     const res = await refreshServerTools('s1');
     expect(clientMocks.post).toHaveBeenCalledWith('/api/mcp/servers/s1/tools/refresh');
     expect(res.tools).toEqual([]);
+  });
+});
+
+describe('fetchFleetTools', () => {
+  it('GETs the fleet path and unwraps the envelope', async () => {
+    clientMocks.get.mockResolvedValue({
+      tools: [
+        {
+          server_id: 's1', server_name: 'Alpha', state: 'connected',
+          name: 'echo', description: null, input_schema: { type: 'object' },
+        },
+      ],
+    });
+    const tools = await fetchFleetTools();
+    expect(clientMocks.get).toHaveBeenCalledWith('/api/mcp/tools');
+    expect(tools[0].server_name).toBe('Alpha');
   });
 });

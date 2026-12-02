@@ -885,3 +885,41 @@ async def test_refresh_tools_owner_calls_registry_and_returns_inventory(
     body = response.json()
     assert body["registered"] is True
     assert [t["name"] for t in body["tools"]] == ["echo"]
+
+
+# --- GET /api/mcp/tools (issue #113) ---
+
+
+class FleetStubRegistry(StubRegistry):
+    """StubRegistry plus the fleet-wide ``inventory()`` the snapshot needs."""
+
+    async def inventory(self) -> list[ServerToolInventory]:
+        return list(self._inventories.values())
+
+
+async def test_fleet_tools_lists_all_servers(app_and_factory) -> None:
+    """GET /api/mcp/tools returns one flat row per tool across servers."""
+    app, _ = app_and_factory
+    app.state.mcp_registry = FleetStubRegistry(
+        {
+            "s1": _inventory("s1", name="Alpha", state="connected", tools=[_tool("read")]),
+            "s2": _inventory("s2", name="Beta", state="crashed", tools=[_tool("write")]),
+        }
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/tools")
+    assert response.status_code == 200
+    tools = response.json()["tools"]
+    assert {t["server_id"] for t in tools} == {"s1", "s2"}
+    assert tools[0]["state"] in {
+        "disabled", "stopped", "starting", "connected", "restarting", "crashed"
+    }
+    assert {"name", "description", "input_schema"} <= set(tools[0])
+
+
+async def test_fleet_tools_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = FleetStubRegistry({})
+    async with await _client(app) as client:
+        assert (await client.get("/api/mcp/tools")).status_code == 401

@@ -410,24 +410,26 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 ))}
               </div>
             )}
-            <ChatInput
-              onSend={handleSend}
-              disabled={status !== 'open'}
-              tools={fleetTools}
-              onToolSelected={setModalTool}
-            />
-            <ToolCallModal
-              open={modalTool !== null}
-              sessionId={sessionId}
-              tool={modalTool}
-              onClose={() => setModalTool(null)}
-              onResult={handleToolResult}
-            />
-            {status !== 'open' && (
-              <p className={styles.disconnected} role="status">
-                Disconnected — retrying…
-              </p>
-            )}
+            <div className={styles.composerArea}>
+              <ChatInput
+                onSend={handleSend}
+                disabled={status !== 'open'}
+                tools={fleetTools}
+                onToolSelected={setModalTool}
+              />
+              <ToolCallModal
+                open={modalTool !== null}
+                sessionId={sessionId}
+                tool={modalTool}
+                onClose={() => setModalTool(null)}
+                onResult={handleToolResult}
+              />
+              {status !== 'open' && (
+                <p className={styles.disconnected} role="status">
+                  Disconnected — retrying…
+                </p>
+              )}
+            </div>
           </>
         )}
       </div>

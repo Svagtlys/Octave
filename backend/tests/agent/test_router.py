@@ -12,9 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from octave.agent import AgentInstanceManager, AgentRegistry
 from octave.agent.decider import Decision, DecisionState
 from octave.agent.errors import DeciderChoiceError, NotAMemberError
-from octave.agent.router import MessageRouter, StopReason, TurnReply
+from octave.agent.router import MessageRouter, StopReason, TurnReply, _transcript_messages
 from octave.db.event_store import EventStore
-from octave.db.models import Agent, Participant, Session, SessionParticipant, User
+from octave.db.models import (
+    Agent,
+    Event,
+    Participant,
+    Session,
+    SessionParticipant,
+    User,
+)
 from octave.db.types import EventKind, InstanceStatus
 from octave.inference.errors import AdapterConnectionError
 from octave.inference.types import Message
@@ -403,3 +410,59 @@ async def test_reply_event_payload_carries_thinking(
     reply = [e for e in events if e.kind == "assistant_message"][-1]
     assert reply.payload["content"] == "answer"
     assert reply.payload["thinking"] == "because"
+
+
+def _event(seq: int, kind: EventKind, payload: dict) -> Event:
+    return Event(
+        id=f"e{seq}", session_id="s1", seq=seq, kind=str(kind), payload=payload
+    )
+
+
+def test_transcript_messages_rebuilds_tool_pairing() -> None:
+    events = [
+        _event(1, EventKind.USER_MESSAGE, {"content": "run it"}),
+        _event(2, EventKind.TOOL_CALL, {
+            "call_id": "c1", "server_id": "s", "tool": "echo",
+            "exposed_tool": "mcp__s__echo", "arguments": '{"x": 1}',
+        }),
+        _event(3, EventKind.TOOL_CALL, {
+            "call_id": "c2", "server_id": "s", "tool": "echo",
+            "exposed_tool": "mcp__s__echo", "arguments": '{"x": 2}',
+        }),
+        _event(4, EventKind.TOOL_RESULT, {
+            "call_id": "c1", "server_id": "s", "tool": "echo",
+            "exposed_tool": "mcp__s__echo", "content": "one", "is_error": False,
+        }),
+        _event(5, EventKind.TOOL_RESULT, {
+            "call_id": "c2", "server_id": "s", "tool": "echo",
+            "exposed_tool": "mcp__s__echo", "content": "two", "is_error": False,
+        }),
+        _event(6, EventKind.ASSISTANT_MESSAGE, {"content": "done"}),
+    ]
+    messages = _transcript_messages(events)
+    assert messages[0] == Message(role="user", content="run it")
+    assert messages[1].role == "assistant" and messages[1].tool_calls
+    assert [c.id for c in messages[1].tool_calls] == ["c1", "c2"]
+    assert messages[1].tool_calls[0].name == "mcp__s__echo"
+    assert messages[2].role == "tool" and messages[2].tool_call_id == "c1"
+    assert messages[3].role == "tool" and messages[3].tool_call_id == "c2"
+    assert messages[4] == Message(role="assistant", content="done")
+
+
+def test_transcript_messages_skips_dangling_and_legacy() -> None:
+    events = [
+        # Legacy call without call_id -> skipped.
+        _event(1, EventKind.TOOL_CALL, {"tool": "echo", "arguments": "{}"}),
+        # Call with no matching result anywhere -> skipped.
+        _event(2, EventKind.TOOL_CALL, {
+            "call_id": "gone", "server_id": "s", "tool": "x",
+            "exposed_tool": "mcp__s__x", "arguments": "{}",
+        }),
+        # Result with no matching call -> skipped.
+        _event(3, EventKind.TOOL_RESULT, {
+            "call_id": "orphan", "content": "x", "is_error": False,
+        }),
+        _event(4, EventKind.USER_MESSAGE, {"content": "hi"}),
+    ]
+    assert all(m.role != "tool" for m in _transcript_messages(events))
+    assert len(_transcript_messages(events)) == 1

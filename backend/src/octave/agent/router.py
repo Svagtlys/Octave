@@ -31,7 +31,7 @@ from octave.db.event_store import EventStore
 from octave.db.models import Event, Participant, SessionParticipant
 from octave.db.types import AgentStatus, EventKind, InstanceStatus
 from octave.inference.errors import AdapterError
-from octave.inference.types import Message
+from octave.inference.types import Message, ToolCall
 
 __all__ = [
     "MessageRouter",
@@ -280,18 +280,82 @@ class MessageRouter:
 
 
 def _transcript_messages(events: list[Event]) -> list[Message]:
-    """Transcript → chat messages. Tool/system entries are skipped with a
-    debug log: they are context for humans and archival, not chat history."""
+    """Transcript → chat messages (issue #113): paired tool_call/tool_result
+    events rebuild into provider-valid assistant(tool_calls) + role=tool
+    history. A call is emitted only when a result with the same ``call_id``
+    exists in the window; dangling calls, orphan results, and legacy events
+    without ``call_id`` are skipped with a debug log."""
+    results = {
+        event.payload["call_id"]
+        for event in events
+        if event.kind == EventKind.TOOL_RESULT
+        and isinstance(event.payload, dict)
+        and event.payload.get("call_id")
+    }
+    calls = {
+        event.payload["call_id"]
+        for event in events
+        if event.kind == EventKind.TOOL_CALL
+        and isinstance(event.payload, dict)
+        and event.payload.get("call_id") in results
+    }
     messages: list[Message] = []
+    pending: list[ToolCall] = []
+
+    def drop_pending(reason: str) -> None:
+        if pending:
+            logger.debug("dropping %d tool_calls | %s", len(pending), reason)
+            pending.clear()
+
     for event in events:
         if event.kind == EventKind.USER_MESSAGE:
+            drop_pending("boundary before user message")
             messages.append(Message(role="user", content=event.payload["content"]))
         elif event.kind == EventKind.ASSISTANT_MESSAGE:
+            drop_pending("boundary before assistant message")
             messages.append(
                 Message(role="assistant", content=event.payload["content"])
+            )
+        elif event.kind == EventKind.TOOL_CALL:
+            payload = event.payload if isinstance(event.payload, dict) else {}
+            call_id = payload.get("call_id")
+            if not call_id or call_id not in results:
+                logger.debug(
+                    "skipping unpaired/legacy tool_call | kind=%s seq=%s",
+                    event.kind, event.seq,
+                )
+                continue
+            pending.append(
+                ToolCall(
+                    id=call_id,
+                    name=payload.get("exposed_tool") or payload.get("tool") or "",
+                    arguments=payload.get("arguments") or "{}",
+                )
+            )
+        elif event.kind == EventKind.TOOL_RESULT:
+            payload = event.payload if isinstance(event.payload, dict) else {}
+            call_id = payload.get("call_id")
+            if not call_id or call_id not in calls:
+                logger.debug(
+                    "skipping orphan/legacy tool_result | seq=%s", event.seq
+                )
+                continue
+            if pending:
+                messages.append(
+                    Message(role="assistant", content="", tool_calls=list(pending))
+                )
+                pending.clear()
+            messages.append(
+                Message(
+                    role="tool",
+                    content=payload.get("content") or "",
+                    tool_call_id=call_id,
+                    name=payload.get("exposed_tool") or payload.get("tool") or None,
+                )
             )
         else:
             logger.debug(
                 "skipping non-message event | kind=%s seq=%s", event.kind, event.seq
             )
+    drop_pending("unfulfilled calls at transcript end")
     return messages

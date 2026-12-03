@@ -103,7 +103,8 @@ async def test_get_without_row_reports_env_source(app_and_factory) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["source"] == "env"
-    assert body["default_transport"] == "stdio"  # McpSettings has no transport; route default
+    # McpSettings has no transport field; the route defaults it to stdio.
+    assert body["default_transport"] == "stdio"
     assert body["request_timeout_seconds"] == 30.0
     assert "list_tools_max_pages" not in body  # env-only knobs not exposed
 
@@ -128,7 +129,8 @@ async def test_put_member_forbidden(app_and_factory) -> None:
     await _make_member(factory)
     async with await _client(app) as client:
         await _login(client, "bob")
-        assert (await client.put("/api/settings/mcp", json=VALID_BODY)).status_code == 403
+        response = await client.put("/api/settings/mcp", json=VALID_BODY)
+        assert response.status_code == 403
 
 
 async def test_put_rejects_inverted_delays(app_and_factory) -> None:

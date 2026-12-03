@@ -8,10 +8,6 @@ never cross this boundary.
 from octave.mcp.client import McpClient
 from octave.mcp.config import HttpConfig, McpSettings, ServerConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore, McpServerEntry
-from octave.mcp.global_config_store import (
-    McpGlobalConfigEntry,
-    McpGlobalConfigStore,
-)
 from octave.mcp.deps import get_mcp_manager, get_tool_registry
 from octave.mcp.errors import (
     McpConfigError,
@@ -25,6 +21,10 @@ from octave.mcp.errors import (
     McpTagNameTaken,
     McpTagUndefined,
     McpTimeoutError,
+)
+from octave.mcp.global_config_store import (
+    McpGlobalConfigEntry,
+    McpGlobalConfigStore,
 )
 from octave.mcp.lifespan import mcp_lifespan
 from octave.mcp.manager import McpServerManager, ServerState, ServerStatus

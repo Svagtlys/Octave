@@ -46,7 +46,7 @@ class UpdateMcpGlobalConfigRequest(BaseModel):
     restart_max_attempts: int = Field(ge=1)
 
     @model_validator(mode="after")
-    def _check_backoff_ordering(self) -> "UpdateMcpGlobalConfigRequest":
+    def _check_backoff_ordering(self) -> UpdateMcpGlobalConfigRequest:
         if self.restart_max_delay_seconds < self.restart_base_delay_seconds:
             raise ValueError(
                 "restart_max_delay_seconds must be >= restart_base_delay_seconds"

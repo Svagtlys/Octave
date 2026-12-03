@@ -259,3 +259,58 @@ async def test_ensure_default_agent_defers_to_existing_roster(
             )
         ).all()
     assert len(instances) == 1
+
+
+async def test_default_tag_lookup_resolves_from_db(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Production wiring (issue #14): an agent with a tag binding resolves
+    through the DB-backed ModelTagStore the builder defaults in — no call
+    site passes a lookup."""
+    from octave.db.models import (
+        InferenceConfig,
+        ModelTagDef,
+        Participant,
+        SessionParticipant,
+    )
+
+    async with session_factory() as session:
+        session.add(User(id="u_9", username="tagger", display_name="Tagger"))
+        session.add(
+            Agent(
+                id="a_tag",
+                name="Tagged",
+                model_binding={"kind": "tag", "tag": "quick"},
+            )
+        )
+        session.add(Session(id="s_tag", created_by_user_id="u_9", status="active"))
+        session.add(ModelTagDef(name="quick"))
+        session.add(
+            InferenceConfig(
+                id="default",
+                adapter="fake",
+                base_url="http://fake.test/v1",
+                model_tags={"chosen-model": ["quick"]},
+            )
+        )
+        await session.commit()
+    async with session_factory() as session:
+        await AgentInstanceManager(session).spawn(agent_id="a_tag", session_id="s_tag")
+        participant = Participant(id="p_tag", user_id="u_9", label="Tagger")
+        session.add(participant)
+        await session.flush()
+        session.add(SessionParticipant(session_id="s_tag", participant_id="p_tag"))
+        await session.commit()
+
+    adapter = ScriptedAdapter([final_result("Tagged reply")])
+    async with session_factory() as session:
+        router = build_message_router(
+            session, adapter=adapter, tool_registry=FakeRegistry(), adapter_name="fake"
+        )
+        outcome = await router.deliver(
+            "s_tag", author_participant_id="p_tag", content="hi"
+        )
+        await session.commit()
+    assert len(outcome.turns) == 1
+    # The tag binding resolved through the defaulted DB-backed lookup:
+    assert adapter.requests[0].model == "chosen-model"

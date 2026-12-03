@@ -8,7 +8,7 @@ planes — callers map :class:`BindingNotResolved` to their own
 (``ModelBindingError`` / ``ModelBindingNotResolved``).
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from octave.db.types import ExplicitModelBinding, ModelBinding
@@ -30,10 +30,10 @@ class ResolvedBinding:
     model: str
 
 
-def resolve_binding(
+async def resolve_binding(
     binding: ModelBinding,
     *,
-    tag_lookup: Callable[[str], str | None] | None = None,
+    tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> ResolvedBinding:
     """Resolve a binding to a concrete pair. A tag miss fails loud — an
     agent with no usable model is unusable, and silent fallback would hide
@@ -42,7 +42,7 @@ def resolve_binding(
         return ResolvedBinding(adapter=binding.adapter, model=binding.model)
     if tag_lookup is None:
         raise BindingNotResolved(f"tag binding {binding.tag!r} requires a tag_lookup")
-    model = tag_lookup(binding.tag)
+    model = await tag_lookup(binding.tag)
     if model is None:
         raise BindingNotResolved(f"model tag {binding.tag!r} resolves to nothing")
     return ResolvedBinding(adapter=None, model=model)

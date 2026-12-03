@@ -15,10 +15,16 @@ from octave.inference.errors import (
     AdapterRegistrationError,
     AdapterResponseError,
     ModelNotFoundError,
+    ModelTagConfigMissing,
+    ModelTagInUse,
+    ModelTagInvalidName,
+    ModelTagNameTaken,
+    ModelTagUndefined,
     UnknownAdapterError,
 )
 from octave.inference.openai_adapter import OpenAIAdapter
 from octave.inference.registry import AdapterRegistry, default_registry, register
+from octave.inference.tagging import ModelTagStore
 from octave.inference.types import (
     CompletionChunk,
     CompletionRequest,
@@ -52,6 +58,12 @@ __all__ = [
     "Message",
     "ModelInfo",
     "ModelNotFoundError",
+    "ModelTagConfigMissing",
+    "ModelTagInUse",
+    "ModelTagInvalidName",
+    "ModelTagNameTaken",
+    "ModelTagStore",
+    "ModelTagUndefined",
     "OpenAIAdapter",
     "ToolCall",
     "ToolDefinition",

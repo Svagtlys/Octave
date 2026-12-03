@@ -21,5 +21,17 @@ def test_public_names_are_exported() -> None:
         "EmbeddingRequest",
         "ModelInfo",
         "ToolDefinition",
+        "ModelTagStore",
+    ):
+        assert hasattr(inference, name), name
+
+
+def test_tag_errors_are_exported() -> None:
+    for name in (
+        "ModelTagInvalidName",
+        "ModelTagNameTaken",
+        "ModelTagUndefined",
+        "ModelTagInUse",
+        "ModelTagConfigMissing",
     ):
         assert hasattr(inference, name), name

@@ -10,7 +10,7 @@ Never commits (router convention). is_error is read back from the loop's
 
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
@@ -54,7 +54,7 @@ class DefaultTurnRunner:
         adapter: InferenceAdapter,
         registry: ToolRegistry,
         adapter_name: str | None = None,
-        tag_lookup: Callable[[str], str | None] | None = None,
+        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
         stream_sink: StreamSink | None = None,
     ) -> None:
         self._session = session
@@ -94,7 +94,7 @@ class DefaultTurnRunner:
             raise ModelBindingError(
                 f"agent {agent_id} has invalid model_binding: {exc}"
             ) from exc
-        resolved = resolve_model(binding, tag_lookup=self._tag_lookup)
+        resolved = await resolve_model(binding, tag_lookup=self._tag_lookup)
         if (
             resolved.adapter is not None
             and self._adapter_name is not None

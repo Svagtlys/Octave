@@ -19,7 +19,6 @@ from octave.inference.errors import (
 )
 from octave.inference.tagging import ModelTagStore
 
-
 # -- errors ----------------------------------------------------------------
 
 
@@ -230,7 +229,9 @@ async def test_delete_absent_returns_false(
 async def test_delete_referenced_rejects_then_force_cascades(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    await _seed_config(session_factory, model_tags={"m_a": ["quick"], "m_b": ["coding"]})
+    await _seed_config(
+        session_factory, model_tags={"m_a": ["quick"], "m_b": ["coding"]}
+    )
     async with session_factory() as session:
         store = ModelTagStore(session)
         await store.create_tag_def(name="quick")

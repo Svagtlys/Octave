@@ -300,27 +300,34 @@ async def test_reconcile_noop_when_all_idle(
         assert await AgentInstanceManager(session).reconcile() == 0
 
 
-def test_resolve_explicit_binding() -> None:
-    resolved = resolve_model(
+def _async_lookup(value: str | None):
+    async def lookup(tag: str) -> str | None:
+        return value
+
+    return lookup
+
+
+async def test_resolve_explicit_binding() -> None:
+    resolved = await resolve_model(
         ExplicitModelBinding(kind="explicit", adapter="openai", model="llama3")
     )
     assert resolved == ResolvedModel(adapter="openai", model="llama3")
 
 
-def test_resolve_tag_binding_with_lookup() -> None:
-    resolved = resolve_model(
-        TagModelBinding(kind="tag", tag="quick"), tag_lookup=lambda tag: "llama3"
+async def test_resolve_tag_binding_with_lookup() -> None:
+    resolved = await resolve_model(
+        TagModelBinding(kind="tag", tag="quick"), tag_lookup=_async_lookup("llama3")
     )
     assert resolved == ResolvedModel(adapter=None, model="llama3")
 
 
-def test_resolve_tag_miss_raises() -> None:
+async def test_resolve_tag_miss_raises() -> None:
     with pytest.raises(ModelBindingError):
-        resolve_model(
-            TagModelBinding(kind="tag", tag="nope"), tag_lookup=lambda t: None
+        await resolve_model(
+            TagModelBinding(kind="tag", tag="nope"), tag_lookup=_async_lookup(None)
         )
 
 
-def test_resolve_tag_without_lookup_raises() -> None:
+async def test_resolve_tag_without_lookup_raises() -> None:
     with pytest.raises(ModelBindingError):
-        resolve_model(TagModelBinding(kind="tag", tag="quick"))
+        await resolve_model(TagModelBinding(kind="tag", tag="quick"))

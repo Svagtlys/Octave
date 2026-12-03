@@ -10,7 +10,7 @@ inside ``MessageRouter.deliver()``.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -176,7 +176,7 @@ class SessionSummarizer:
         db_adapter: DbAdapter,
         binding: ModelBinding,
         adapter_for: Callable[[str | None], InferenceAdapter],
-        tag_lookup: Callable[[str], str | None] | None = None,
+        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
         digest: TranscriptDigest | None = None,
     ) -> None:
         self._session = session
@@ -223,7 +223,7 @@ class SessionSummarizer:
         digest_text = await self._digest.digest(
             SummaryContext(session_id=session_row.id, events=events, labels=labels)
         )
-        resolved = resolve_model(self._binding, tag_lookup=self._tag_lookup)
+        resolved = await resolve_model(self._binding, tag_lookup=self._tag_lookup)
         adapter = self._adapter_for(resolved.adapter)
         result = await adapter.complete(
             CompletionRequest(

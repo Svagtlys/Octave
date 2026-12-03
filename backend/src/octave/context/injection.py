@@ -16,7 +16,7 @@ never completions.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from pydantic import TypeAdapter, ValidationError
@@ -119,7 +119,7 @@ class ContextInjector:
         session: AsyncSession,
         *,
         adapter_for: Callable[[str | None], InferenceAdapter] | None = None,
-        tag_lookup: Callable[[str], str | None] | None = None,
+        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
         context_window_fraction: float = DEFAULT_CONTEXT_WINDOW_FRACTION,
         default_context_window: int = DEFAULT_CONTEXT_WINDOW,
     ) -> None:
@@ -292,7 +292,7 @@ class ContextInjector:
             return self._default_window
         try:
             binding = _BINDING_ADAPTER.validate_python(agent.model_binding)
-            resolved = resolve_binding(binding, tag_lookup=self._tag_lookup)
+            resolved = await resolve_binding(binding, tag_lookup=self._tag_lookup)
         except (ValidationError, BindingNotResolved):
             logger.warning(
                 "agent %s has unresolvable model_binding; using default "

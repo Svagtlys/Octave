@@ -21,7 +21,7 @@ never re-splits already-archived brackets (id exists → skip).
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -80,7 +80,7 @@ class ContextArchiver:
         db_adapter: DbAdapter,
         embed_binding: ModelBinding,
         adapter_for: Callable[[str | None], InferenceAdapter],
-        tag_lookup: Callable[[str], str | None] | None = None,
+        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
         max_chars: int = DEFAULT_MAX_CHARS,
     ) -> None:
         if max_chars < 1:
@@ -118,7 +118,7 @@ class ContextArchiver:
         summary = await self._vault.get(f"session_summary:{session_id}")
 
         try:
-            resolved = resolve_binding(
+            resolved = await resolve_binding(
                 self._embed_binding, tag_lookup=self._tag_lookup
             )
             adapter_name, model = resolved.adapter, resolved.model

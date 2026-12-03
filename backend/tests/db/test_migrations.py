@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "inference_config",
     "mcp_tool_tag_defs",
     "mcp_global_config",
+    "model_tag_defs",
 }
 
 

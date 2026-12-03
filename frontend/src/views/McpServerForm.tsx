@@ -17,6 +17,7 @@ import {
   type McpTestInput,
   type McpTestResult,
 } from '../lib/api/mcpServers';
+import { fetchMcpSettings, type McpTransport } from '../lib/api/mcpSettings';
 import styles from './McpServerForm.module.css';
 
 export interface McpServerFormProps {
@@ -101,9 +102,26 @@ export default function McpServerForm({
     setTestResult(null);
     setLoadError(null);
     if (serverId === null) {
-      setForm(BLANK);
-      setBaseline(JSON.stringify(BLANK));
-      return;
+      // Seed transport from the saved global default (#58); fall back to stdio.
+      let cancelledSeed = false;
+      fetchMcpSettings()
+        .then((s) => {
+          if (cancelledSeed) return;
+          const seeded: FormState = {
+            ...BLANK,
+            transport: s.default_transport as McpTransport,
+          };
+          setForm(seeded);
+          setBaseline(JSON.stringify(seeded));
+        })
+        .catch(() => {
+          if (cancelledSeed) return;
+          setForm(BLANK);
+          setBaseline(JSON.stringify(BLANK));
+        });
+      return () => {
+        cancelledSeed = true;
+      };
     }
     let cancelled = false;
     setLoading(true);

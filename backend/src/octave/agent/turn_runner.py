@@ -68,7 +68,9 @@ class DefaultTurnRunner:
     async def run_turn(
         self, *, instance: RunningAgent, messages: list[Message]
     ) -> TurnReply:
-        await ContextInjector(self._session).ensure_injected(
+        await ContextInjector(
+            self._session, tag_lookup=self._tag_lookup
+        ).ensure_injected(
             session_id=instance.session_id, agent_id=instance.agent_id
         )
         model = await self._resolve_model(instance.agent_id)

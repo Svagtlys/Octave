@@ -5,7 +5,7 @@ tests) and own the session/transaction. Mirrors the ToolExecutor /
 McpToolExecutor split: the router learns nothing about inference or MCP.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from octave.db.adapter import DbAdapter
 from octave.db.models import Agent, AgentInstance
 from octave.db.types import AgentStatus, ExplicitModelBinding
 from octave.inference.adapter import InferenceAdapter
+from octave.inference.tagging import ModelTagStore
 from octave.mcp import ToolRegistry
 
 __all__ = [
@@ -93,12 +94,17 @@ def build_message_router(
     adapter: InferenceAdapter,
     tool_registry: ToolRegistry,
     adapter_name: str | None = None,
-    tag_lookup: Callable[[str], str | None] | None = None,
+    tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
     max_agent_turns: int = 4,
     stream_sink: StreamSink | None = None,
 ) -> MessageRouter:
     """Assemble decider + manager + registry + runner into the driver.
     The sink reaches the runner only — decider tokens never stream (#45)."""
+    if tag_lookup is None:
+        # Issue #14: the production default — tag bindings resolve against
+        # the stored registry. Callers may still inject their own lookup
+        # (tests pass fakes).
+        tag_lookup = ModelTagStore(session).resolve_model
     return MessageRouter(
         session=session,
         manager=AgentInstanceManager(session),
@@ -122,7 +128,7 @@ def build_session_summarizer(
     db_adapter: DbAdapter,
     adapter: InferenceAdapter | None = None,
     adapter_name: str | None = None,
-    tag_lookup: Callable[[str], str | None] | None = None,
+    tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> SessionSummarizer:
     """Wire the summarizer to the single configured inference adapter.
 
@@ -131,6 +137,11 @@ def build_session_summarizer(
     attempt, mirroring DefaultTurnRunner's binding guard. The empty model
     string falls through to the adapter's own default at request time.
     """
+    if tag_lookup is None:
+        # Issue #14: the production default — tag bindings resolve against
+        # the stored registry. Callers may still inject their own lookup
+        # (tests pass fakes).
+        tag_lookup = ModelTagStore(session).resolve_model
     name = adapter_name or "openai"
     binding = ExplicitModelBinding(
         kind="explicit",

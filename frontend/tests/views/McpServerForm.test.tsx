@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../src/lib/api/mcpServers', () => api);
 
+const settingsApi = vi.hoisted(() => ({ fetchMcpSettings: vi.fn() }));
+vi.mock('../../src/lib/api/mcpSettings', () => settingsApi);
+
 const detail = {
   id: 's1',
   name: 'Alpha',
@@ -40,12 +43,23 @@ function renderForm(serverId: string | null = null) {
   return { onSaved, onOpenChange };
 }
 
+const globalConfig = {
+  source: 'db' as const,
+  default_transport: 'stdio' as const,
+  request_timeout_seconds: 30,
+  initialize_timeout_seconds: 30,
+  restart_base_delay_seconds: 1,
+  restart_max_delay_seconds: 60,
+  restart_max_attempts: 5,
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   api.fetchMcpServerDetail.mockResolvedValue(detail);
   api.createMcpServer.mockResolvedValue(detail);
   api.updateMcpServer.mockResolvedValue(detail);
   api.testMcpServer.mockResolvedValue({ ok: true, tool_count: 4, error: null });
+  settingsApi.fetchMcpSettings.mockResolvedValue(globalConfig);
 });
 
 const saveDisabled = () =>
@@ -182,5 +196,37 @@ describe('McpServerForm edit', () => {
     await userEvent.click(await screen.findByRole('option', { name: /http/ }));
     expect(screen.getByLabelText('URL')).toBeTruthy();
     expect(screen.queryByLabelText('Command')).toBeNull();
+  });
+});
+
+describe('create transport preselect (#58)', () => {
+  it('preselects the saved default transport in create mode', async () => {
+    settingsApi.fetchMcpSettings.mockResolvedValue({
+      ...globalConfig,
+      default_transport: 'http',
+    });
+    renderForm(null);
+    // The URL field only renders when transport === 'http'.
+    await waitFor(() => expect(screen.getByLabelText('URL')).toBeTruthy());
+    // Pre-seeding must not make the form dirty (Save stays disabled).
+    expect(saveDisabled()).toBe(true);
+  });
+
+  it('edit mode keeps the server transport over the saved default', async () => {
+    settingsApi.fetchMcpSettings.mockResolvedValue({
+      ...globalConfig,
+      default_transport: 'http',
+    });
+    renderForm('s1'); // detail.transport = stdio
+    await screen.findByDisplayValue('run');
+    expect(screen.getByLabelText('Command')).toBeTruthy();
+    expect(screen.queryByLabelText('URL')).toBeNull();
+  });
+
+  it('falls back to stdio when the settings fetch fails', async () => {
+    settingsApi.fetchMcpSettings.mockRejectedValue(new Error('offline'));
+    renderForm(null);
+    await screen.findByLabelText('Command');
+    expect(screen.queryByLabelText('URL')).toBeNull();
   });
 });

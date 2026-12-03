@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -387,6 +387,7 @@ async def delete_server(
 @router.post("/servers/test")
 async def test_server(
     body: McpTestBody,
+    request: Request,
     user: Annotated[User, Depends(require_owner)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> McpTestResponse:
@@ -415,7 +416,10 @@ async def test_server(
             args=list(body.args or []),
             env={k: v for k, v in (body.env or {}).items() if v},
         )
-    result = await probe_server(config)
+    manager = getattr(request.app.state, "mcp_manager", None)
+    result = await probe_server(
+        config, settings=manager.settings if manager is not None else None
+    )
     return McpTestResponse(
         ok=result.ok, tool_count=result.tool_count, error=result.error
     )

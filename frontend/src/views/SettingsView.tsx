@@ -23,6 +23,7 @@ import {
   type ModelOption,
   type UpdateInferenceConfigInput,
 } from '../lib/api/inferenceSettings';
+import McpSettingsCard from './McpSettingsCard';
 import styles from './SettingsView.module.css';
 
 interface FormState {
@@ -286,6 +287,9 @@ export default function SettingsView() {
             </div>
           </Card>
         )}
+        <div className={styles.mcpCard}>
+          <McpSettingsCard />
+        </div>
       </section>
     </TooltipProvider>
   );

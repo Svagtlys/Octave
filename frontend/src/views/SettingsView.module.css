@@ -48,3 +48,7 @@ section > .card {
   color: var(--color-err, #f87171);
   font-size: 0.85rem;
 }
+
+.mcpCard {
+  margin-top: 24px;
+}

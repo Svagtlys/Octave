@@ -22,6 +22,10 @@ from octave.mcp.errors import (
     McpTagUndefined,
     McpTimeoutError,
 )
+from octave.mcp.global_config_store import (
+    McpGlobalConfigEntry,
+    McpGlobalConfigStore,
+)
 from octave.mcp.lifespan import mcp_lifespan
 from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
 from octave.mcp.registry import ServerToolInventory, ToolRegistry
@@ -46,6 +50,8 @@ __all__ = [
     "McpConfigStore",
     "McpConnectionError",
     "McpError",
+    "McpGlobalConfigEntry",
+    "McpGlobalConfigStore",
     "McpNotConnectedError",
     "McpRpcError",
     "McpServerEntry",

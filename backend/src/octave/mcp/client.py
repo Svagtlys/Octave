@@ -196,6 +196,16 @@ class McpClient:
         self._request_handlers: dict[str, InboundRequestHandler] = {}
         self._config: ServerConfig | None = None
 
+    def update_settings(self, settings: McpSettings) -> None:
+        """Swap the held settings reference (issue #58, lazy apply).
+
+        Safe because every timeout/budget read in this class goes through
+        ``self._settings.<field>`` at operation time — nothing captures a
+        scalar at construction. Already-in-flight operations keep the old
+        budget; the next operation uses the new one.
+        """
+        self._settings = settings
+
     async def connect(self, config: ServerConfig) -> None:
         """Open transport + session and run the MCP initialize handshake."""
         if self._session is not None:

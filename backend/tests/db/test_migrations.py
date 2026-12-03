@@ -22,6 +22,7 @@ EXPECTED_TABLES = {
     "agent_instances",
     "inference_config",
     "mcp_tool_tag_defs",
+    "mcp_global_config",
 }
 
 
@@ -274,5 +275,35 @@ def test_tool_tagging_schema(tmp_path: Path) -> None:
         assert "mcp_tool_tag_defs" in insp.get_table_names()
         columns = {c["name"] for c in insp.get_columns("mcp_servers")}
         assert "tool_tags" in columns
+    finally:
+        engine.dispose()
+
+
+def test_mcp_global_config_migration_creates_table(tmp_path: Path) -> None:
+    """Issue #58: singleton mcp_global_config table with transport CHECK."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    upgrade(url)
+    engine = create_engine(url)
+    try:
+        insp = inspect(engine)
+        assert "mcp_global_config" in insp.get_table_names()
+        columns = {c["name"] for c in insp.get_columns("mcp_global_config")}
+        assert {
+            "id",
+            "transport",
+            "request_timeout_seconds",
+            "initialize_timeout_seconds",
+            "restart_base_delay_seconds",
+            "restart_max_delay_seconds",
+            "restart_max_attempts",
+        } <= columns
+        checks = {c["name"] for c in insp.get_check_constraints("mcp_global_config")}
+        assert "ck_mcp_global_config_transport" in checks
+        # upgrade() inserts no rows — absence distinguishes "never configured"
+        with engine.connect() as conn:
+            count = conn.execute(
+                text("SELECT COUNT(*) FROM mcp_global_config")
+            ).scalar_one()
+        assert count == 0
     finally:
         engine.dispose()

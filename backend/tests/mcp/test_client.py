@@ -901,3 +901,15 @@ async def test_post_connect_registration_inert_until_restart() -> None:
         # SDK default callback still in place: handshake-time semantics.
         assert response.error is not None
         assert response.error.code == -32600
+
+
+def test_update_settings_swaps_held_settings():
+    from octave.mcp.client import McpClient
+    from octave.mcp.config import McpSettings
+
+    a = McpSettings(request_timeout_seconds=1.0)
+    b = McpSettings(request_timeout_seconds=99.0)
+    client = McpClient(settings=a)
+    assert client._settings is a
+    client.update_settings(b)
+    assert client._settings is b

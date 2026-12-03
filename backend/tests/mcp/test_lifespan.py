@@ -210,3 +210,68 @@ def test_startup_publishes_fleet_synchronizer() -> None:
     app = _app_with(factory)
     with TestClient(app) as client:
         assert isinstance(client.app.state.mcp_sync, FleetSynchronizer)
+
+
+# -- Global settings precedence (issue #58) -------------------------------------
+
+
+def _global_settings_lifespan(db_url: str, fake: FakeFactory, seed):  # noqa: ANN202
+    """Lifespan with a migrated DB (optionally seeded with global config)."""
+
+    @asynccontextmanager
+    async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+        from octave.mcp.global_config_store import McpGlobalConfigStore
+
+        engine = create_sqlite_engine(db_url)
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        if seed is not None:
+            async with factory() as session:
+                await McpGlobalConfigStore(session).upsert(**seed)
+                await session.commit()
+        app.state.db_session_factory = factory
+        async with mcp_lifespan(app, configs=(), client_factory=fake):
+            yield
+        await engine.dispose()
+
+    return _lifespan
+
+
+SAVED = dict(
+    default_transport="http",
+    request_timeout_seconds=20.0,
+    initialize_timeout_seconds=15.0,
+    restart_base_delay_seconds=2.0,
+    restart_max_delay_seconds=45.0,
+    restart_max_attempts=4,
+)
+
+
+def test_lifespan_reads_saved_settings(tmp_path) -> None:  # noqa: ANN001
+    fake = FakeFactory()
+    app = FastAPI(
+        lifespan=_global_settings_lifespan(
+            f"sqlite:///{tmp_path / 'ls.db'}", fake, SAVED
+        )
+    )
+    with TestClient(app) as client:
+        settings = client.app.state.mcp_manager.settings
+        assert settings.request_timeout_seconds == 20.0
+        assert settings.restart_max_attempts == 4
+
+
+def test_lifespan_no_row_uses_env_defaults(tmp_path) -> None:  # noqa: ANN001
+    from octave.mcp.config import McpSettings
+
+    fake = FakeFactory()
+    app = FastAPI(
+        lifespan=_global_settings_lifespan(
+            f"sqlite:///{tmp_path / 'ls2.db'}", fake, None
+        )
+    )
+    with TestClient(app) as client:
+        assert (
+            client.app.state.mcp_manager.settings.request_timeout_seconds
+            == McpSettings().request_timeout_seconds
+        )

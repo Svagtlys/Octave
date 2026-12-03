@@ -23,6 +23,7 @@ from fastapi import FastAPI
 
 from octave.mcp.config import ServerConfig
 from octave.mcp.config_store import McpConfigStore, to_server_config
+from octave.mcp.global_config_store import McpGlobalConfigStore
 from octave.mcp.errors import McpConfigError
 from octave.mcp.manager import ClientFactory, McpServerManager
 from octave.mcp.registry import ToolRegistry
@@ -57,6 +58,25 @@ async def _entries_from_db(app: FastAPI) -> list[tuple[str, str, ServerConfig]]:
     return entries
 
 
+async def _settings_from_db(app: FastAPI):
+    """Saved global settings, or None to signal env fallback.
+
+    Peripheral posture (mirrors #57 boot): never raises. Missing factory →
+    None. Corrupt/unreadable row → WARNING + None."""
+    factory = getattr(app.state, "db_session_factory", None)
+    if factory is None:
+        return None
+    try:
+        async with factory() as session:
+            entry = await McpGlobalConfigStore(session).get()
+    except Exception as exc:  # noqa: BLE001 — never brick boot on a bad row
+        logger.warning("could not read mcp_global_config, using env: %s", exc)
+        return None
+    if entry is None:
+        return None
+    return entry.to_mcp_settings()
+
+
 @asynccontextmanager
 async def mcp_lifespan(
     app: FastAPI,
@@ -71,7 +91,8 @@ async def mcp_lifespan(
     iterable — including empty — is used verbatim.
     """
     entries = list(configs) if configs is not None else await _entries_from_db(app)
-    manager = McpServerManager(client_factory=client_factory)
+    settings = await _settings_from_db(app)
+    manager = McpServerManager(settings=settings, client_factory=client_factory)
     for server_id, name, config in entries:
         manager.register(id=server_id, name=name, config=config)
     await manager.start_all()

@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from octave.mcp.config import ServerConfig
+from octave.mcp.config import McpSettings, ServerConfig
 from octave.mcp.config_store import McpConfigStore, to_server_config
 from octave.mcp.errors import McpConfigError
 from octave.mcp.global_config_store import McpGlobalConfigStore
@@ -58,7 +58,7 @@ async def _entries_from_db(app: FastAPI) -> list[tuple[str, str, ServerConfig]]:
     return entries
 
 
-async def _settings_from_db(app: FastAPI):
+async def _settings_from_db(app: FastAPI) -> McpSettings | None:
     """Saved global settings, or None to signal env fallback.
 
     Peripheral posture (mirrors #57 boot): never raises. Missing factory →

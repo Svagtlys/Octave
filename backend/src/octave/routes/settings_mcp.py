@@ -8,7 +8,7 @@ secrets cross this surface. Saving updates the live manager's settings
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, model_validator
@@ -59,7 +59,8 @@ def _entry_response(
 ) -> McpGlobalConfigResponse:
     return McpGlobalConfigResponse(
         source=source,
-        default_transport=entry.default_transport,
+        # DB CHECK ck_mcp_global_config_transport guarantees the domain.
+        default_transport=cast(Literal["stdio", "http"], entry.default_transport),
         request_timeout_seconds=entry.request_timeout_seconds,
         initialize_timeout_seconds=entry.initialize_timeout_seconds,
         restart_base_delay_seconds=entry.restart_base_delay_seconds,

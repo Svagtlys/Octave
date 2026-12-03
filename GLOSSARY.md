@@ -41,6 +41,17 @@ vs searchable tools*).
 _Avoid_: "MCP annotation" (tags never travel to the server — MCP has no
 tool-annotation primitive), "label" (reserved for GitHub triage labels)
 
+**Model tag**:
+An internal Octave capability annotation on a provider model id (e.g.
+`thinking`, `coding`, `quick`, `embedding`), drawn from a user-defined
+registry (`model_tag_defs`), stored as a `{model_id: [tags]}` map on the
+singleton inference config row. Drives model selection through the
+`tag_lookup` seam (`octave/db/binding.py`); the pick among multiple matches is
+lexicographic-first until the decision-model successor lands (#14 design §9).
+_Avoid_: "capability label" (label is reserved for GitHub triage labels),
+"model capability" (implies engine-reported truth; tags are user assertions —
+a tag on a removed model fails at call time, not at write time)
+
 **Injected vs searchable tools**:
 
 _(to be defined — settling this moved to the Context Manager availability

@@ -8,7 +8,7 @@ are TEXT with app-level validation so the enums can grow without migrations.
 from octave.db.models.auth import AuthSession
 from octave.db.models.base import Base, utcnow
 from octave.db.models.core import Agent, Participant, User
-from octave.db.models.inference import InferenceConfig
+from octave.db.models.inference import InferenceConfig, ModelTagDef
 from octave.db.models.instances import AgentInstance
 from octave.db.models.mcp import McpGlobalConfig, McpServer, McpToolTagDef
 from octave.db.models.sessions import Event, Session, SessionParticipant
@@ -24,6 +24,7 @@ __all__ = [
     "McpGlobalConfig",
     "McpServer",
     "McpToolTagDef",
+    "ModelTagDef",
     "Participant",
     "Session",
     "SessionParticipant",

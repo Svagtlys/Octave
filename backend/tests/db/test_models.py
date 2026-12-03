@@ -9,7 +9,9 @@ from octave.db.models import (
     Agent,
     AgentInstance,
     Event,
+    InferenceConfig,
     McpServer,
+    ModelTagDef,
     Participant,
     Session,
     SessionParticipant,
@@ -526,3 +528,48 @@ def test_mcp_global_config_table_shape():
     assert table.c.restart_max_attempts.nullable is False
     constraint_names = {c.name for c in table.constraints}
     assert "ck_mcp_global_config_transport" in constraint_names
+
+
+async def test_model_tag_def_round_trip(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        session.add(
+            ModelTagDef(name="thinking", description="Reasons before answering")
+        )
+        await session.commit()
+        loaded = await session.get(ModelTagDef, "thinking")
+        assert loaded is not None
+        assert loaded.description == "Reasons before answering"
+        assert loaded.created_at.tzinfo is not None
+        assert loaded.updated_at.tzinfo is not None
+
+
+async def test_inference_config_model_tags_column(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        session.add(
+            InferenceConfig(
+                id="default",
+                adapter="openai",
+                base_url="http://x/v1",
+                model_tags={"llama3.1": ["quick"]},
+            )
+        )
+        await session.commit()
+        loaded = await session.get(InferenceConfig, "default")
+        assert loaded is not None
+        assert loaded.model_tags == {"llama3.1": ["quick"]}
+
+
+async def test_inference_config_model_tags_defaults_null(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        session.add(
+            InferenceConfig(id="default", adapter="openai", base_url="http://x/v1")
+        )
+        await session.commit()
+        loaded = await session.get(InferenceConfig, "default")
+        assert loaded is not None and loaded.model_tags is None

@@ -927,3 +927,30 @@ async def test_fleet_tools_requires_auth(app_and_factory) -> None:
     app.state.mcp_registry = FleetStubRegistry({})
     async with await _client(app) as client:
         assert (await client.get("/api/mcp/tools")).status_code == 401
+
+
+async def test_server_probe_uses_manager_settings(app_and_factory, monkeypatch) -> None:
+    """Test Connection probes with the live manager's saved timeouts (#58)."""
+    import octave.routes.mcp_servers as mod
+    from octave.mcp.config import McpSettings
+    from octave.mcp.probe import ProbeResult
+
+    seen: dict[str, object] = {}
+
+    async def fake_probe(config, *, settings=None):  # noqa: ANN001, ANN001 - stub
+        seen["settings"] = settings
+        return ProbeResult(ok=True, tool_count=0, error=None)
+
+    monkeypatch.setattr(mod, "probe_server", fake_probe)
+    app, _ = app_and_factory
+    app.state.mcp_manager = type(
+        "M", (), {"settings": McpSettings(request_timeout_seconds=20.0)}
+    )()
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        resp = await client.post(
+            "/api/mcp/servers/test",
+            json={"transport": "stdio", "command": "fake"},
+        )
+    assert resp.status_code == 200
+    assert seen["settings"].request_timeout_seconds == 20.0

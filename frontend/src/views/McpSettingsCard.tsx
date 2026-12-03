@@ -92,7 +92,7 @@ export default function McpSettingsCard() {
         form.restartMaxAttempts,
       ].every((v) => v.trim() !== '' && Number.isFinite(Number(v)) && Number(v) > 0) &&
       Number(form.restartMaxDelay) >= Number(form.restartBaseDelay),
-    [form],
+    [form]
   );
 
   const dirty = useMemo(() => {
@@ -216,8 +216,7 @@ export default function McpSettingsCard() {
             </Field>
           </div>
           <p className={styles.status}>
-            Exponential backoff: base × 2^attempt, capped at max delay; crashed after max
-            attempts.
+            Exponential backoff: base × 2^attempt, capped at max delay; crashed after max attempts.
           </p>
           <div className={styles.actions}>
             <Button

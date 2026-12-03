@@ -1,6 +1,6 @@
 // MCP global settings card (issue #58): hydration, dirty-gating, save payload,
 // 403 handling. Auth is faked via the useAuth mock.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 

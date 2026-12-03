@@ -255,3 +255,66 @@ async def test_corrupt_map_degrades_to_untagged(
         await store.create_tag_def(name="quick")
         assert await store.delete_tag_def("quick") is True  # scan finds no refs
         await session.commit()
+
+
+# -- read surface ---------------------------------------------------------------
+
+
+async def test_resolve_lexicographic_first(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_config(
+        session_factory,
+        model_tags={"zebra-8b": ["quick"], "alpha-3b": ["quick"], "other": ["coding"]},
+    )
+    async with session_factory() as session:
+        assert await ModelTagStore(session).resolve_model("quick") == "alpha-3b"
+
+
+async def test_resolve_miss_returns_none(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_config(session_factory, model_tags={"m_a": ["quick"]})
+    async with session_factory() as session:
+        assert await ModelTagStore(session).resolve_model("ghost") is None
+
+
+async def test_resolve_without_config_row(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        assert await ModelTagStore(session).resolve_model("quick") is None
+
+
+async def test_models_by_tag_or_and_all(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_config(
+        session_factory,
+        model_tags={"m_a": ["quick", "coding"], "m_b": ["quick"], "m_c": ["coding"]},
+    )
+    async with session_factory() as session:
+        store = ModelTagStore(session)
+        assert await store.models_by_tag("quick") == ["m_a", "m_b"]
+        assert await store.models_by_tag("quick", "coding") == ["m_a", "m_b", "m_c"]
+        assert await store.models_by_tag("quick", "coding", match_all=True) == ["m_a"]
+        assert await store.models_by_tag("ghost") == []
+        assert await store.models_by_tag() == ["m_a", "m_b", "m_c"]
+
+
+async def test_tags_for(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    await _seed_config(session_factory, model_tags={"m_a": ["quick"]})
+    async with session_factory() as session:
+        store = ModelTagStore(session)
+        assert await store.tags_for(model_id="m_a") == frozenset({"quick"})
+        assert await store.tags_for(model_id="ghost") == frozenset()
+
+
+async def test_resolve_corrupt_map_degrades(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_config(session_factory, model_tags="not-a-dict")  # type: ignore[arg-type]
+    async with session_factory() as session:
+        store = ModelTagStore(session)
+        assert await store.resolve_model("quick") is None
+        assert await store.models_by_tag("quick") == []

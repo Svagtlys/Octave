@@ -222,3 +222,49 @@ class ModelTagStore:
         await self._session.delete(row)
         await self._session.flush()
         return True
+
+    # -- read surface (the tag_lookup seam implementation) --------------------
+
+    async def _tag_map(self) -> dict[str, frozenset[str]]:
+        config = await self._session.get(InferenceConfig, SINGLETON_ID)
+        return _parse_tag_map(config.model_tags) if config is not None else {}
+
+    async def resolve_model(self, tag: str) -> str | None:
+        """The production ``tag_lookup`` (``octave.db.binding``): the
+        lexicographically-first model id carrying ``tag``, ``None`` on miss
+        (spec #14 D4 — deterministic pick, no hidden state; the decision-model
+        successor replaces exactly this body). Reads stored truth only: a
+        model removed from the engine surfaces later as ``ModelNotFoundError``
+        at call time — the declarative posture preserved."""
+        candidates = [
+            model for model, tags in (await self._tag_map()).items()
+            if tag in tags
+        ]
+        return min(candidates) if candidates else None
+
+    async def models_by_tag(
+        self, *tags: str, match_all: bool = False
+    ) -> list[str]:
+        """Sorted model ids carrying the tags: OR by default, AND with
+        ``match_all=True``. No tags passed = every tagged model (this is the
+        surface #42 consumes). Unknown tag names are legal on read — empty
+        result if nothing carries them."""
+        wanted = frozenset(tags)
+        hits: list[str] = []
+        for model, model_tags in (await self._tag_map()).items():
+            if not wanted:
+                hits.append(model)
+            elif match_all:
+                if wanted <= model_tags:
+                    hits.append(model)
+            elif wanted & model_tags:
+                hits.append(model)
+        return sorted(hits)
+
+    async def tags_for(self, *, model_id: str) -> frozenset[str]:
+        """Tags for one model; unknown key = empty."""
+        return (await self._tag_map()).get(model_id, frozenset())
+
+    async def defined_tags(self) -> list[ModelTagDef]:
+        """The user's tag registry (passthrough)."""
+        return await self.list_tag_defs()

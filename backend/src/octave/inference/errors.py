@@ -15,6 +15,11 @@ __all__ = [
     "AdapterRegistrationError",
     "AdapterResponseError",
     "ModelNotFoundError",
+    "ModelTagConfigMissing",
+    "ModelTagInUse",
+    "ModelTagInvalidName",
+    "ModelTagNameTaken",
+    "ModelTagUndefined",
     "UnknownAdapterError",
 ]
 
@@ -63,3 +68,38 @@ class UnknownAdapterError(AdapterError):
         self.known = sorted(known)
         listed = ", ".join(self.known) if self.known else "no adapters registered"
         super().__init__(f"Unknown adapter {name!r}. Known adapters: {listed}")
+
+
+class ModelTagInvalidName(AdapterError):
+    """A model tag name fails the ``^[a-z][a-z0-9_]{0,63}$`` pattern."""
+
+
+class ModelTagNameTaken(AdapterError):
+    """A model tag definition with this name already exists."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"model tag {name!r} is already defined")
+
+
+class ModelTagUndefined(AdapterError):
+    """Assignment references a tag that is not defined."""
+
+    def __init__(self, message: str, *, tags: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.tags = tags
+
+
+class ModelTagInUse(AdapterError):
+    """Delete blocked: the tag is assigned on models."""
+
+    def __init__(self, message: str, *, model_ids: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.model_ids = model_ids
+
+
+class ModelTagConfigMissing(AdapterError):
+    """Assignment requires a saved inference config (the owner row).
+
+    Auto-creating the singleton would flip ``GET /settings/inference``'s
+    source from ``"env"`` to ``"db"`` — a tag write must never masquerade
+    as a config save (spec #14 §2)."""

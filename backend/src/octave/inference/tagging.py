@@ -19,16 +19,21 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.db.models import ModelTagDef
+from octave.db.models import InferenceConfig, ModelTagDef
+from octave.inference.config_store import SINGLETON_ID
 from octave.inference.errors import (
+    ModelTagConfigMissing,
+    ModelTagInUse,
     ModelTagInvalidName,
     ModelTagNameTaken,
+    ModelTagUndefined,
 )
 
 __all__ = ["MODEL_TAG_NAME_PATTERN", "ModelTagStore"]
@@ -127,3 +132,93 @@ class ModelTagStore:
         row.description = description
         await self._session.flush()
         return row
+
+    # -- owner row -------------------------------------------------------
+
+    async def _get_config_row(self) -> InferenceConfig:
+        """The singleton is the assignment owner: tags annotate the models of
+        the configured engine, so assignment requires a saved config.
+        Auto-creating the row would flip the config source from ``"env"`` to
+        ``"db"`` — never (spec #14 §2, plan deviation note)."""
+        row = await self._session.get(InferenceConfig, SINGLETON_ID)
+        if row is None:
+            raise ModelTagConfigMissing(
+                "model tag assignment requires a saved inference config"
+            )
+        return row
+
+    # -- assignment writes -------------------------------------------------
+
+    async def assign_tags(self, *, model_id: str, tags: Sequence[str]) -> None:
+        """Full replacement of one model's tags (vault ``upsert`` semantics;
+        empty list clears). Validates format then definition of every tag;
+        model ids are NOT validated against live ``list_models()`` discovery —
+        tags are declarative and may precede first discovery or survive model
+        churn (the #22 posture for tool names)."""
+        config = await self._get_config_row()
+        for tag in tags:
+            if not MODEL_TAG_NAME_PATTERN.match(tag):
+                raise ModelTagInvalidName(f"invalid model tag name: {tag!r}")
+        undefined = [
+            tag
+            for tag in dict.fromkeys(tags)
+            if await self._session.get(ModelTagDef, tag) is None
+        ]
+        if undefined:
+            raise ModelTagUndefined(
+                f"undefined model tags: {', '.join(repr(t) for t in undefined)}",
+                tags=tuple(undefined),
+            )
+        mapping = {
+            model: sorted(tag_set)
+            for model, tag_set in _parse_tag_map(config.model_tags).items()
+        }
+        if tags:
+            mapping[model_id] = sorted(set(tags))
+        else:
+            mapping.pop(model_id, None)
+        config.model_tags = mapping or None  # fresh dict: JSON change detection
+        await self._session.flush()
+
+    async def unassign_tags(self, *, model_id: str) -> None:
+        """Remove one model's tags entirely. Unknown model key is a no-op."""
+        config = await self._get_config_row()
+        mapping = {
+            model: sorted(tag_set)
+            for model, tag_set in _parse_tag_map(config.model_tags).items()
+        }
+        mapping.pop(model_id, None)
+        config.model_tags = mapping or None
+        await self._session.flush()
+
+    # -- definition delete ---------------------------------------------------
+
+    async def delete_tag_def(self, name: str, *, force: bool = False) -> bool:
+        """Delete one definition. Referenced + ``force=False`` raises
+        ``ModelTagInUse`` (message lists offending model ids); ``force=True``
+        strips the tag from the assignment map in the same transaction, then
+        deletes the def. Returns existence (idempotent for absent names)."""
+        row = await self._session.get(ModelTagDef, name)
+        if row is None:
+            return False
+        config = await self._session.get(InferenceConfig, SINGLETON_ID)
+        referencing = (
+            sorted(
+                model
+                for model, tags in _parse_tag_map(config.model_tags).items()
+                if name in tags
+            )
+            if config is not None
+            else []
+        )
+        if referencing and not force:
+            offenders = ", ".join(referencing)
+            raise ModelTagInUse(
+                f"model tag {name!r} is assigned on models: {offenders}",
+                model_ids=tuple(referencing),
+            )
+        if referencing and config is not None:
+            config.model_tags = _strip_tag(config.model_tags, name)
+        await self._session.delete(row)
+        await self._session.flush()
+        return True

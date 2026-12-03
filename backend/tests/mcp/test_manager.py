@@ -422,3 +422,42 @@ class TestRuntimeMutation:
     def test_fleet_configs_snapshots_registered(self) -> None:
         manager, _factory = make_manager("a")
         assert manager.fleet_configs() == {"a": _CONFIG}
+
+
+async def test_update_settings_swaps_property():
+    other = McpSettings(request_timeout_seconds=42.0)
+    manager = McpServerManager(settings=FAST, client_factory=FakeFactory())
+    assert manager.settings is FAST
+    manager.update_settings(other)
+    assert manager.settings is other
+
+
+async def test_default_factory_builds_clients_from_current_settings():
+    """Lazy default factory (#58): an update before add() reaches new clients."""
+    manager = McpServerManager(settings=FAST)
+    other = McpSettings(request_timeout_seconds=42.0)
+    manager.update_settings(other)
+    client = manager._client_factory(lambda reason: None)
+    assert client._settings is other
+
+
+async def test_reconnect_pushes_current_settings_into_client():
+    """A save after boot (update_settings) reaches the existing client on its
+    next reconnect — the approved lazy-apply semantics."""
+    factory = FakeFactory()
+    manager = McpServerManager(settings=FAST, client_factory=factory)
+    manager.register(id="s1", name="S1", config=_CONFIG)
+    await manager.start_all()
+    try:
+        await wait_for(manager, "s1", lambda s: s.state == "connected")
+        other = McpSettings(request_timeout_seconds=42.0)
+        manager.update_settings(other)
+        client = factory.clients[0]
+        assert client._settings is FAST  # not yet applied to the live client
+        await manager.restart("s1")  # triggers a reconnect cycle
+        await wait_for(
+            manager, "s1", lambda s: s.state == "connected" and s.restart_count == 1
+        )
+        assert client._settings is other  # pushed on reconnect
+    finally:
+        await manager.stop_all()

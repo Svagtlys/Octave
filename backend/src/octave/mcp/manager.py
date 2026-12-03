@@ -93,13 +93,6 @@ class _ManagedServer:
     """anyio clock time after which the failure counter may reset."""
 
 
-def _default_client_factory(settings: McpSettings) -> ClientFactory:
-    def build(on_lost: Callable[[str], None]) -> McpClient:
-        return McpClient(settings=settings, on_lost=on_lost)
-
-    return build
-
-
 class McpServerManager:
     """Registry + supervisor for a fleet of MCP server connections."""
 
@@ -110,11 +103,32 @@ class McpServerManager:
         client_factory: ClientFactory | None = None,
     ) -> None:
         self._settings = settings or McpSettings()
-        self._client_factory = client_factory or _default_client_factory(
-            self._settings
-        )
+        # Default factory reads self._settings at BUILD time (issue #58) so a
+        # later update_settings() reaches servers added after the change. An
+        # explicitly injected factory (tests) is left untouched.
+        self._client_factory = client_factory or self._default_client_factory()
         self._servers: dict[str, _ManagedServer] = {}
         self._task_group: TaskGroup | None = None
+
+    def _default_client_factory(self) -> ClientFactory:
+        def build(on_lost: Callable[[str], None]) -> McpClient:
+            return McpClient(settings=self._settings, on_lost=on_lost)
+
+        return build
+
+    @property
+    def settings(self) -> McpSettings:
+        """The manager's current global settings (read-only view)."""
+        return self._settings
+
+    def update_settings(self, settings: McpSettings) -> None:
+        """Swap the global settings (issue #58, lazy apply).
+
+        Servers added from now on build clients with the new values via the
+        lazy factory; already-managed clients adopt them at their next
+        reconnect (``_attempt_connect`` pushes). No forced restarts.
+        """
+        self._settings = settings
 
     def register(self, *, id: str, name: str, config: ServerConfig) -> None:
         """Add a server. Allowed only before ``start_all()``.
@@ -344,7 +358,6 @@ class McpServerManager:
         one stale wake would fire all remaining retries undelayed. Side
         benefit: ``stop_all()`` shutdown no longer waits out backoff delays.
         """
-        settings = self._settings
         started = False
         cmd = False
         while True:
@@ -375,14 +388,14 @@ class McpServerManager:
                         rec.consecutive_failures = 0
                     self._set_state(rec, "restarting")
                 await rec.client.aclose()
-                while rec.consecutive_failures < settings.restart_max_attempts:
+                while rec.consecutive_failures < self._settings.restart_max_attempts:
                     if rec.stop_requested:
                         break  # stop wins over retrying; skips the else
                     rec.consecutive_failures += 1
                     delay = min(
-                        settings.restart_base_delay_seconds
+                        self._settings.restart_base_delay_seconds
                         * 2 ** (rec.consecutive_failures - 1),
-                        settings.restart_max_delay_seconds,
+                        self._settings.restart_max_delay_seconds,
                     )
                     logger.warning(
                         "restarting MCP server | id=%s attempt=%s delay=%.2fs",
@@ -404,7 +417,7 @@ class McpServerManager:
                     logger.error(
                         "MCP server crashed | id=%s attempts=%s last_error=%s",
                         rec.id,
-                        settings.restart_max_attempts,
+                        self._settings.restart_max_attempts,
                         rec.last_error,
                     )
                     self._set_state(rec, "crashed")
@@ -415,7 +428,12 @@ class McpServerManager:
                 self._set_state(rec, "crashed")
 
     async def _attempt_connect(self, rec: _ManagedServer) -> bool:
-        """One connect try; McpError failures recorded, never raised to the loop."""
+        """One connect try; McpError failures recorded, never raised to the loop.
+
+        Pushes the manager's current settings into the client first (issue #58)
+        so reconnects adopt saved tuning without a forced restart.
+        """
+        rec.client.update_settings(self._settings)
         try:
             await rec.client.connect(rec.config)
         except McpError as exc:

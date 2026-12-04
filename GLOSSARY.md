@@ -18,10 +18,9 @@ own description carries. Distinct from standing skills (prompts/preferences),
 which are assigned to agents by tags or names.
 
 - **Derived availability:** a gateway skill is available to an agent iff its
-  linked capability is available to that agent — whether the capability is
-  injected automatically, context-injected, or searchable (see *injected vs
-  searchable tools* in #22). Availability is never assigned directly to the
-  skill.
+  linked capability is available to that agent — *injected* (unconditionally
+  or by selection policy) or *searchable* (see *Injected vs searchable
+  tools*). Availability is never assigned directly to the skill.
 - **Progressive disclosure:** the agent sees the gateway skill's summary in
   context and loads its full text through a dedicated read tool.
 
@@ -53,9 +52,15 @@ _Avoid_: "capability label" (label is reserved for GitHub triage labels),
 a tag on a removed model fails at call time, not at write time)
 
 **Injected vs searchable tools**:
-
-_(to be defined — settling this moved to the Context Manager availability
-ticket, split out of #22 on 2026-11-30)_
+The two canonical availability tiers for a capability facing the model.
+*Injected*: the tool's schema is present in the model request — the model can
+call it directly. *Searchable*: absent from the request, discoverable and
+callable on demand through a discovery surface. How a tool became injected
+(unconditionally, or by a per-turn selection policy) is selection policy
+inside the injected tier, not a third tier.
+_Avoid_: "auto-inject"/"context-inject" as tiers (selection policy, not
+availability states), "hidden" (implies unavailable — user-initiated calls are
+a separate surface), "exposed" (overloaded with server-side MCP exposure)
 
 ## UI
 

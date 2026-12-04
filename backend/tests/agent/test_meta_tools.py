@@ -4,20 +4,17 @@ import asyncio
 import json
 
 from octave.agent.meta_tools import (
-    SEARCH_TOOLS_NAME,
     NativeToolExecutor,
     SearchableToolIndex,
     append_native_toolset,
     native_tool_definitions,
 )
+from octave.agent.types import ToolOutcome
+from octave.inference.types import ToolDefinition
 from octave.mcp import (
-    ServerTaggedInventory,
-    ServerToolInventory,
     TaggedTool,
     ToolInfo,
 )
-from octave.inference.types import ToolDefinition
-from octave.agent.types import ToolOutcome
 from octave.tools.types import ProviderToolset, ToolRoute
 from tests.agent.fakes import RecordingExecutor
 

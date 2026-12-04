@@ -150,6 +150,10 @@ class AgentAssignments(BaseModel):
     """Per-agent tightening of the model-derived injection ceiling
     (issue #36): effective budget = min(ceiling, token_budget). Values
     <= 0 are treated as unset by the injector, with a warning."""
+    tools_default_searchable: bool = False
+    """Inverts the untagged default for this agent only (issue #182, ADR 0003
+    flip knob): with the flag on, tools carrying no tags become searchable
+    instead of injected. Tagged targeting is unchanged."""
 
     @property
     def effective_tags(self) -> list[str]:

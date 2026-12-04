@@ -11,6 +11,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
+from octave.agent.executor import ToolExecutor
 from octave.agent.types import ToolOutcome
 from octave.inference.types import ToolDefinition
 from octave.mcp import TaggedTool
@@ -172,3 +173,74 @@ class SearchableToolIndex:
         if not hits:
             payload["message"] = _EMPTY_MESSAGE
         return json.dumps(payload)
+
+
+class NativeToolExecutor:
+    """Composite ToolExecutor dispatch: sentinel server_id → native handlers,
+    everything else → the wrapped MCP executor (Tier-1 error translation and
+    #113 route addressing reused unchanged).
+
+    Structural implementation of ``octave.agent.executor.ToolExecutor``:
+    tool-level failures return ``ToolOutcome(is_error=True)``, never raise.
+    """
+
+    def __init__(self, delegate: ToolExecutor, index: SearchableToolIndex) -> None:
+        self._delegate = delegate
+        self._index = index
+
+    async def call(
+        self, server_id: str, tool_name: str, arguments: dict[str, Any]
+    ) -> ToolOutcome:
+        if server_id != OCTAVE_NATIVE_SERVER_ID:
+            return await self._delegate.call(server_id, tool_name, arguments)
+        if tool_name == SEARCH_TOOLS_NAME:
+            return self._search(arguments)
+        if tool_name == CALL_TOOL_NAME:
+            return await self._call_tool(arguments)
+        return ToolOutcome(
+            content=f"Unknown native tool: {tool_name}", is_error=True
+        )
+
+    def _search(self, arguments: dict[str, Any]) -> ToolOutcome:
+        query = arguments.get("query")
+        if not isinstance(query, str):
+            return ToolOutcome(
+                content="search_tools: 'query' must be a string",
+                is_error=True,
+            )
+        tags = arguments.get("tags")
+        if tags is not None and (
+            not isinstance(tags, list)
+            or not all(isinstance(t, str) for t in tags)
+        ):
+            return ToolOutcome(
+                content="search_tools: 'tags' must be an array of strings",
+                is_error=True,
+            )
+        return ToolOutcome(content=self._index.search(query, tags))
+
+    async def _call_tool(
+        self, arguments: dict[str, Any]
+    ) -> ToolOutcome:
+        server_id = arguments.get("server_id")
+        tool = arguments.get("tool")
+        inner = arguments.get("arguments", {})
+        if not isinstance(server_id, str) or not isinstance(tool, str):
+            return ToolOutcome(
+                content="call_tool: 'server_id' and 'tool' must be strings",
+                is_error=True,
+            )
+        if not isinstance(inner, dict):
+            return ToolOutcome(
+                content="call_tool: 'arguments' must be an object",
+                is_error=True,
+            )
+        if server_id == OCTAVE_NATIVE_SERVER_ID:
+            return ToolOutcome(
+                content=(
+                    "call_tool: Octave native tools are called directly, "
+                    "not via call_tool"
+                ),
+                is_error=True,
+            )
+        return await self._delegate.call(server_id, tool, inner)

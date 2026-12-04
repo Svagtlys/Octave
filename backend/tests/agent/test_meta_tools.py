@@ -1,9 +1,11 @@
 """Meta-tool definitions + SearchableToolIndex (issue #182)."""
 
+import asyncio
 import json
 
 from octave.agent.meta_tools import (
     SEARCH_TOOLS_NAME,
+    NativeToolExecutor,
     SearchableToolIndex,
     append_native_toolset,
     native_tool_definitions,
@@ -15,7 +17,9 @@ from octave.mcp import (
     ToolInfo,
 )
 from octave.inference.types import ToolDefinition
+from octave.agent.types import ToolOutcome
 from octave.tools.types import ProviderToolset, ToolRoute
+from tests.agent.fakes import RecordingExecutor
 
 
 def _tagged(
@@ -109,3 +113,111 @@ def test_search_result_carries_schema_and_tags() -> None:
 def test_search_none_description_does_not_crash() -> None:
     index = SearchableToolIndex([_tagged("fs", "fs", "mystery")])
     assert json.loads(index.search("mystery"))["count"] == 1
+
+
+def _call(coro):  # asyncio.run wrapper kept tiny
+    return asyncio.run(coro)
+
+
+def test_non_native_routes_delegate_unchanged() -> None:
+    delegate = RecordingExecutor()
+    executor = NativeToolExecutor(delegate, SearchableToolIndex([]))
+    outcome = _call(executor.call("fs", "write", {"path": "a.txt"}))
+    assert outcome.content == "ok"
+    assert delegate.calls == [("fs", "write", {"path": "a.txt"})]
+
+
+def test_search_tools_dispatch() -> None:
+    index = SearchableToolIndex([_tagged("fs", "fs", "file_read", "read")])
+    executor = NativeToolExecutor(RecordingExecutor(), index)
+    outcome = _call(
+        executor.call("octave", "search_tools", {"query": "read"})
+    )
+    assert not outcome.is_error
+    assert json.loads(outcome.content)["count"] == 1
+
+
+def test_search_tools_rejects_non_string_query() -> None:
+    executor = NativeToolExecutor(RecordingExecutor(), SearchableToolIndex([]))
+    outcome = _call(
+        executor.call("octave", "search_tools", {"query": 42})
+    )
+    assert outcome.is_error
+    assert "query" in outcome.content
+
+
+def test_search_tools_rejects_bad_tags() -> None:
+    executor = NativeToolExecutor(RecordingExecutor(), SearchableToolIndex([]))
+    outcome = _call(
+        executor.call(
+            "octave", "search_tools", {"query": "x", "tags": "not-a-list"}
+        )
+    )
+    assert outcome.is_error
+
+
+def test_call_tool_delegates_inner_arguments() -> None:
+    delegate = RecordingExecutor([ToolOutcome(content="wrote it")])
+    executor = NativeToolExecutor(delegate, SearchableToolIndex([]))
+    outcome = _call(
+        executor.call(
+            "octave", "call_tool",
+            {
+                "server_id": "fs",
+                "tool": "write",
+                "arguments": {"path": "a.txt"},
+            },
+        )
+    )
+    assert outcome.content == "wrote it"
+    assert delegate.calls == [("fs", "write", {"path": "a.txt"})]
+
+
+def test_call_tool_arguments_default_to_empty() -> None:
+    delegate = RecordingExecutor()
+    executor = NativeToolExecutor(delegate, SearchableToolIndex([]))
+    _call(
+        executor.call(
+            "octave", "call_tool", {"server_id": "fs", "tool": "ping"}
+        )
+    )
+    assert delegate.calls == [("fs", "ping", {})]
+
+
+def test_call_tool_requires_string_ids() -> None:
+    executor = NativeToolExecutor(RecordingExecutor(), SearchableToolIndex([]))
+    outcome = _call(
+        executor.call("octave", "call_tool", {"server_id": 7, "tool": "x"})
+    )
+    assert outcome.is_error
+
+
+def test_call_tool_rejects_non_object_arguments() -> None:
+    executor = NativeToolExecutor(RecordingExecutor(), SearchableToolIndex([]))
+    outcome = _call(
+        executor.call(
+            "octave", "call_tool",
+            {"server_id": "fs", "tool": "x", "arguments": "oops"},
+        )
+    )
+    assert outcome.is_error
+
+
+def test_call_tool_cannot_reach_native_namespace() -> None:
+    delegate = RecordingExecutor()
+    executor = NativeToolExecutor(delegate, SearchableToolIndex([]))
+    outcome = _call(
+        executor.call(
+            "octave", "call_tool",
+            {"server_id": "octave", "tool": "search_tools"},
+        )
+    )
+    assert outcome.is_error
+    assert delegate.calls == []
+
+
+def test_unknown_native_tool_is_error_outcome() -> None:
+    executor = NativeToolExecutor(RecordingExecutor(), SearchableToolIndex([]))
+    outcome = _call(executor.call("octave", "no_such_tool", {}))
+    assert outcome.is_error
+    assert "no_such_tool" in outcome.content

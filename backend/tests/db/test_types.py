@@ -220,3 +220,13 @@ def test_injection_payload_budget_fields_round_trip() -> None:
     dumped = payload.model_dump()
     assert dumped["budget_tokens"] == 1024
     assert dumped["estimated_tokens"] == 512
+
+
+def test_agent_assignments_tools_default_searchable_round_trip() -> None:
+    """Issue #182: JSON field, zero migration — absent key defaults False."""
+    assert AgentAssignments.model_validate({}).tools_default_searchable is False
+    stored = AgentAssignments(tools_default_searchable=True).model_dump()
+    assert stored["tools_default_searchable"] is True
+    assert (
+        AgentAssignments.model_validate(stored).tools_default_searchable is True
+    )

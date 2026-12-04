@@ -20,16 +20,21 @@ from octave.agent.errors import AgentNotFoundError, ModelBindingError
 from octave.agent.instances import resolve_model
 from octave.agent.loop import ToolLoop
 from octave.agent.mcp_executor import McpToolExecutor
+from octave.agent.meta_tools import (
+    NativeToolExecutor,
+    SearchableToolIndex,
+    append_native_toolset,
+)
 from octave.agent.registry import RunningAgent
 from octave.agent.router import TurnReply
 from octave.agent.streaming import StreamSink
-from octave.context import ContextInjector
+from octave.context import ContextInjector, compute_tool_availability
 from octave.db.event_store import EventStore
 from octave.db.models import Agent, Participant
-from octave.db.types import EventKind, ModelBinding
+from octave.db.types import AgentAssignments, EventKind, ModelBinding
 from octave.inference.adapter import InferenceAdapter
 from octave.inference.types import Message
-from octave.mcp import ToolRegistry
+from octave.mcp import ServerTaggedInventory, ToolRegistry, ToolTagFilter, ToolTagStore
 from octave.tools import translate_tools
 from octave.tools.types import ToolRoute
 
@@ -38,6 +43,20 @@ __all__ = ["DefaultTurnRunner"]
 logger = logging.getLogger(__name__)
 
 _BINDING_ADAPTER: TypeAdapter[ModelBinding] = TypeAdapter(ModelBinding)
+
+_ASSIGNMENTS_ADAPTER: TypeAdapter[AgentAssignments] = TypeAdapter(AgentAssignments)
+
+
+def _parse_assignments(agent: Agent) -> AgentAssignments:
+    """Lenient by design (reporting surface, not a validation gate):
+    corrupt JSON → defaults + warn. Mirrors the agent registry's posture."""
+    try:
+        return _ASSIGNMENTS_ADAPTER.validate_python(agent.assignments or {})
+    except ValidationError:
+        logger.warning(
+            "agent %s has invalid assignments JSON — using defaults", agent.id
+        )
+        return AgentAssignments()
 
 _TOOL_ERROR_PREFIX = "Error: "
 """ToolLoop._tool_message prefixes Tier-1 failures with this; the transcript
@@ -56,6 +75,8 @@ class DefaultTurnRunner:
         adapter_name: str | None = None,
         tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
         stream_sink: StreamSink | None = None,
+        tagged_inventory: Callable[[], Awaitable[list[ServerTaggedInventory]]]
+        | None = None,
     ) -> None:
         self._session = session
         self._adapter = adapter
@@ -64,6 +85,9 @@ class DefaultTurnRunner:
         self._tag_lookup = tag_lookup
         self._stream_sink = stream_sink
         self._events = EventStore(session)
+        self._tagged_inventory = tagged_inventory or ToolTagFilter(
+            registry=registry, store=ToolTagStore(session)
+        ).tagged_inventory
 
     async def run_turn(
         self, *, instance: RunningAgent, messages: list[Message]
@@ -73,11 +97,54 @@ class DefaultTurnRunner:
         ).ensure_injected(
             session_id=instance.session_id, agent_id=instance.agent_id
         )
-        model = await self._resolve_model(instance.agent_id)
-        toolset = translate_tools(await self._registry.inventory())
+        agent = await self._session.get(Agent, instance.agent_id)
+        if agent is None:  # RESTRICT makes this unreachable; defensive
+            raise AgentNotFoundError(instance.agent_id)
+        model = await self._resolve_model(agent)
+        assignments = _parse_assignments(agent)
+        tagged = await self._tagged_inventory()
+        plan = compute_tool_availability(
+            agent_tags=frozenset(assignments.effective_tags),
+            default_searchable=assignments.tools_default_searchable,
+            tool_tags={
+                (t.server_id, t.tool.name): t.tags
+                for server in tagged
+                for t in server.tools
+            },
+        )
+        toolset = append_native_toolset(
+            translate_tools(
+                [
+                    server.inventory.model_copy(
+                        update={
+                            "tools": [
+                                t.tool
+                                for t in server.tools
+                                if (
+                                    server.inventory.server_id,
+                                    t.tool.name,
+                                )
+                                in plan.injected
+                            ]
+                        }
+                    )
+                    for server in tagged
+                ]
+            )
+        )
+        index = SearchableToolIndex(
+            [
+                t
+                for server in tagged
+                for t in server.tools
+                if (t.server_id, t.tool.name) in plan.searchable
+            ]
+        )
         loop = ToolLoop(
             adapter=self._adapter,
-            executor=McpToolExecutor(self._registry),
+            executor=NativeToolExecutor(
+                McpToolExecutor(self._registry), index
+            ),
             stream_sink=self._stream_sink,
         )
         turn = await loop.run(list(messages), toolset, model=model)
@@ -86,15 +153,12 @@ class DefaultTurnRunner:
         )
         return TurnReply(text=turn.result.text, thinking=turn.result.thinking)
 
-    async def _resolve_model(self, agent_id: str) -> str:
-        agent = await self._session.get(Agent, agent_id)
-        if agent is None:  # RESTRICT makes this unreachable; defensive
-            raise AgentNotFoundError(agent_id)
+    async def _resolve_model(self, agent: Agent) -> str:
         try:
             binding = _BINDING_ADAPTER.validate_python(agent.model_binding)
         except ValidationError as exc:
             raise ModelBindingError(
-                f"agent {agent_id} has invalid model_binding: {exc}"
+                f"agent {agent.id} has invalid model_binding: {exc}"
             ) from exc
         resolved = await resolve_model(binding, tag_lookup=self._tag_lookup)
         if (
@@ -103,7 +167,7 @@ class DefaultTurnRunner:
             and resolved.adapter != self._adapter_name
         ):
             raise ModelBindingError(
-                f"agent {agent_id} binds adapter {resolved.adapter!r} but the "
+                f"agent {agent.id} binds adapter {resolved.adapter!r} but the "
                 f"configured adapter is {self._adapter_name!r}"
             )
         return resolved.model

@@ -23,6 +23,7 @@ from octave.inference.config import AdapterConfig, InferenceSettings
 from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
 from octave.inference.errors import AdapterError
 from octave.inference.registry import default_registry
+from octave.inference.tagging import ModelTagStore
 
 __all__ = ["router"]
 
@@ -140,6 +141,31 @@ async def put_inference_config(
     await session.commit()
     _swap_adapter(request, entry.to_adapter_config())
     return _to_response(entry, source="db")
+
+
+class ModelTagOption(BaseModel):
+    name: str
+    description: str | None = None
+
+
+class ModelTagListResponse(BaseModel):
+    tags: list[ModelTagOption]
+
+
+@router.get("/tags")
+async def list_model_tags(
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> ModelTagListResponse:
+    """The tag-def registry for the agent model-tag dropdown (issue #187,
+    spec D3). Read-only — management of tag defs is a Settings follow-up."""
+    defs = await ModelTagStore(session).list_tag_defs()
+    return ModelTagListResponse(
+        tags=[
+            ModelTagOption(name=row.name, description=row.description)
+            for row in defs
+        ]
+    )
 
 
 @router.get("/models")

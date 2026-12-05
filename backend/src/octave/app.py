@@ -8,6 +8,7 @@ from octave.db.lifespan import db_lifespan
 from octave.inference.lifespan import inference_lifespan
 from octave.mcp.lifespan import mcp_lifespan
 from octave.middleware import LogRequestMiddleware, add_cors, add_error_handlers
+from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router
 from octave.routes.health import router as health_router
 from octave.routes.mcp_servers import router as mcp_servers_router
@@ -55,6 +56,7 @@ app.add_middleware(LogRequestMiddleware)
 # Routes
 app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
+app.include_router(agents_router, prefix="/api")
 app.include_router(mcp_servers_router, prefix="/api")
 app.include_router(sessions_router, prefix="/api")
 app.include_router(settings_inference_router, prefix="/api")

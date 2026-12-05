@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.agent.composition import build_message_router, ensure_default_agent
+from octave.agent.instances import AgentInstanceManager
 from octave.agent.router import StopReason
 from octave.auth.config import AuthSettings
 from octave.auth.deps import SESSION_COOKIE
@@ -222,19 +223,33 @@ async def _handle_user_message(
         pre_max = await _max_seq(db, session_id)
         sink = _HubStreamSink(hub, session_id)
         try:
-            # Chat works out of the box: the built-in Octave agent follows the
-            # live engine config, so a saved inference settings panel is enough
-            # for a reply — no agent management required.
-            adapter_config = getattr(adapter, "config", None)
-            await ensure_default_agent(
-                db,
-                adapter_name=str(
-                    getattr(app.state, "inference_adapter_name", None)
-                    or getattr(adapter_config, "adapter", "")
-                ),
-                model=getattr(adapter_config, "default_model", None),
-                session_id=session_id,
-            )
+            # Roster doctrine (issue #187): a session that already has any
+            # agent instance owns its own roster — spawn nothing further.
+            # Otherwise honor the chat's chosen agent (sessions.agent_id);
+            # when unset, the built-in Octave agent follows the live engine
+            # config so chat works out of the box (fallback, spec D4).
+            session_row = await db.get(Session, session_id)
+            if (
+                session_row is not None
+                and session_row.agent_id is not None
+                and not await SessionStore(db).has_any_instance(session_id)
+            ):
+                # Spawn's own gates (paused definition, invalid binding)
+                # surface as loud turn errors via the except below.
+                await AgentInstanceManager(db).spawn(
+                    agent_id=session_row.agent_id, session_id=session_id
+                )
+            elif session_row is None or session_row.agent_id is None:
+                adapter_config = getattr(adapter, "config", None)
+                await ensure_default_agent(
+                    db,
+                    adapter_name=str(
+                        getattr(app.state, "inference_adapter_name", None)
+                        or getattr(adapter_config, "adapter", "")
+                    ),
+                    model=getattr(adapter_config, "default_model", None),
+                    session_id=session_id,
+                )
             router = build_message_router(
                 db,
                 adapter=adapter,

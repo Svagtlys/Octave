@@ -41,12 +41,20 @@ class Session(Base):
     __table_args__ = (
         Index("ix_sessions_created_by_user", "created_by_user_id"),
         Index("ix_sessions_parent", "parent_session_id"),
+        Index("ix_sessions_agent", "agent_id"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     created_by_user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
+    agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL", name="fk_sessions_agents")
+    )
+    """The chat's chosen agent (issue #187). NULL = unset — the WS join falls
+    back to ``ensure_default_agent``. SET NULL: deleting an agent never
+    destroys sessions (deleting one that *serves* sessions is separately
+    gated 409 by the route; instances' RESTRICT FK stays the hard floor)."""
     parent_session_id: Mapped[str | None] = mapped_column(
         ForeignKey("sessions.id", ondelete="CASCADE")
     )

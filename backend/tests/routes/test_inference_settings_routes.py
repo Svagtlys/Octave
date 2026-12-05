@@ -346,3 +346,45 @@ async def test_models_without_adapter_is_503(app_and_factory) -> None:
         await _bootstrap_owner(client)
         response = await client.get("/api/settings/inference/models")
     assert response.status_code == 503
+
+
+# -- GET /settings/inference/tags (issue #187) ----------------------------------
+
+
+async def test_tags_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        assert (await client.get("/api/settings/inference/tags")).status_code == 401
+
+
+async def test_tags_lists_definitions(app_and_factory) -> None:
+    app, factory = app_and_factory
+    from octave.inference.tagging import ModelTagStore
+
+    async with factory() as session:
+        await ModelTagStore(session).create_tag_def(
+            name="deep", description="Think hard"
+        )
+        await ModelTagStore(session).create_tag_def(name="quick")
+        await session.commit()
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/tags")
+    assert response.status_code == 200
+    assert response.json() == {
+        "tags": [
+            {"name": "deep", "description": "Think hard"},
+            {"name": "quick", "description": None},
+        ]
+    }
+
+
+async def test_tags_readable_by_member(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        await _make_member(factory)
+        await _login(client, "bob")
+        response = await client.get("/api/settings/inference/tags")
+    assert response.status_code == 200
+    assert response.json() == {"tags": []}

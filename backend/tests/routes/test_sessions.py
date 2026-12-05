@@ -788,3 +788,150 @@ async def test_tool_call_access_gate(app_and_factory) -> None:
                 json={"server_id": "s1", "tool_name": "x", "arguments": {}},
             )
         ).status_code == 404
+
+
+# -- session agent selection (issue #187) ----------------------------------------
+
+
+async def _seed_agent_def(
+    factory, agent_id: str = "a_pick", assignments: dict | None = None
+) -> None:
+    async with factory() as session:
+        session.add(
+            Agent(
+                id=agent_id,
+                name="Picker",
+                assignments=assignments or {"tags": ["coding"]},
+                model_binding={"kind": "tag", "tag": "quick"},
+            )
+        )
+        await session.commit()
+
+
+async def _spawn_into(factory, session_id: str, agent_id: str = "a_pick") -> None:
+    from octave.agent.instances import AgentInstanceManager
+
+    await _seed_agent_def(factory, agent_id)
+    async with factory() as session:
+        await AgentInstanceManager(session).spawn(
+            agent_id=agent_id, session_id=session_id
+        )
+        await session.commit()
+
+
+async def test_set_agent_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        response = await client.patch(
+            "/api/sessions/whatever/agent", json={"agent_id": "a"}
+        )
+    assert response.status_code == 401
+
+
+async def test_set_agent_unknown_session_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        response = await client.patch(
+            "/api/sessions/nope/agent", json={"agent_id": "a_pick"}
+        )
+    assert response.status_code == 404
+
+
+async def test_set_agent_non_owner_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_agent_def(factory)
+    async with await _client(app) as owner:
+        await _bootstrap(owner)
+        await _create_member(owner, "bob")
+        session_id = (await owner.post("/api/sessions", json={})).json()["id"]
+        async with await _client(app) as member:
+            await _login(member, "bob")
+            response = await member.patch(
+                f"/api/sessions/{session_id}/agent", json={"agent_id": "a_pick"}
+            )
+    assert response.status_code == 403
+
+
+async def test_set_agent_unknown_agent_422(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        response = await client.patch(
+            f"/api/sessions/{session_id}/agent", json={"agent_id": "ghost"}
+        )
+    assert response.status_code == 422
+
+
+async def test_set_agent_binds_and_echoes(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_agent_def(factory)
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        response = await client.patch(
+            f"/api/sessions/{session_id}/agent", json={"agent_id": "a_pick"}
+        )
+        assert response.status_code == 200
+        assert response.json()["agent_id"] == "a_pick"
+        listed = (await client.get("/api/sessions")).json()["items"][0]
+    assert listed["agent_id"] == "a_pick"
+
+
+async def test_set_agent_null_clears(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_agent_def(factory)
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        await client.patch(
+            f"/api/sessions/{session_id}/agent", json={"agent_id": "a_pick"}
+        )
+        response = await client.patch(
+            f"/api/sessions/{session_id}/agent", json={"agent_id": None}
+        )
+    assert response.status_code == 200
+    assert response.json()["agent_id"] is None
+
+
+async def test_set_agent_locked_once_instance_exists(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        await _spawn_into(factory, session_id)
+        response = await client.patch(
+            f"/api/sessions/{session_id}/agent", json={"agent_id": "a_pick"}
+        )
+    assert response.status_code == 409
+
+
+async def test_roster_requires_membership(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        assert (await client.get("/api/sessions/nope/agents")).status_code == 404
+
+
+async def test_roster_empty_for_agentless_session(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        response = await client.get(f"/api/sessions/{session_id}/agents")
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+
+
+async def test_roster_lists_spawned_agent_with_assignments(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        await _spawn_into(factory, session_id)
+        response = await client.get(f"/api/sessions/{session_id}/agents")
+    assert response.status_code == 200
+    (item,) = response.json()["items"]
+    assert item["agent_name"] == "Picker"
+    assert item["assignments"]["tags"] == ["coding"]

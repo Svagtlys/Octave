@@ -30,7 +30,15 @@ from octave.auth.passwords import DummyHasher
 from octave.auth.service import AuthService
 from octave.auth.store import AuthStore
 from octave.db._bootstrap import create_sqlite_engine
-from octave.db.models import Agent, Base, Participant, Session, SessionParticipant, User
+from octave.db.models import (
+    Agent,
+    AgentInstance,
+    Base,
+    Participant,
+    Session,
+    SessionParticipant,
+    User,
+)
 from octave.inference.types import Message  # noqa: F401
 from octave.websocket.connection import router as ws_router
 from tests.agent.fakes import ScriptedAdapter, final_result, tool_call, tool_result
@@ -338,6 +346,159 @@ def test_message_without_seeded_agent_gets_reply(tmp_path: Path) -> None:
     assert events[2]["content"] == "Hello from Octave!"
     assert events[2]["author"] == "Octave"
     assert not [f for f in frames if f["type"] == "error"]
+
+
+# --- chosen-agent spawn (issue #187) ------------------------------------
+
+
+def _make_chosen_agent_app(
+    tmp_path: Path, *, agent_status: str = "active", lock_roster: bool = False
+) -> FastAPI:
+    """Pipeline app where s_alice picks a_chosen (sessions.agent_id). No
+    default agent seeded — spawn must honor the choice, not fall back."""
+    app = _make_app(tmp_path)
+    base = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(inner_app: FastAPI) -> AsyncIterator[None]:
+        async with base(inner_app):
+            async with inner_app.state.db_session_factory() as s:
+                s.add(
+                    Agent(
+                        id="a_chosen",
+                        name="Chosen",
+                        status=agent_status,
+                        model_binding=_FAKE_BINDING,
+                    )
+                )
+                row = await s.get(Session, "s_alice")
+                assert row is not None
+                row.agent_id = "a_chosen"
+                await s.commit()
+            if lock_roster:
+                # An instance of ANOTHER agent already locks the roster.
+                async with inner_app.state.db_session_factory() as s:
+                    s.add(
+                        Agent(
+                            id="a_locker",
+                            name="Locker",
+                            model_binding=_FAKE_BINDING,
+                        )
+                    )
+                    await s.commit()
+                async with inner_app.state.db_session_factory() as s:
+                    await AgentInstanceManager(s).spawn(
+                        agent_id="a_locker", session_id="s_alice"
+                    )
+                    await s.commit()
+            inner_app.state.inference_adapter = ScriptedAdapter(
+                [final_result("Chosen replies.")]
+            )
+            inner_app.state.inference_adapter_name = "fake"
+            inner_app.state.mcp_registry = FakeRegistry()
+            yield
+
+    app.router.lifespan_context = lifespan
+    return app
+
+
+def _drain_until_pong(ws) -> list[dict]:
+    ws.send_text(json.dumps({"type": "ping", "payload": "sync"}))
+    frames: list[dict] = []
+    while True:
+        frame = json.loads(ws.receive_text())
+        if frame["type"] == "pong":
+            return frames
+        frames.append(frame)
+
+
+def _db_instance_pairs(tmp_path: Path) -> tuple[set[tuple[str, str]], bool]:
+    """Reopen the temp DB (after the TestClient loop is gone): every
+    ``(session_id, agent_id)`` instance pair and whether the built-in
+    ``octave-default`` definition exists."""
+    import asyncio
+
+    async def _check() -> tuple[set[tuple[str, str]], bool]:
+        engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'ws.db'}")
+        try:
+            async with async_sessionmaker(engine)() as s:
+                rows = (
+                    await s.execute(
+                        select(AgentInstance.session_id, AgentInstance.agent_id)
+                    )
+                ).all()
+                default = await s.get(Agent, "octave-default")
+        finally:
+            await engine.dispose()
+        return {(r[0], r[1]) for r in rows}, default is not None
+
+    return asyncio.run(_check())
+
+
+def test_chosen_agent_spawns_and_answers(tmp_path: Path) -> None:
+    app = _make_chosen_agent_app(tmp_path)
+    with TestClient(app) as client:
+        token = client.app.state.tokens["alice"]
+        with client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+            ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
+            assert json.loads(ws.receive_text())["type"] == "joined"
+            ws.send_text(
+                json.dumps(
+                    {"type": "user_message", "session_id": "s_alice", "content": "hi"}
+                )
+            )
+            frames = _drain_until_pong(ws)
+    events = [f for f in frames if f["type"] == "event"]
+    assistant = [f for f in events if f["kind"] == "assistant_message"]
+    assert assistant and assistant[0]["author"] == "Chosen"
+    assert not [f for f in frames if f["type"] == "error"]
+    # The chosen agent got the instance; the default was never created.
+    pairs, default_exists = _db_instance_pairs(tmp_path)
+    assert ("s_alice", "a_chosen") in pairs
+    assert not default_exists
+
+
+def test_chosen_agent_paused_sends_error_frame(tmp_path: Path) -> None:
+    app = _make_chosen_agent_app(tmp_path, agent_status="paused")
+    with TestClient(app) as client:
+        token = client.app.state.tokens["alice"]
+        with client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+            ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
+            assert json.loads(ws.receive_text())["type"] == "joined"
+            ws.send_text(
+                json.dumps(
+                    {"type": "user_message", "session_id": "s_alice", "content": "hi"}
+                )
+            )
+            frame = json.loads(ws.receive_text())
+            assert frame["type"] == "error"
+            ws.send_text(json.dumps({"type": "ping", "payload": "still alive"}))
+            assert json.loads(ws.receive_text())["type"] == "pong"
+
+
+def test_locked_roster_never_spawns_chosen_or_default(tmp_path: Path) -> None:
+    """An existing instance (another agent) locks the roster: the chosen
+    agent never joins, and the default fallback is not consulted either —
+    the turn runs on the locked roster's agent."""
+    app = _make_chosen_agent_app(tmp_path, lock_roster=True)
+    with TestClient(app) as client:
+        token = client.app.state.tokens["alice"]
+        with client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+            ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
+            assert json.loads(ws.receive_text())["type"] == "joined"
+            ws.send_text(
+                json.dumps(
+                    {"type": "user_message", "session_id": "s_alice", "content": "hi"}
+                )
+            )
+            frames = _drain_until_pong(ws)
+    events = [f for f in frames if f["type"] == "event"]
+    assistant = [f for f in events if f["kind"] == "assistant_message"]
+    assert assistant and assistant[0]["author"] == "Locker"
+    assert not [f for f in frames if f["type"] == "error"]
+    pairs, default_exists = _db_instance_pairs(tmp_path)
+    assert pairs == {("s_alice", "a_locker")}
+    assert not default_exists
 
 
 def test_user_message_into_terminal_session_sends_error_frame(

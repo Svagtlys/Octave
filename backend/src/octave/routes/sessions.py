@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from octave.agent.registry import AgentRegistry
 from octave.auth.deps import get_current_user
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
@@ -28,7 +29,7 @@ from octave.db.session_store import (
     SessionStore,
     TranscriptMessageRow,
 )
-from octave.db.types import EventKind
+from octave.db.types import AgentAssignments, EventKind
 from octave.mcp.deps import get_tool_registry
 from octave.mcp.errors import McpConfigError, McpError, McpNotConnectedError
 from octave.mcp.registry import ToolRegistry
@@ -229,6 +230,50 @@ async def list_session_messages(
     items = [_to_message_response(row) for row in page]
     next_cursor = page[-1].seq if has_more else None
     return TranscriptListResponse(items=items, next_cursor=next_cursor)
+
+
+class SessionAgentResponse(BaseModel):
+    instance_id: str
+    agent_id: str
+    agent_name: str
+    definition_status: str
+    instance_status: str
+    assignments: AgentAssignments
+
+
+class SessionAgentListResponse(BaseModel):
+    items: list[SessionAgentResponse]
+
+
+@router.get("/{session_id}/agents")
+async def list_session_agents(
+    session_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> SessionAgentListResponse:
+    """The session's running-agent roster (issue #184): instance fields +
+    definition assignments, for the chat editing surface. Membership gate
+    mirrors list_session_messages (404 unknown, 403 non-member)."""
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict == "missing":
+        raise HTTPException(status_code=404, detail="Session not found")
+    if verdict == "denied":
+        raise HTTPException(status_code=403, detail="Not a member of this session")
+    running = await AgentRegistry(session).list_instances(session_id=session_id)
+    return SessionAgentListResponse(
+        items=[
+            SessionAgentResponse(
+                instance_id=r.instance_id,
+                agent_id=r.agent_id,
+                agent_name=r.agent_name,
+                definition_status=str(r.definition_status),
+                instance_status=str(r.instance_status),
+                assignments=r.assignments,
+            )
+            for r in running
+        ]
+    )
 
 
 def _to_message_response(row: TranscriptMessageRow) -> TranscriptMessageResponse:

@@ -788,3 +788,62 @@ async def test_tool_call_access_gate(app_and_factory) -> None:
                 json={"server_id": "s1", "tool_name": "x", "arguments": {}},
             )
         ).status_code == 404
+
+
+# -- GET /sessions/{id}/agents (issue #184) ------------------------------------
+
+
+async def _create_session(client) -> str:
+    response = await client.post("/api/sessions", json={"title": "Roster"})
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+async def _spawn_default_agent(factory, session_id: str, assignments: dict) -> None:
+    from octave.agent.instances import AgentInstanceManager
+
+    async with factory() as session:
+        session.add(
+            Agent(
+                id="a_default",
+                name="Octave",
+                assignments=assignments,
+                model_binding={"kind": "tag", "tag": "quick"},
+            )
+        )
+        await session.flush()
+        await AgentInstanceManager(session).spawn(
+            agent_id="a_default", session_id=session_id
+        )
+        await session.commit()
+
+
+async def test_roster_requires_membership(app_and_factory) -> None:
+    # Same posture as list_session_messages: 404 unknown, 403 non-member.
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        assert (await client.get("/api/sessions/nope/agents")).status_code == 404
+
+
+async def test_roster_empty_for_agentless_session(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = await _create_session(client)
+        response = await client.get(f"/api/sessions/{session_id}/agents")
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+
+
+async def test_roster_lists_spawned_agent_with_assignments(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = await _create_session(client)
+        await _spawn_default_agent(factory, session_id, assignments={"tags": ["coding"]})
+        response = await client.get(f"/api/sessions/{session_id}/agents")
+    assert response.status_code == 200
+    (item,) = response.json()["items"]
+    assert item["agent_name"] == "Octave"
+    assert item["assignments"]["tags"] == ["coding"]

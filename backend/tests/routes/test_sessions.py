@@ -841,7 +841,9 @@ async def test_roster_lists_spawned_agent_with_assignments(app_and_factory) -> N
     async with await _client(app) as client:
         await _bootstrap(client)
         session_id = await _create_session(client)
-        await _spawn_default_agent(factory, session_id, assignments={"tags": ["coding"]})
+        await _spawn_default_agent(
+            factory, session_id, assignments={"tags": ["coding"]}
+        )
         response = await client.get(f"/api/sessions/{session_id}/agents")
     assert response.status_code == 200
     (item,) = response.json()["items"]

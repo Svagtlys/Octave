@@ -89,3 +89,13 @@
 .toolCards {
   margin: 0.3rem 0;
 }
+.chatHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--color-border, #2a2a2a);
+}
+.chatHeaderAgent {
+  font-weight: 600;
+}

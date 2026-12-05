@@ -11,7 +11,9 @@ from octave.db.errors import AgentAssignmentsInvalidError, AgentNotFoundError
 from octave.db.models import Agent
 
 
-async def _seed_agent(session_factory, assignments: dict, agent_id: str = "a_1") -> None:
+async def _seed_agent(
+    session_factory, assignments: dict, agent_id: str = "a_1"
+) -> None:
     async with session_factory() as session:
         session.add(
             Agent(id=agent_id, name="Octave", assignments=assignments, status="active")
@@ -44,7 +46,11 @@ async def test_update_merges_preserving_siblings(session_factory) -> None:
         )
         await session.commit()
     stored = await _fetch(session_factory)
-    assert stored == {"tags": ["coding"], "token_budget": 100, "tools_default_searchable": True}
+    assert stored == {
+        "tags": ["coding"],
+        "token_budget": 100,
+        "tools_default_searchable": True,
+    }
 
 
 async def test_update_explicit_null_clears(session_factory) -> None:

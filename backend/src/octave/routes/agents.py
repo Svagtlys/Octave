@@ -67,7 +67,7 @@ class PatchAgentAssignments(BaseModel):
         return value
 
 
-def _assignments_of(raw: dict) -> AgentAssignments:
+def _assignments_of(raw: dict[str, Any]) -> AgentAssignments:
     """Lenient read for GET (spec D9): corrupt stored JSON -> defaults."""
     try:
         return _ASSIGNMENTS_ADAPTER.validate_python(raw)

@@ -31,6 +31,26 @@ vi.mock('../../src/lib/api/sessions', () => ({
 const fleetTools = vi.hoisted(() => ({ fetchFleetTools: vi.fn() }));
 vi.mock('../../src/lib/api/mcpTools', () => fleetTools);
 
+// Agent roster + settings surface (issue #184). Default: empty roster, so the
+// gear stays hidden for the transcript-focused tests.
+const agentsApi = vi.hoisted(() => ({
+  fetchSessionAgents: vi.fn(),
+  patchAgentAssignments: vi.fn(),
+}));
+vi.mock('../../src/lib/api/agents', () => agentsApi);
+
+// The gear is owner-gated (issue #184); default to an owner so the affordance
+// is testable.
+vi.mock('../../src/lib/auth/useAuth', () => ({
+  useAuth: () => ({
+    user: { id: 'u1', username: 'alice', display_name: 'Alice', role: 'owner' as const },
+    status: 'authed' as const,
+    login: vi.fn(),
+    logout: vi.fn(),
+    bootstrap: vi.fn(),
+  }),
+}));
+
 vi.mock('../../src/lib/api/useSessionSocket', () => ({
   useSessionSocket: vi.fn(),
 }));
@@ -102,6 +122,16 @@ beforeEach(() => {
   vi.mocked(fetchLatestMessages).mockReset();
   vi.mocked(fetchOlderMessages).mockReset();
   fleetTools.fetchFleetTools.mockReset().mockResolvedValue(FLEET);
+  agentsApi.fetchSessionAgents.mockReset().mockResolvedValue([]);
+  agentsApi.patchAgentAssignments.mockReset().mockResolvedValue({
+    prompt: null,
+    skills: [],
+    preference_tags: [],
+    tags: [],
+    preference_names: [],
+    token_budget: null,
+    tools_default_searchable: true,
+  });
   frameSink = null;
   socketStatus = 'open';
   sendUserMessage.mockReset();
@@ -456,5 +486,56 @@ describe('SessionChatView user-initiated tool calls (#113)', () => {
       arguments: '{"path":"a"}', content: 'hub body', is_error: false,
     } as SocketFrame);
     expect(await screen.findByText('hub body')).toBeDefined();
+  });
+
+  // -- Agent gear (issue #184) --------------------------------------------------
+
+  // Distinct from the transcript's "Octave" author label so queries are
+  // unambiguous.
+  function rosterAgent() {
+    return {
+      instance_id: 'i1',
+      agent_id: 'a1',
+      agent_name: 'Aria',
+      definition_status: 'active' as const,
+      instance_status: 'idle' as const,
+      assignments: {
+        prompt: null,
+        skills: [],
+        preference_tags: [],
+        tags: [],
+        preference_names: [],
+        token_budget: null,
+        tools_default_searchable: false,
+      },
+    };
+  }
+
+  it('shows the agent name and gear when the roster loads', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(latestPage);
+    agentsApi.fetchSessionAgents.mockResolvedValue([rosterAgent()]);
+    render(<SessionChatView sessionId="s_1" />);
+    expect(await screen.findByText('Aria')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Agent settings/i })).toBeTruthy();
+  });
+
+  it('hides the gear when the roster is empty', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(latestPage);
+    agentsApi.fetchSessionAgents.mockResolvedValue([]);
+    render(<SessionChatView sessionId="s_1" />);
+    await screen.findByText('Load older messages'); // transcript ready signal
+    expect(screen.queryByRole('button', { name: /Agent settings/i })).toBeNull();
+  });
+
+  it('opens the modal from the gear and saves a patch', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(latestPage);
+    agentsApi.fetchSessionAgents.mockResolvedValue([rosterAgent()]);
+    render(<SessionChatView sessionId="s_1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Agent settings/i }));
+    await userEvent.click(screen.getByLabelText(/Hide untagged tools/));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(agentsApi.patchAgentAssignments).toHaveBeenCalledWith('a1', {
+      tools_default_searchable: true,
+    });
   });
 });

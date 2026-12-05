@@ -35,3 +35,19 @@ def test_unknown_adapter_lists_known_names() -> None:
     assert err.name == "pgvector"
     assert err.known == ["sqlite"]
     assert "sqlite" in str(err)
+
+
+def test_agent_not_found_error_message():
+    from octave.db.errors import AgentNotFoundError
+
+    exc = AgentNotFoundError("a_1")
+    assert "a_1" in str(exc)
+    assert isinstance(exc, DbError)
+
+
+def test_agent_assignments_invalid_error_message():
+    from octave.db.errors import AgentAssignmentsInvalidError
+
+    exc = AgentAssignmentsInvalidError("bad tag")
+    assert "bad tag" in str(exc)
+    assert isinstance(exc, DbError)

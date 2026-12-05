@@ -3,6 +3,13 @@ import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
 import type { TranscriptMessage, ToolCallResult } from '../lib/api/sessions';
+import {
+  fetchSessionAgents,
+  listAgents,
+  setSessionAgent,
+  type AgentDefinition,
+  type SessionAgent,
+} from '../lib/api/agents';
 import { fetchFleetTools } from '../lib/api/mcpTools';
 import type { FleetTool } from '../lib/api/mcpTools';
 import { useSessionSocket, type FrameSink, type SocketFrame } from '../lib/api/useSessionSocket';
@@ -12,7 +19,7 @@ import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { ToolCallModal } from '../components/chat/ToolCallModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { useConversations } from '../lib/api/useConversations';
-import { Button } from '../components/ui';
+import { Badge, Button, Select } from '../components/ui';
 import styles from './SessionChatView.module.css';
 
 type LoadState = 'loading' | 'ready' | 'error';
@@ -66,6 +73,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // !tool autocomplete fleet snapshot + open modal (issue #113).
   const [fleetTools, setFleetTools] = useState<FleetTool[]>([]);
   const [modalTool, setModalTool] = useState<FleetTool | null>(null);
+  // Agent selection (issue #187): the picker is active while the transcript
+  // is empty AND the roster has no instances; once one exists the chat is
+  // locked to its roster and a read-only chip names the serving agent.
+  const [agentDefs, setAgentDefs] = useState<AgentDefinition[]>([]);
+  const [roster, setRoster] = useState<SessionAgent[]>([]);
+  const [chosenAgentId, setChosenAgentId] = useState<string | null>(null);
+  const [agentChoiceError, setAgentChoiceError] = useState<string | null>(null);
   // Guards against out-of-order responses and setState-after-unmount when
   // the sessionId changes mid-flight.
   const requestRef = useRef(0);
@@ -109,6 +123,31 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     hasOpenedRef.current = false;
     loadLatest();
   }, [loadLatest]);
+
+  // Agent picker data (issue #187): definitions once; the roster refetches
+  // on open and after each turn settles, closing the join-spawn race (the
+  // roster was previously fetched once on open, before spawn-on-first-
+  // message). Failure degrades to an empty list rather than blocking chat.
+  const refreshRoster = useCallback(() => {
+    fetchSessionAgents(sessionId)
+      .then(setRoster)
+      .catch(() => setRoster([]));
+  }, [sessionId]);
+  useEffect(() => {
+    setChosenAgentId(null);
+    setAgentChoiceError(null);
+    let cancelled = false;
+    listAgents()
+      .then((defs) => {
+        if (!cancelled) setAgentDefs(defs.filter((d) => d.status === 'active'));
+      })
+      .catch(() => {
+        if (!cancelled) setAgentDefs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, refreshRoster]);
 
   // Fleet snapshot for the composer autocomplete (issue #113): one request
   // per chat open; failure degrades to no suggestions rather than blocking.
@@ -215,6 +254,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       if (frame.kind === 'assistant_message') {
         setAwaitingReply(false);
         setProvisional((p) => ({ ...p, thinking: '', text: '' })); // reconcile: committed row wins (Decision 5)
+        // The turn spawned the roster (join-spawn race, issue #187): settle
+        // the locked chip now that the spawn has definitely happened.
+        refreshRosterRef.current?.();
       }
       if (messagesRef.current.some((m) => m.seq === frame.seq)) return; // dedupe
       applyMessages((prev) =>
@@ -243,6 +285,10 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     },
     [applyMessages]
   );
+  const refreshRosterRef = useRef(refreshRoster);
+  useEffect(() => {
+    refreshRosterRef.current = refreshRoster;
+  }, [refreshRoster]);
 
   // POST response appends the committed card immediately; the hub echo
   // dedupes by seq (issue #113).
@@ -286,8 +332,21 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     if (status === 'open') {
       if (hasOpenedRef.current && was !== 'open') loadLatest();
       hasOpenedRef.current = true;
+      // (Re)settle the agent roster on every open (issue #187).
+      refreshRoster();
     }
-  }, [status, loadLatest]);
+  }, [status, loadLatest, refreshRoster]);
+
+  const handleAgentChange = useCallback(
+    (value: string) => {
+      setAgentChoiceError(null);
+      setChosenAgentId(value);
+      void setSessionAgent(sessionId, value).catch(() => {
+        setAgentChoiceError("Couldn't set the agent. Try again.");
+      });
+    },
+    [sessionId]
+  );
 
   const handleSend = useCallback(
     (text: string) => {
@@ -313,6 +372,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     },
     [navigate, sessionId]
   );
+
+  // Prefill the picker from the session's stored choice (issue #187): the
+  // conversation list carries sessions.agent_id once loaded.
+  useEffect(() => {
+    const stored = conversations.sessions.find((s) => s.id === sessionId)?.agent_id;
+    if (stored) setChosenAgentId(stored);
+  }, [sessionId, conversations.sessions]);
 
   const handleNew = useCallback(() => {
     void conversations.create().then((id) => {
@@ -368,6 +434,11 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         )}
         {state === 'ready' && (
           <>
+            {roster.length > 0 && (
+              <div className={styles.agentHeader} role="status">
+                <Badge tone="accent">🤖 {roster[0].agent_name}</Badge>
+              </div>
+            )}
             {prevCursor !== null && (
               <div className={styles.loadMore}>
                 <Button variant="ghost" size="sm" onClick={loadOlder} disabled={prepending}>
@@ -411,6 +482,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               </div>
             )}
             <div className={styles.composerArea}>
+              {messages.length === 0 && roster.length === 0 && (
+                <div className={styles.agentPicker}>
+                  <label htmlFor="chat-agent-select">Agent</label>
+                  <Select
+                    id="chat-agent-select"
+                    value={chosenAgentId ?? undefined}
+                    placeholder="Default (Octave)"
+                    options={agentDefs.map((d) => ({ value: d.id, label: d.name }))}
+                    onValueChange={handleAgentChange}
+                  />
+                  {agentChoiceError && (
+                    <p className={styles.inlineError} role="alert">
+                      {agentChoiceError}
+                    </p>
+                  )}
+                </div>
+              )}
               <ChatInput
                 onSend={handleSend}
                 disabled={status !== 'open'}

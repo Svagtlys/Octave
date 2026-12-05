@@ -11,7 +11,11 @@ import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { ToolCallModal } from '../components/chat/ToolCallModal';
 import { ConversationList } from '../components/chat/ConversationList';
+import { AgentSettingsModal } from '../components/chat/AgentSettingsModal';
 import { useConversations } from '../lib/api/useConversations';
+import { fetchSessionAgents, patchAgentAssignments } from '../lib/api/agents';
+import type { SessionAgent } from '../lib/api/agents';
+import { useAuth } from '../lib/auth/useAuth';
 import { Button } from '../components/ui';
 import styles from './SessionChatView.module.css';
 
@@ -72,6 +76,11 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // Ref mirror of the transcript so the WS frame sink never sees a stale
   // closure (the hook installs the sink once per connection).
   const messagesRef = useRef<TranscriptMessage[]>([]);
+  // Agent roster + settings modal (issue #184).
+  const [roster, setRoster] = useState<SessionAgent[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const rosterRef = useRef(0);
+  const { user } = useAuth();
 
   const applyMessages = useCallback(
     (updater: (prev: TranscriptMessage[]) => TranscriptMessage[]) => {
@@ -109,6 +118,22 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     hasOpenedRef.current = false;
     loadLatest();
   }, [loadLatest]);
+
+  // Agent roster for the settings surface (issue #184): one fetch per chat
+  // open; failure degrades to no gear rather than blocking the transcript.
+  useEffect(() => {
+    const requestId = ++rosterRef.current;
+    fetchSessionAgents(sessionId)
+      .then((agents) => {
+        if (rosterRef.current === requestId) setRoster(agents);
+      })
+      .catch(() => {
+        // Non-fatal: chat works without the settings affordance.
+        if (rosterRef.current === requestId) setRoster([]);
+      });
+  }, [sessionId]);
+
+  const servingAgent = roster.find((a) => a.instance_status === 'idle') ?? roster[0] ?? null;
 
   // Fleet snapshot for the composer autocomplete (issue #113): one request
   // per chat open; failure degrades to no suggestions rather than blocking.
@@ -353,6 +378,40 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         />
       </div>
       <div className={styles.chatColumn}>
+        {servingAgent && (
+          <div className={styles.chatHeader}>
+            <span className={styles.chatHeaderAgent}>{servingAgent.agent_name}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Agent settings"
+              title={
+                user?.role === 'owner' ? 'Agent settings' : 'Agent settings (owner only)'
+              }
+              disabled={user?.role !== 'owner'}
+              onClick={() => setSettingsOpen(true)}
+            >
+              ⚙ Settings
+            </Button>
+          </div>
+        )}
+        {servingAgent && settingsOpen && (
+          <AgentSettingsModal
+            agent={servingAgent}
+            onClose={() => setSettingsOpen(false)}
+            onSave={async (patchBody) => {
+              await patchAgentAssignments(servingAgent.agent_id, patchBody);
+              // Reflect saved values immediately.
+              setRoster((prev) =>
+                prev.map((a) =>
+                  a.agent_id === servingAgent.agent_id
+                    ? { ...a, assignments: { ...a.assignments, ...patchBody } }
+                    : a,
+                ),
+              );
+            }}
+          />
+        )}
         {state === 'loading' && (
           <p className={styles.status} role="status">
             Loading transcript…

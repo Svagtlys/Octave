@@ -9,6 +9,8 @@ boundary. Same fail-loud philosophy as ``octave.inference.errors`` and
 from collections.abc import Iterable
 
 __all__ = [
+    "AgentAssignmentsInvalidError",
+    "AgentNotFoundError",
     "DbAdapterLoadError",
     "DbAdapterRegistrationError",
     "DbConfigError",
@@ -76,3 +78,20 @@ class UnknownDbAdapterError(DbError):
         self.name = name
         self.known = sorted(known)
         super().__init__(f"unknown db adapter {name!r}; known adapters: {self.known}")
+
+
+class AgentNotFoundError(DbError):
+    """No ``agents`` row with the requested id."""
+
+    def __init__(self, agent_id: str) -> None:
+        super().__init__(f"agent {agent_id!r} not found")
+        self.agent_id = agent_id
+
+
+class AgentAssignmentsInvalidError(DbError):
+    """Merged ``agents.assignments`` JSON fails ``AgentAssignments``
+    validation (issue #184). The route maps this to 422; it is not a
+    data-integrity bug like the DbError 500s, so routes must catch it."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(f"invalid agent assignments: {detail}")

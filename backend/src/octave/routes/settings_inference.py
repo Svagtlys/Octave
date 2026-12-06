@@ -23,9 +23,11 @@ from octave.inference.config import AdapterConfig, InferenceSettings
 from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
 from octave.inference.errors import (
     AdapterError,
+    ModelTagConfigMissing,
     ModelTagInUse,
     ModelTagInvalidName,
     ModelTagNameTaken,
+    ModelTagUndefined,
 )
 from octave.inference.registry import default_registry
 from octave.inference.tagging import MODEL_TAG_NAME_PATTERN, ModelTagStore
@@ -288,3 +290,33 @@ async def delete_model_tag(
     if not deleted:
         raise HTTPException(status_code=404, detail="model tag not found")
     await session.commit()
+
+
+class AssignTagsRequest(BaseModel):
+    tags: list[str] = Field(default_factory=list)
+
+
+class AssignTagsResponse(BaseModel):
+    model_id: str
+    tags: list[str]
+
+
+@router.put("/tags/assignments/{model_id}")
+async def put_model_tag_assignments(
+    model_id: str,
+    body: AssignTagsRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+) -> AssignTagsResponse:
+    """Full replacement of one model's tags (empty clears). Undefined tags →
+    422; no saved config → 409 (the store refuses to auto-create the row)."""
+    store = ModelTagStore(session)
+    try:
+        await store.assign_tags(model_id=model_id, tags=body.tags)
+    except (ModelTagInvalidName, ModelTagUndefined) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelTagConfigMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await session.commit()
+    tags = sorted(await store.tags_for(model_id=model_id))
+    return AssignTagsResponse(model_id=model_id, tags=tags)

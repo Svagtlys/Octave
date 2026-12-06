@@ -238,3 +238,24 @@ async def create_model_tag(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await session.commit()
     return ModelTagDefResponse(name=row.name, description=row.description)
+
+
+class UpdateTagRequest(BaseModel):
+    description: str | None = None
+
+
+@router.patch("/tags/{name}")
+async def update_model_tag(
+    name: str,
+    body: UpdateTagRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+) -> ModelTagDefResponse:
+    """Description-only edit (no rename — spec #14 D2). Absent name → 404."""
+    row = await ModelTagStore(session).update_tag_def(
+        name, description=body.description
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="model tag not found")
+    await session.commit()
+    return ModelTagDefResponse(name=row.name, description=row.description)

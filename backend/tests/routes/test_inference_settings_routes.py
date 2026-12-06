@@ -462,3 +462,38 @@ async def test_tags_create_bad_name_is_422(app_and_factory) -> None:
             "/api/settings/inference/tags", json={"name": "Bad Name!"}
         )
     assert response.status_code == 422
+
+
+async def test_tags_update_description(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding", "old")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.patch(
+            "/api/settings/inference/tags/coding",
+            json={"description": "new guidance"},
+        )
+    assert response.status_code == 200
+    assert response.json() == {"name": "coding", "description": "new guidance"}
+
+
+async def test_tags_update_unknown_is_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.patch(
+            "/api/settings/inference/tags/nope", json={"description": "x"}
+        )
+    assert response.status_code == 404
+
+
+async def test_tags_update_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.patch(
+            "/api/settings/inference/tags/coding", json={"description": "x"}
+        )
+    assert response.status_code == 403

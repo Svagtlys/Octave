@@ -1,4 +1,4 @@
-// Shared styles for the Model Tags card and its editors (issue #188).
+/* Shared styles for the Model Tags card and its editors (issue #188). */
 .card {
   display: flex;
   flex-direction: column;

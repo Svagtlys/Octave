@@ -418,3 +418,47 @@ async def test_tags_get_member_can_read(app_and_factory) -> None:
     async with await _client(app) as client:
         await _login(client, "bob")
         assert (await client.get("/api/settings/inference/tags")).status_code == 200
+
+
+async def test_tags_create_owner(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/settings/inference/tags",
+            json={"name": "coding", "description": "Code generation"},
+        )
+    assert response.status_code == 201
+    assert response.json() == {"name": "coding", "description": "Code generation"}
+
+
+async def test_tags_create_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.post(
+            "/api/settings/inference/tags", json={"name": "coding"}
+        )
+    assert response.status_code == 403
+
+
+async def test_tags_create_duplicate_is_409(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/settings/inference/tags", json={"name": "coding"}
+        )
+    assert response.status_code == 409
+
+
+async def test_tags_create_bad_name_is_422(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/settings/inference/tags", json={"name": "Bad Name!"}
+        )
+    assert response.status_code == 422

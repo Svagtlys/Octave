@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user, require_owner
@@ -21,9 +21,13 @@ from octave.db.deps import get_db_session
 from octave.db.models import User
 from octave.inference.config import AdapterConfig, InferenceSettings
 from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
-from octave.inference.errors import AdapterError
+from octave.inference.errors import (
+    AdapterError,
+    ModelTagInvalidName,
+    ModelTagNameTaken,
+)
 from octave.inference.registry import default_registry
-from octave.inference.tagging import ModelTagStore
+from octave.inference.tagging import MODEL_TAG_NAME_PATTERN, ModelTagStore
 
 __all__ = ["router"]
 
@@ -209,3 +213,28 @@ async def get_model_tags(
         assignments=assignments,
         config_saved=config_saved,
     )
+
+
+class CreateTagRequest(BaseModel):
+    name: str = Field(pattern=MODEL_TAG_NAME_PATTERN)
+    description: str | None = None
+
+
+@router.post("/tags", status_code=201)
+async def create_model_tag(
+    body: CreateTagRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+) -> ModelTagDefResponse:
+    """Register one tag. Name pattern enforced by the request model (422 before
+    the store); duplicate name is a 409."""
+    try:
+        row = await ModelTagStore(session).create_tag_def(
+            name=body.name, description=body.description
+        )
+    except ModelTagNameTaken as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ModelTagInvalidName as exc:  # defence in depth; pattern pre-validates
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await session.commit()
+    return ModelTagDefResponse(name=row.name, description=row.description)

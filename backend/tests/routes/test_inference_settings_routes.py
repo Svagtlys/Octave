@@ -497,3 +497,60 @@ async def test_tags_update_member_is_403(app_and_factory) -> None:
             "/api/settings/inference/tags/coding", json={"description": "x"}
         )
     assert response.status_code == 403
+
+
+async def test_tags_delete_owner(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete("/api/settings/inference/tags/coding")
+    assert response.status_code == 204
+
+
+async def test_tags_delete_unknown_is_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete("/api/settings/inference/tags/nope")
+    assert response.status_code == 404
+
+
+async def test_tags_delete_in_use_is_409_with_model_ids(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _seed_assignment(factory, "llama3.1", ["coding"])
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete("/api/settings/inference/tags/coding")
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["error"] == "ModelTagInUse"
+    assert detail["model_ids"] == ["llama3.1"]
+
+
+async def test_tags_delete_force_strips_assignments(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _seed_assignment(factory, "llama3.1", ["coding"])
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete(
+            "/api/settings/inference/tags/coding", params={"force": True}
+        )
+        assert response.status_code == 204
+        after = await client.get("/api/settings/inference/tags")
+    assert after.json()["tags"] == []
+    assert after.json()["assignments"] == {}
+
+
+async def test_tags_delete_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.delete("/api/settings/inference/tags/coding")
+    assert response.status_code == 403

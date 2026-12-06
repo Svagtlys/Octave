@@ -23,6 +23,7 @@ from octave.inference.config import AdapterConfig, InferenceSettings
 from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
 from octave.inference.errors import (
     AdapterError,
+    ModelTagInUse,
     ModelTagInvalidName,
     ModelTagNameTaken,
 )
@@ -259,3 +260,31 @@ async def update_model_tag(
         raise HTTPException(status_code=404, detail="model tag not found")
     await session.commit()
     return ModelTagDefResponse(name=row.name, description=row.description)
+
+
+@router.delete("/tags/{name}", status_code=204)
+async def delete_model_tag(
+    name: str,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+    force: bool = False,
+) -> None:
+    """Delete a definition. Referenced + no force → 409 with the offending
+    ``model_ids`` (confirm-and-force flow, spec D4). Absent name → 404.
+
+    ``force`` is a query param (declared last so the dependency params keep
+    Python's non-default-before-default ordering)."""
+    try:
+        deleted = await ModelTagStore(session).delete_tag_def(name, force=force)
+    except ModelTagInUse as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "ModelTagInUse",
+                "detail": str(exc),
+                "model_ids": list(exc.model_ids),
+            },
+        ) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="model tag not found")
+    await session.commit()

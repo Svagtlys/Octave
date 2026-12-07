@@ -10,15 +10,18 @@ Routes own commits (deps compose ``get_db_session``).
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, HttpUrl
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user, require_owner
 from octave.db.deps import get_db_session
 from octave.db.models import User
+from octave.inference.adapter import InferenceAdapter
 from octave.inference.config import AdapterConfig, InferenceSettings
 from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
 from octave.inference.errors import (
@@ -29,12 +32,15 @@ from octave.inference.errors import (
     ModelTagNameTaken,
     ModelTagUndefined,
 )
+from octave.inference.probe import ProbeReport, probe_model_tags
 from octave.inference.registry import default_registry
 from octave.inference.tagging import MODEL_TAG_NAME_PATTERN, ModelTagStore
 
 __all__ = ["router"]
 
 router = APIRouter(prefix="/settings/inference", tags=["settings"])
+
+logger = logging.getLogger(__name__)
 
 
 class InferenceConfigResponse(BaseModel):
@@ -56,6 +62,8 @@ class ModelOption(BaseModel):
 
 class ModelListResponse(BaseModel):
     models: list[ModelOption]
+    tags_probed: bool = False
+    tags_derived_for: int = 0
 
 
 class UpdateInferenceConfigRequest(BaseModel):
@@ -64,6 +72,11 @@ class UpdateInferenceConfigRequest(BaseModel):
     default_model: str | None = None
     api_key: str | None = None
     clear_api_key: bool = False
+
+
+class InferenceConfigUpdateResponse(InferenceConfigResponse):
+    tags_probed: bool
+    tags_derived_for: int
 
 
 def _to_response(
@@ -106,7 +119,7 @@ async def list_adapters(
     return AdapterListResponse(adapters=default_registry.names())
 
 
-def _swap_adapter(request: Request, config: AdapterConfig) -> None:
+def _swap_adapter(request: Request, config: AdapterConfig) -> InferenceAdapter:
     """Publish a fresh adapter built from the saved config; RETIRE (never
     close) the previous one — in-flight turns/sockets hold it and must
     finish on their engine. ``inference_lifespan`` closes retired adapters
@@ -121,6 +134,29 @@ def _swap_adapter(request: Request, config: AdapterConfig) -> None:
             retired = []
             request.app.state.inference_adapter_retired = retired
         retired.append(previous)
+    return new_adapter
+
+
+async def _run_probe(
+    request: Request, session: AsyncSession, models: list | None = None
+) -> tuple[bool, int]:
+    """Best-effort capability probe (spec #189 D4): returns
+    ``(tags_probed, tags_derived_for)``. Never raises; partial writes are
+    rolled back. ``models``: reuse a fetched list (refresh path) or fetch
+    through the live adapter (save path)."""
+    adapter = getattr(request.app.state, "inference_adapter", None)
+    if adapter is None:
+        return False, 0
+    try:
+        if models is None:
+            models = await adapter.list_models()
+        report: ProbeReport = await probe_model_tags(models, ModelTagStore(session))
+        await session.commit()
+        return report.ok, report.models_derived
+    except (AdapterError, ModelTagConfigMissing, SQLAlchemyError):
+        await session.rollback()
+        logger.warning("capability probe failed", exc_info=True)
+        return False, 0
 
 
 @router.put("")
@@ -129,11 +165,12 @@ async def put_inference_config(
     request: Request,
     user: Annotated[User, Depends(require_owner)],
     session: AsyncSession = Depends(get_db_session),
-) -> InferenceConfigResponse:
+) -> InferenceConfigUpdateResponse:
     """Save the singleton config and hot-swap the live adapter.
 
     Adapter resolution happens BEFORE the write, so an unknown name can
-    never persist (loud 400, row untouched)."""
+    never persist (loud 400, row untouched). The capability probe runs
+    best-effort after the save: a failed probe never blocks it (spec #189 D4)."""
     try:
         default_registry.resolve(body.adapter)
     except AdapterError as exc:
@@ -147,17 +184,26 @@ async def put_inference_config(
     )
     await session.commit()
     _swap_adapter(request, entry.to_adapter_config())
-    return _to_response(entry, source="db")
+    tags_probed, tags_derived_for = await _run_probe(request, session)
+    return InferenceConfigUpdateResponse(
+        **_to_response(entry, source="db").model_dump(),
+        tags_probed=tags_probed,
+        tags_derived_for=tags_derived_for,
+    )
 
 
 @router.get("/models")
 async def list_inference_models(
     request: Request,
     user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
 ) -> ModelListResponse:
     """Served models from the adapter built from the SAVED config — doubles
     as the connection test. Unreachable engine -> 502 (AdapterError maps at
-    this boundary); no adapter on state -> 503 (summaries precedent)."""
+    this boundary); no adapter on state -> 503 (summaries precedent).
+
+    Read-with-side-effects (spec #189 §3): the fetched list feeds the
+    capability probe before responding — idempotent, owner-only."""
     adapter = getattr(request.app.state, "inference_adapter", None)
     if adapter is None:
         raise HTTPException(
@@ -169,8 +215,11 @@ async def list_inference_models(
         raise HTTPException(
             status_code=502, detail=str(exc) or "engine unreachable"
         ) from exc
+    tags_probed, tags_derived_for = await _run_probe(request, session, models)
     return ModelListResponse(
-        models=[ModelOption(id=m.id, owned_by=m.owned_by) for m in models]
+        models=[ModelOption(id=m.id, owned_by=m.owned_by) for m in models],
+        tags_probed=tags_probed,
+        tags_derived_for=tags_derived_for,
     )
 
 

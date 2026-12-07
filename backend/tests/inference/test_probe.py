@@ -141,7 +141,11 @@ async def test_probe_counts_multiple_models(
     await _seed_config(session_factory)
     async with session_factory() as session:
         report = await probe_model_tags(
-            [_model("m1", VISION), _model("m2", {"supports_tools": True}), _model("m3")],
+            [
+                _model("m1", VISION),
+                _model("m2", {"supports_tools": True}),
+                _model("m3"),
+            ],
             ModelTagStore(session),
         )
         await session.commit()

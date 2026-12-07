@@ -4,22 +4,22 @@ Pure module: no I/O, no session, deterministic. ``derive_model_tags`` reads
 the raw dialect keys the adapter parked in ``ModelInfo.extra`` and maps them
 to the canonical derived-tag vocabulary (spec #189 §2):
 
-| Metadata key(s)                              | Value test                | Tag        |
-|----------------------------------------------|---------------------------|------------|
-| architecture.input_modalities (list),        | contains image / vision   | vision     |
-| architecture.modality (str),                 | equals image / vision     |            |
-| supported_content_types (list)               |                           |            |
-| same modality keys                           | contains / equals audio   | audio      |
-| architecture.output_modalities (list),       | contains image /          | image_gen  |
-| architecture.output_modality (str),          | image_gen / image_        |            |
-| capabilities                                 | generation                |            |
-| capabilities, supports_tools /               | contains tools /          | tools      |
-| function_calling / supports_function_calling | tool_calling /            |            |
-| (boolean true)                               | function_calling, or true |            |
-| capabilities, supports_thinking / thinking   | contains thinking /       | thinking   |
-| (boolean true)                               | reasoning, or true        |            |
-| capabilities, object / model_type            | contains embedding,       | embedding  |
-|                                              | or equals embedding       |            |
+| Metadata keys                    | Value test                | Tag       |
+|----------------------------------|---------------------------|-----------|
+| architecture.input_modalities,   | contains image / vision   | vision    |
+| architecture.modality,           | equals image / vision     |           |
+| supported_content_types          |                           |           |
+| same modality keys               | contains / equals audio   | audio     |
+| architecture.output_modalities,  | contains image /          | image_gen |
+| architecture.output_modality,    | image_gen / image_        |           |
+| capabilities                     | generation                |           |
+| capabilities, supports_tools,    | contains tools /          | tools     |
+| function_calling,                | tool_calling /            |           |
+| supports_function_calling (bool) | function_calling, or true |           |
+| capabilities, supports_thinking, | contains thinking /       | thinking  |
+| thinking (boolean true)          | reasoning, or true        |           |
+| capabilities, object,            | contains embedding, or    | embedding |
+| model_type                       | equals embedding          |           |
 
 Keys are matched case-insensitively. Unrecognized keys and values are
 ignored, never raised on. Model-name heuristics are out of scope (false

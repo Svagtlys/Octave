@@ -69,6 +69,7 @@ export default function SettingsView() {
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [probeNote, setProbeNote] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,6 +139,13 @@ export default function SettingsView() {
       setForm((f) => ({ ...f, apiKey: '', clearApiKey: false }));
       setKeySet(res.api_key_set);
       setSaveState('saved');
+      setProbeNote(
+        res.tags_probed
+          ? res.tags_derived_for > 0
+            ? `Derived tags for ${res.tags_derived_for} model${res.tags_derived_for === 1 ? '' : 's'}.`
+            : null
+          : "Couldn't derive tags from the engine."
+      );
     } catch (err) {
       setSaveMessage(describeError(err, 'save settings'));
       setSaveState('error');
@@ -148,10 +156,16 @@ export default function SettingsView() {
     setModelsState('loading');
     setModelsMessage(null);
     try {
-      const list = await fetchInferenceModels();
-      setModels(list);
+      const res = await fetchInferenceModels();
+      setModels(res.models);
       setModelsState('ready');
-      setModelsMessage(`Connected — ${list.length} model${list.length === 1 ? '' : 's'} found.`);
+      const base = `Connected — ${res.models.length} model${res.models.length === 1 ? '' : 's'} found.`;
+      const probe = res.tags_probed
+        ? res.tags_derived_for > 0
+          ? ` Derived tags for ${res.tags_derived_for} model${res.tags_derived_for === 1 ? '' : 's'}.`
+          : ''
+        : " Couldn't derive tags from the engine.";
+      setModelsMessage(base + probe);
     } catch (err) {
       setModelsState('error');
       setModelsMessage(describeError(err, 'reach the engine'));
@@ -277,6 +291,11 @@ export default function SettingsView() {
                 {saveState === 'saved' && (
                   <span className={styles.success} role="status">
                     Saved — active immediately.
+                  </span>
+                )}
+                {saveState === 'saved' && probeNote !== null && (
+                  <span className={styles.status} role="status">
+                    {probeNote}
                   </span>
                 )}
                 {saveState === 'error' && (

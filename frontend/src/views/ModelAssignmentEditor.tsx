@@ -25,13 +25,24 @@ export default function ModelAssignmentEditor({
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [message, setMessage] = useState<string | null>(null);
+  const [probeNote, setProbeNote] = useState<string | null>(null);
 
   const onFetch = async () => {
     setState('loading');
     setMessage(null);
+    setProbeNote(null);
     try {
-      setModels(await fetchInferenceModels());
+      const res = await fetchInferenceModels();
+      setModels(res.models);
       setState('ready');
+      if (!res.tags_probed) {
+        setProbeNote("Couldn't derive tags from the engine.");
+      } else if (res.tags_derived_for > 0) {
+        setProbeNote(
+          `Derived tags for ${res.tags_derived_for} model${res.tags_derived_for === 1 ? '' : 's'}.`
+        );
+        onChanged();
+      }
     } catch {
       setState('error');
       setMessage("Couldn't reach the engine.");
@@ -61,6 +72,11 @@ export default function ModelAssignmentEditor({
       {message !== null && (
         <p className={styles.errorText} role="alert">
           {message}
+        </p>
+      )}
+      {probeNote !== null && (
+        <p className={styles.status} role="status">
+          {probeNote}
         </p>
       )}
       {state === 'ready' && models !== null && models.length === 0 && (

@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user, require_owner
@@ -21,8 +21,16 @@ from octave.db.deps import get_db_session
 from octave.db.models import User
 from octave.inference.config import AdapterConfig, InferenceSettings
 from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
-from octave.inference.errors import AdapterError
+from octave.inference.errors import (
+    AdapterError,
+    ModelTagConfigMissing,
+    ModelTagInUse,
+    ModelTagInvalidName,
+    ModelTagNameTaken,
+    ModelTagUndefined,
+)
 from octave.inference.registry import default_registry
+from octave.inference.tagging import MODEL_TAG_NAME_PATTERN, ModelTagStore
 
 __all__ = ["router"]
 
@@ -164,3 +172,151 @@ async def list_inference_models(
     return ModelListResponse(
         models=[ModelOption(id=m.id, owned_by=m.owned_by) for m in models]
     )
+
+
+# -- model tags (issue #188) --------------------------------------------------
+
+
+class ModelTagDefResponse(BaseModel):
+    name: str
+    description: str | None
+
+
+class TagRegistryResponse(BaseModel):
+    tags: list[ModelTagDefResponse]
+    assignments: dict[str, list[str]]
+    config_saved: bool
+
+
+async def _assignments_map(store: ModelTagStore) -> dict[str, list[str]]:
+    """Stored ``{model_id: [tags]}`` map, read via the store's public surface."""
+    result: dict[str, list[str]] = {}
+    for model_id in await store.models_by_tag():
+        result[model_id] = sorted(await store.tags_for(model_id=model_id))
+    return result
+
+
+@router.get("/tags")
+async def get_model_tags(
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> TagRegistryResponse:
+    """Tag registry + stored assignment map + whether a config row exists.
+
+    Read paths never raise: a missing config yields an empty assignment map and
+    ``config_saved: false`` (writes need a saved config — spec #14 §2)."""
+    store = ModelTagStore(session)
+    defs = await store.list_tag_defs()
+    assignments = await _assignments_map(store)
+    config_saved = await InferenceConfigStore(session).get() is not None
+    return TagRegistryResponse(
+        tags=[
+            ModelTagDefResponse(name=d.name, description=d.description) for d in defs
+        ],
+        assignments=assignments,
+        config_saved=config_saved,
+    )
+
+
+class CreateTagRequest(BaseModel):
+    name: str = Field(pattern=MODEL_TAG_NAME_PATTERN)
+    description: str | None = None
+
+
+@router.post("/tags", status_code=201)
+async def create_model_tag(
+    body: CreateTagRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+) -> ModelTagDefResponse:
+    """Register one tag. Name pattern enforced by the request model (422 before
+    the store); duplicate name is a 409."""
+    try:
+        row = await ModelTagStore(session).create_tag_def(
+            name=body.name, description=body.description
+        )
+    except ModelTagNameTaken as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ModelTagInvalidName as exc:  # defence in depth; pattern pre-validates
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await session.commit()
+    return ModelTagDefResponse(name=row.name, description=row.description)
+
+
+class UpdateTagRequest(BaseModel):
+    description: str | None = None
+
+
+@router.patch("/tags/{name}")
+async def update_model_tag(
+    name: str,
+    body: UpdateTagRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+) -> ModelTagDefResponse:
+    """Description-only edit (no rename — spec #14 D2). Absent name → 404."""
+    row = await ModelTagStore(session).update_tag_def(
+        name, description=body.description
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="model tag not found")
+    await session.commit()
+    return ModelTagDefResponse(name=row.name, description=row.description)
+
+
+@router.delete("/tags/{name}", status_code=204)
+async def delete_model_tag(
+    name: str,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+    force: bool = False,
+) -> None:
+    """Delete a definition. Referenced + no force → 409 with the offending
+    ``model_ids`` (confirm-and-force flow, spec D4). Absent name → 404.
+
+    ``force`` is a query param (declared last so the dependency params keep
+    Python's non-default-before-default ordering)."""
+    try:
+        deleted = await ModelTagStore(session).delete_tag_def(name, force=force)
+    except ModelTagInUse as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "ModelTagInUse",
+                "detail": str(exc),
+                "model_ids": list(exc.model_ids),
+            },
+        ) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="model tag not found")
+    await session.commit()
+
+
+class AssignTagsRequest(BaseModel):
+    tags: list[str] = Field(default_factory=list)
+
+
+class AssignTagsResponse(BaseModel):
+    model_id: str
+    tags: list[str]
+
+
+@router.put("/tags/assignments/{model_id}")
+async def put_model_tag_assignments(
+    model_id: str,
+    body: AssignTagsRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+) -> AssignTagsResponse:
+    """Full replacement of one model's tags (empty clears). Undefined tags →
+    422; no saved config → 409 (the store refuses to auto-create the row)."""
+    store = ModelTagStore(session)
+    try:
+        await store.assign_tags(model_id=model_id, tags=body.tags)
+    except (ModelTagInvalidName, ModelTagUndefined) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelTagConfigMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await session.commit()
+    tags = sorted(await store.tags_for(model_id=model_id))
+    return AssignTagsResponse(model_id=model_id, tags=tags)

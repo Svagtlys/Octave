@@ -14,6 +14,17 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../src/lib/api/inferenceSettings', () => api);
 
+vi.mock('../src/lib/api/modelTags', () => ({
+  fetchTagRegistry: vi
+    .fn()
+    .mockResolvedValue({ tags: [], assignments: {}, config_saved: false }),
+  createTagDef: vi.fn(),
+  updateTagDescription: vi.fn(),
+  deleteTagDef: vi.fn(),
+  modelIdsFromError: vi.fn(() => []),
+  assignModelTags: vi.fn(),
+}));
+
 const authMocks = vi.hoisted(() => ({ role: 'owner' as 'owner' | 'member' }));
 vi.mock('../src/lib/auth/useAuth', () => ({
   useAuth: () => ({

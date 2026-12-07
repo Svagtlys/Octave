@@ -534,6 +534,36 @@ async def test_list_models_extracts_dialect_context_window() -> None:
     }
 
 
+async def test_list_models_passes_dialect_keys_into_extra() -> None:
+    """Non-standard /v1/models keys land in ModelInfo.extra verbatim; the
+    adapter interprets nothing (lossless translator, issue #189)."""
+    payload = {
+        "object": "list",
+        "data": [
+            {
+                "id": "vision-model",
+                "object": "model",
+                "created": 1,
+                "owned_by": "ollama",
+                "architecture": {"modality": "image"},
+                "supported_content_types": ["image"],
+            },
+            {"id": "plain", "object": "model", "created": 1, "owned_by": "x"},
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    adapter = _adapter(_mock_client(handler))
+    models = await adapter.list_models()
+    await adapter.aclose()
+    by_id = {m.id: m.extra for m in models}
+    assert by_id["vision-model"]["architecture"] == {"modality": "image"}
+    assert by_id["vision-model"]["supported_content_types"] == ["image"]
+    assert by_id["plain"] == {}
+
+
 REASONING_STREAM_CHUNKS = [
     {
         "id": "c",

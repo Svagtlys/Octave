@@ -7,6 +7,7 @@ Base.metadata.create_all, DummyHasher auth, bootstrap owner.
 
 from pathlib import Path
 
+import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -37,6 +38,20 @@ async def app_and_factory(tmp_path: Path):
     app.include_router(settings_inference_router, prefix="/api")
     yield app, factory
     await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _stub_probe(monkeypatch) -> None:
+    """Keep existing tests network-free: the probe would call list_models()
+    on the hot-swapped real adapter. Probe-specific tests re-patch to the
+    real function per test."""
+
+    async def _noop(models, store):
+        from octave.inference.probe import ProbeReport
+
+        return ProbeReport(ok=True, models_derived=0, defs_created=(), error=None)
+
+    monkeypatch.setattr("octave.routes.settings_inference.probe_model_tags", _noop)
 
 
 async def _client(app: FastAPI) -> AsyncClient:
@@ -324,7 +339,9 @@ async def test_models_lists_served_models(app_and_factory) -> None:
         "models": [
             {"id": "llama3.1", "owned_by": "ollama"},
             {"id": "qwen", "owned_by": None},
-        ]
+        ],
+        "tags_probed": True,
+        "tags_derived_for": 0,
     }
 
 
@@ -348,43 +365,381 @@ async def test_models_without_adapter_is_503(app_and_factory) -> None:
     assert response.status_code == 503
 
 
-# -- GET /settings/inference/tags (issue #187) ----------------------------------
+# -- model tags (issue #188) --------------------------------------------------
+
+from octave.inference.config_store import InferenceConfigStore  # noqa: E402
+from octave.inference.tagging import ModelTagStore  # noqa: E402
 
 
-async def test_tags_requires_auth(app_and_factory) -> None:
+async def _seed_config(factory) -> None:
+    async with factory() as session:
+        await InferenceConfigStore(session).upsert(
+            adapter="openai",
+            base_url="http://ollama:11434/v1",
+            default_model="llama3.1",
+            api_key=None,
+            clear_api_key=False,
+        )
+        await session.commit()
+
+
+async def _seed_tag(factory, name: str, description: str | None = None) -> None:
+    async with factory() as session:
+        await ModelTagStore(session).create_tag_def(name=name, description=description)
+        await session.commit()
+
+
+async def _seed_assignment(factory, model_id: str, tags: list[str]) -> None:
+    async with factory() as session:
+        await ModelTagStore(session).assign_tags(model_id=model_id, tags=tags)
+        await session.commit()
+
+
+async def test_tags_get_requires_auth(app_and_factory) -> None:
     app, _ = app_and_factory
     async with await _client(app) as client:
         assert (await client.get("/api/settings/inference/tags")).status_code == 401
 
 
-async def test_tags_lists_definitions(app_and_factory) -> None:
-    app, factory = app_and_factory
-    from octave.inference.tagging import ModelTagStore
-
-    async with factory() as session:
-        await ModelTagStore(session).create_tag_def(
-            name="deep", description="Think hard"
-        )
-        await ModelTagStore(session).create_tag_def(name="quick")
-        await session.commit()
+async def test_tags_get_empty_registry(app_and_factory) -> None:
+    app, _ = app_and_factory
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         response = await client.get("/api/settings/inference/tags")
     assert response.status_code == 200
-    assert response.json() == {
-        "tags": [
-            {"name": "deep", "description": "Think hard"},
-            {"name": "quick", "description": None},
-        ]
-    }
+    assert response.json() == {"tags": [], "assignments": {}, "config_saved": False}
 
 
-async def test_tags_readable_by_member(app_and_factory) -> None:
+async def test_tags_get_populated(app_and_factory) -> None:
     app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding", "Code generation")
+    await _seed_tag(factory, "thinking")
+    await _seed_assignment(factory, "llama3.1", ["coding", "thinking"])
     async with await _client(app) as client:
         await _bootstrap_owner(client)
-        await _make_member(factory)
+        response = await client.get("/api/settings/inference/tags")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["config_saved"] is True
+    assert body["tags"] == [
+        {"name": "coding", "description": "Code generation"},
+        {"name": "thinking", "description": None},
+    ]
+    assert body["assignments"] == {"llama3.1": ["coding", "thinking"]}
+
+
+async def test_tags_get_member_can_read(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _make_member(factory)
+    async with await _client(app) as client:
         await _login(client, "bob")
-        response = await client.get("/api/settings/inference/tags")
+        assert (await client.get("/api/settings/inference/tags")).status_code == 200
+
+
+async def test_tags_create_owner(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/settings/inference/tags",
+            json={"name": "coding", "description": "Code generation"},
+        )
+    assert response.status_code == 201
+    assert response.json() == {"name": "coding", "description": "Code generation"}
+
+
+async def test_tags_create_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.post(
+            "/api/settings/inference/tags", json={"name": "coding"}
+        )
+    assert response.status_code == 403
+
+
+async def test_tags_create_duplicate_is_409(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/settings/inference/tags", json={"name": "coding"}
+        )
+    assert response.status_code == 409
+
+
+async def test_tags_create_bad_name_is_422(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.post(
+            "/api/settings/inference/tags", json={"name": "Bad Name!"}
+        )
+    assert response.status_code == 422
+
+
+async def test_tags_update_description(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding", "old")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.patch(
+            "/api/settings/inference/tags/coding",
+            json={"description": "new guidance"},
+        )
     assert response.status_code == 200
-    assert response.json() == {"tags": []}
+    assert response.json() == {"name": "coding", "description": "new guidance"}
+
+
+async def test_tags_update_unknown_is_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.patch(
+            "/api/settings/inference/tags/nope", json={"description": "x"}
+        )
+    assert response.status_code == 404
+
+
+async def test_tags_update_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.patch(
+            "/api/settings/inference/tags/coding", json={"description": "x"}
+        )
+    assert response.status_code == 403
+
+
+async def test_tags_delete_owner(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete("/api/settings/inference/tags/coding")
+    assert response.status_code == 204
+
+
+async def test_tags_delete_unknown_is_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete("/api/settings/inference/tags/nope")
+    assert response.status_code == 404
+
+
+async def test_tags_delete_in_use_is_409_with_model_ids(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _seed_assignment(factory, "llama3.1", ["coding"])
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete("/api/settings/inference/tags/coding")
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["error"] == "ModelTagInUse"
+    assert detail["model_ids"] == ["llama3.1"]
+
+
+async def test_tags_delete_force_strips_assignments(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _seed_assignment(factory, "llama3.1", ["coding"])
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.delete(
+            "/api/settings/inference/tags/coding", params={"force": True}
+        )
+        assert response.status_code == 204
+        after = await client.get("/api/settings/inference/tags")
+    assert after.json()["tags"] == []
+    assert after.json()["assignments"] == {}
+
+
+async def test_tags_delete_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.delete("/api/settings/inference/tags/coding")
+    assert response.status_code == 403
+
+
+async def test_tags_assign_owner(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _seed_tag(factory, "thinking")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1",
+            json={"tags": ["coding", "thinking"]},
+        )
+    assert response.status_code == 200
+    assert response.json() == {"model_id": "llama3.1", "tags": ["coding", "thinking"]}
+
+
+async def test_tags_assign_full_replacement_then_clear(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _seed_tag(factory, "thinking")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1",
+            json={"tags": ["coding", "thinking"]},
+        )
+        replaced = await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1",
+            json={"tags": ["thinking"]},
+        )
+        assert replaced.json() == {"model_id": "llama3.1", "tags": ["thinking"]}
+        cleared = await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1", json={"tags": []}
+        )
+        assert cleared.json() == {"model_id": "llama3.1", "tags": []}
+        after = await client.get("/api/settings/inference/tags")
+    assert after.json()["assignments"] == {}
+
+
+async def test_tags_assign_undefined_tag_is_422(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1",
+            json={"tags": ["ghost"]},
+        )
+    assert response.status_code == 422
+
+
+async def test_tags_assign_without_config_is_409(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_tag(factory, "coding")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1",
+            json={"tags": ["coding"]},
+        )
+    assert response.status_code == 409
+
+
+async def test_tags_assign_member_is_403(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    await _seed_tag(factory, "coding")
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.put(
+            "/api/settings/inference/tags/assignments/llama3.1",
+            json={"tags": ["coding"]},
+        )
+    assert response.status_code == 403
+
+
+# --- capability probe (issue #189) -------------------------------------------
+
+from octave.inference.probe import probe_model_tags as real_probe  # noqa: E402
+
+
+async def test_put_probes_and_reports_derivation(app_and_factory, monkeypatch) -> None:
+    app, _ = app_and_factory
+    from octave.inference import default_registry
+
+    monkeypatch.setattr(
+        "octave.routes.settings_inference.probe_model_tags", real_probe
+    )
+    monkeypatch.setattr(
+        default_registry,
+        "create",
+        lambda cfg: _ModelsAdapter(
+            [ModelInfo(id="v-model", extra={"architecture": {"modality": "image"}})]
+        ),
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "openai", "base_url": "http://e.test/v1"},
+        )
+        tags = await client.get("/api/settings/inference/tags")
+    assert response.status_code == 200
+    assert response.json()["tags_probed"] is True
+    assert response.json()["tags_derived_for"] == 1
+    assert tags.json()["assignments"] == {"v-model": ["vision"]}
+    assert {t["name"] for t in tags.json()["tags"]} == {"vision"}
+
+
+async def test_put_probe_failure_still_saves(app_and_factory, monkeypatch) -> None:
+    app, factory = app_and_factory
+    from octave.inference import default_registry
+
+    monkeypatch.setattr(
+        default_registry,
+        "create",
+        lambda cfg: _ModelsAdapter(AdapterConnectionError("refused")),
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/settings/inference",
+            json={"adapter": "openai", "base_url": "http://e.test/v1"},
+        )
+    assert response.status_code == 200  # D4: the probe never blocks the save
+    assert response.json()["tags_probed"] is False
+    assert response.json()["tags_derived_for"] == 0
+    async with factory() as session:
+        entry = await InferenceConfigStore(session).get()
+    assert entry is not None and entry.base_url == "http://e.test/v1"
+
+
+async def test_models_probe_assignments_visible(app_and_factory, monkeypatch) -> None:
+    app, factory = app_and_factory
+    await _seed_config(factory)
+    monkeypatch.setattr(
+        "octave.routes.settings_inference.probe_model_tags", real_probe
+    )
+    app.state.inference_adapter = _ModelsAdapter(
+        [ModelInfo(id="llama3.1", extra={"architecture": {"modality": "image"}})]
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/models")
+        tags = await client.get("/api/settings/inference/tags")
+    assert response.status_code == 200
+    assert response.json()["tags_probed"] is True
+    assert response.json()["tags_derived_for"] == 1
+    assert tags.json()["assignments"] == {"llama3.1": ["vision"]}
+
+
+async def test_models_probe_write_failure_still_lists(
+    app_and_factory, monkeypatch
+) -> None:
+    from sqlalchemy.exc import SQLAlchemyError
+
+    app, _ = app_and_factory
+
+    async def _boom(models, store):
+        raise SQLAlchemyError("write failed")
+
+    monkeypatch.setattr("octave.routes.settings_inference.probe_model_tags", _boom)
+    app.state.inference_adapter = _ModelsAdapter([ModelInfo(id="llama3.1")])
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/models")
+    assert response.status_code == 200
+    assert response.json()["models"] == [{"id": "llama3.1", "owned_by": None}]
+    assert response.json()["tags_probed"] is False

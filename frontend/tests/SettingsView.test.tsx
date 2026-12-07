@@ -14,6 +14,17 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../src/lib/api/inferenceSettings', () => api);
 
+vi.mock('../src/lib/api/modelTags', () => ({
+  fetchTagRegistry: vi
+    .fn()
+    .mockResolvedValue({ tags: [], assignments: {}, config_saved: false }),
+  createTagDef: vi.fn(),
+  updateTagDescription: vi.fn(),
+  deleteTagDef: vi.fn(),
+  modelIdsFromError: vi.fn(() => []),
+  assignModelTags: vi.fn(),
+}));
+
 const authMocks = vi.hoisted(() => ({ role: 'owner' as 'owner' | 'member' }));
 vi.mock('../src/lib/auth/useAuth', () => ({
   useAuth: () => ({
@@ -38,8 +49,16 @@ beforeEach(() => {
   authMocks.role = 'owner';
   api.fetchInferenceSettings.mockResolvedValue(config);
   api.fetchInferenceAdapters.mockResolvedValue(['openai']);
-  api.fetchInferenceModels.mockResolvedValue([]);
-  api.updateInferenceSettings.mockResolvedValue(config);
+  api.fetchInferenceModels.mockResolvedValue({
+    models: [],
+    tags_probed: true,
+    tags_derived_for: 0,
+  });
+  api.updateInferenceSettings.mockResolvedValue({
+    ...config,
+    tags_probed: true,
+    tags_derived_for: 0,
+  });
 });
 
 function renderView() {
@@ -99,10 +118,14 @@ describe('SettingsView', () => {
   });
 
   it('Fetch models reports the served list', async () => {
-    api.fetchInferenceModels.mockResolvedValue([
-      { id: 'llama3.1', owned_by: null },
-      { id: 'qwen', owned_by: null },
-    ]);
+    api.fetchInferenceModels.mockResolvedValue({
+      models: [
+        { id: 'llama3.1', owned_by: null },
+        { id: 'qwen', owned_by: null },
+      ],
+      tags_probed: true,
+      tags_derived_for: 0,
+    });
     renderView();
     await userEvent.click(await screen.findByRole('button', { name: 'Fetch models' }));
     expect(await screen.findByText(/Connected — 2 models found/)).toBeTruthy();

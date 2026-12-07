@@ -146,7 +146,8 @@ class EmbeddingResult(BaseModel):
 class ModelInfo(BaseModel):
     """Minimal model metadata as reported by OpenAI-dialect servers.
 
-    Capability tagging is deliberately out of scope (see spec non-goals).
+    Capability tagging is NOT done here: raw dialect keys ride ``extra``
+    and are interpreted by ``octave.inference.capabilities`` (issue #189).
     """
 
     id: str
@@ -156,3 +157,8 @@ class ModelInfo(BaseModel):
     """Max context tokens, when the server reports it. Not part of the
     OpenAI spec: extracted from dialect extension keys (llama.cpp /
     Ollama spellings) by the OpenAI adapter (issue #36)."""
+
+    extra: dict[str, Any] = Field(default_factory=dict)
+    """Non-standard keys the server reported (the SDK retains them in
+    ``model_extra``). Verbatim passthrough — interpretation belongs to
+    ``capabilities.derive_model_tags`` (issue #189)."""

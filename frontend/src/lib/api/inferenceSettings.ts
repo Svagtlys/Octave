@@ -27,19 +27,31 @@ export interface ModelOption {
   owned_by: string | null;
 }
 
+export interface ModelListResult {
+  models: ModelOption[];
+  tags_probed: boolean;
+  tags_derived_for: number;
+}
+
+export interface ProbeFields {
+  tags_probed: boolean;
+  tags_derived_for: number;
+}
+
+export interface InferenceConfigUpdate extends InferenceConfig, ProbeFields {}
+
 export async function fetchInferenceSettings(): Promise<InferenceConfig> {
   return get<InferenceConfig>('/api/settings/inference');
 }
 
 export async function updateInferenceSettings(
   input: UpdateInferenceConfigInput
-): Promise<InferenceConfig> {
-  return put<InferenceConfig>('/api/settings/inference', input);
+): Promise<InferenceConfigUpdate> {
+  return put<InferenceConfigUpdate>('/api/settings/inference', input);
 }
 
-export async function fetchInferenceModels(): Promise<ModelOption[]> {
-  const res = await get<{ models: ModelOption[] }>('/api/settings/inference/models');
-  return res.models;
+export async function fetchInferenceModels(): Promise<ModelListResult> {
+  return get<ModelListResult>('/api/settings/inference/models');
 }
 
 export async function fetchInferenceAdapters(): Promise<string[]> {

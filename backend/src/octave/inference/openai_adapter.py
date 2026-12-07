@@ -211,6 +211,7 @@ class OpenAIAdapter(InferenceAdapter):
                 created=model.created,
                 owned_by=model.owned_by,
                 context_window=_extract_context_window(model),
+                extra=dict(getattr(model, "model_extra", None) or {}),
             )
             for model in response.data
         ]

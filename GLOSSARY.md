@@ -44,12 +44,25 @@ tool-annotation primitive), "label" (reserved for GitHub triage labels)
 An internal Octave capability annotation on a provider model id (e.g.
 `thinking`, `coding`, `quick`, `embedding`), drawn from a user-defined
 registry (`model_tag_defs`), stored as a `{model_id: [tags]}` map on the
-singleton inference config row. Drives model selection through the
-`tag_lookup` seam (`octave/db/binding.py`); the pick among multiple matches is
-lexicographic-first until the decision-model successor lands (#14 design §9).
+singleton inference config row. Tags originate from the owner or from the
+capability probe (the probe auto-creates missing defs and applies tags
+additively — user deletions hold until the next probe). Drives model
+selection through the `tag_lookup` seam (`octave/db/binding.py`); the pick
+among multiple matches is lexicographic-first until the decision-model
+successor lands (#14 design §9).
 _Avoid_: "capability label" (label is reserved for GitHub triage labels),
 "model capability" (implies engine-reported truth; tags are user assertions —
 a tag on a removed model fails at call time, not at write time)
+
+**Capability probe**:
+The best-effort step, triggered by an owner action (saving the inference
+engine config, or fetching the model list), that derives model tags from
+engine metadata through the documented heuristic map
+(`octave/inference/capabilities.py`) and applies them additively. A failed
+probe never blocks the action that triggered it.
+_Avoid_: "auto-tag" (implies unattended — the probe runs only when the owner
+acts), "capability detection" as truth (the heuristic map is a guess, not a
+guarantee)
 
 **Injected vs searchable tools**:
 The two canonical availability tiers for a capability facing the model.

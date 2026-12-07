@@ -54,13 +54,19 @@ describe('updateInferenceSettings', () => {
 });
 
 describe('fetchInferenceModels', () => {
-  it('unwraps the models envelope', async () => {
+  it('returns the full envelope with probe fields', async () => {
     clientMocks.get.mockResolvedValue({
       models: [{ id: 'm1', owned_by: null }],
+      tags_probed: true,
+      tags_derived_for: 2,
     });
-    const models = await fetchInferenceModels();
+    const res = await fetchInferenceModels();
     expect(clientMocks.get).toHaveBeenCalledWith('/api/settings/inference/models');
-    expect(models).toEqual([{ id: 'm1', owned_by: null }]);
+    expect(res).toEqual({
+      models: [{ id: 'm1', owned_by: null }],
+      tags_probed: true,
+      tags_derived_for: 2,
+    });
   });
 });
 

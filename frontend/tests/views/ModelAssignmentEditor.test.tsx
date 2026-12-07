@@ -24,10 +24,14 @@ const TAGS = [
 
 beforeEach(() => {
   vi.clearAllMocks();
-  modelApi.fetchInferenceModels.mockResolvedValue([
-    { id: 'llama3.1', owned_by: null },
-    { id: 'qwen', owned_by: null },
-  ]);
+  modelApi.fetchInferenceModels.mockResolvedValue({
+    models: [
+      { id: 'llama3.1', owned_by: null },
+      { id: 'qwen', owned_by: null },
+    ],
+    tags_probed: true,
+    tags_derived_for: 0,
+  });
   tagApi.assignModelTags.mockResolvedValue({ model_id: 'llama3.1', tags: [] });
 });
 

@@ -114,6 +114,11 @@ values. `capabilities` denotes a list-or-dict value under any of
 | `capabilities`, boolean keys `supports_tools` / `function_calling` / `supports_function_calling` | list contains `tools` / `tool_calling` / `function_calling`, or boolean true | `tools` |
 | `capabilities`, boolean keys `supports_thinking` / `thinking` | list contains `thinking` / `reasoning`, or boolean true | `thinking` |
 | `capabilities`, keys `object` / `model_type` | list contains `embedding`, or value equals `embedding` | `embedding` |
+| `labels` (list, Lemonade dialect) | contains `tool-calling` | `tools` |
+| `labels` (list) | contains `embeddings` | `embedding` |
+| `labels` (list) | contains `audio-generation` / `tts` / `transcription` | `audio` |
+| `labels` (list) | contains `image` / `edit` | `image_gen` |
+| `labels` (list) | contains `vision` | `vision` |
 
 Rules:
 
@@ -125,6 +130,11 @@ Rules:
 - A model with no recognizable metadata derives zero tags (no write).
 - **Model-name heuristics are out of scope**: field-based only; name guessing
   produces false positives on finetune slugs.
+- Lemonade's `image` label marks image-**producing** models, so it maps to
+  `image_gen` only — never `vision` (the engine spells visual input `vision`).
+  The hyphenated label vocabulary (`tool-calling`, `audio-generation`, …) is
+  Lemonade-specific; hyphens never appear in the generic `capabilities`
+  vocabulary, so the label value sets stay separate (no cross-dialect leakage).
 
 ## §3 Route wiring — `routes/settings_inference.py`
 

@@ -20,10 +20,18 @@ to the canonical derived-tag vocabulary (spec #189 §2):
 | thinking (boolean true)          | reasoning, or true        |           |
 | capabilities, object,            | contains embedding, or    | embedding |
 | model_type                       | equals embedding          |           |
+| labels (list, Lemonade)          | contains tool-calling     | tools     |
+|                                  | embeddings                | embedding |
+|                                  | audio-generation / tts /  | audio     |
+|                                  | transcription             |           |
+|                                  | image / edit              | image_gen |
+|                                  | vision                    | vision    |
 
 Keys are matched case-insensitively. Unrecognized keys and values are
 ignored, never raised on. Model-name heuristics are out of scope (false
-positives on finetune slugs).
+positives on finetune slugs). Lemonade's ``image`` label marks
+image-producing models, so it maps to ``image_gen`` only — never ``vision``
+(visual input is spelled ``vision`` by the engine itself).
 """
 
 from __future__ import annotations
@@ -44,6 +52,13 @@ _AUDIO_VALUES = frozenset({"audio"})
 _IMAGE_GEN_VALUES = frozenset({"image", "image_gen", "image_generation"})
 _TOOLS_VALUES = frozenset({"tools", "tool_calling", "function_calling"})
 _THINKING_VALUES = frozenset({"thinking", "reasoning"})
+
+# Lemonade ``labels`` vocabulary: hyphenated, engine-specific spellings.
+_LABEL_TOOLS_VALUES = frozenset({"tool-calling"})
+_LABEL_EMBEDDING_VALUES = frozenset({"embeddings"})
+_LABEL_AUDIO_VALUES = frozenset({"audio-generation", "tts", "transcription"})
+_LABEL_IMAGE_GEN_VALUES = frozenset({"image", "edit"})
+_LABEL_VISION_VALUES = frozenset({"vision"})
 
 
 def _norm(value: object) -> str:
@@ -96,6 +111,7 @@ def derive_model_tags(model: ModelInfo) -> frozenset[str]:
     modality = _norm(arch.get("modality"))
     out_modality = _norm(arch.get("output_modality"))
     caps = _capability_names(extra)
+    labels = _strings(_get(extra, "labels"))
 
     tags: set[str] = set()
     if (
@@ -118,8 +134,12 @@ def derive_model_tags(model: ModelInfo) -> frozenset[str]:
         or caps & _IMAGE_GEN_VALUES
     ):
         tags.add("image_gen")
-    if caps & _TOOLS_VALUES or _flag(
-        extra, "supports_tools", "function_calling", "supports_function_calling"
+    if (
+        caps & _TOOLS_VALUES
+        or _flag(
+            extra, "supports_tools", "function_calling", "supports_function_calling"
+        )
+        or labels & _LABEL_TOOLS_VALUES
     ):
         tags.add("tools")
     if caps & _THINKING_VALUES or _flag(extra, "supports_thinking", "thinking"):
@@ -128,6 +148,13 @@ def derive_model_tags(model: ModelInfo) -> frozenset[str]:
         "embedding" in caps
         or _norm(_get(extra, "object")) == "embedding"
         or _norm(_get(extra, "model_type")) == "embedding"
+        or labels & _LABEL_EMBEDDING_VALUES
     ):
         tags.add("embedding")
+    if labels & _LABEL_AUDIO_VALUES:
+        tags.add("audio")
+    if labels & _LABEL_IMAGE_GEN_VALUES:
+        tags.add("image_gen")
+    if labels & _LABEL_VISION_VALUES:
+        tags.add("vision")
     return frozenset(tags)

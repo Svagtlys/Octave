@@ -160,3 +160,69 @@ def test_wrong_typed_values_are_ignored_not_raised() -> None:
 
 def test_empty_extra_derives_nothing() -> None:
     assert derive_model_tags(ModelInfo(id="m")) == frozenset()
+
+
+# -- labels (Lemonade dialect, issue #189 follow-up) ----------------------------
+
+
+def test_labels_tool_calling_maps_to_tools() -> None:
+    tags = derive_model_tags(_model({"labels": ["chat", "custom", "tool-calling"]}))
+    assert tags == frozenset({"tools"})
+
+
+def test_labels_embeddings_maps_to_embedding() -> None:
+    tags = derive_model_tags(_model({"labels": ["custom", "embeddings"]}))
+    assert tags == frozenset({"embedding"})
+
+
+def test_labels_audio_generation_maps_to_audio() -> None:
+    tags = derive_model_tags(_model({"labels": ["audio-generation"]}))
+    assert tags == frozenset({"audio"})
+
+
+def test_labels_tts_maps_to_audio() -> None:
+    tags = derive_model_tags(_model({"labels": ["tts"]}))
+    assert tags == frozenset({"audio"})
+
+
+def test_labels_transcription_maps_to_audio() -> None:
+    tags = derive_model_tags(
+        _model({"labels": ["transcription", "realtime-transcription"]})
+    )
+    assert tags == frozenset({"audio"})
+
+
+def test_labels_image_and_edit_map_to_image_gen() -> None:
+    assert derive_model_tags(_model({"labels": ["image", "edit"]})) == frozenset(
+        {"image_gen"}
+    )
+
+
+def test_labels_vision_maps_to_vision() -> None:
+    tags = derive_model_tags(_model({"labels": ["chat", "vision", "tool-calling"]}))
+    assert tags == frozenset({"vision", "tools"})
+
+
+def test_labels_image_alone_does_not_derive_vision() -> None:
+    """Lemonade's ``image`` label marks image-producing models, not visual
+    input — it must not imply ``vision``."""
+    assert derive_model_tags(_model({"labels": ["image"]})) == frozenset({"image_gen"})
+
+
+def test_labels_unrecognized_vocabulary_is_ignored() -> None:
+    tags = derive_model_tags(
+        _model({"labels": ["chat", "custom", "roleplay", "storytelling", "mtp", "hot"]})
+    )
+    assert tags == frozenset()
+
+
+def test_labels_combine_with_other_sources() -> None:
+    tags = derive_model_tags(
+        _model(
+            {
+                "labels": ["chat", "vision", "tool-calling"],
+                "supports_thinking": True,
+            }
+        )
+    )
+    assert tags == frozenset({"vision", "tools", "thinking"})

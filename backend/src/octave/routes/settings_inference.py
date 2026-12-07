@@ -35,6 +35,7 @@ from octave.inference.errors import (
 from octave.inference.probe import ProbeReport, probe_model_tags
 from octave.inference.registry import default_registry
 from octave.inference.tagging import MODEL_TAG_NAME_PATTERN, ModelTagStore
+from octave.inference.types import ModelInfo
 
 __all__ = ["router"]
 
@@ -138,7 +139,7 @@ def _swap_adapter(request: Request, config: AdapterConfig) -> InferenceAdapter:
 
 
 async def _run_probe(
-    request: Request, session: AsyncSession, models: list | None = None
+    request: Request, session: AsyncSession, models: list[ModelInfo] | None = None
 ) -> tuple[bool, int]:
     """Best-effort capability probe (spec #189 D4): returns
     ``(tags_probed, tags_derived_for)``. Never raises; partial writes are

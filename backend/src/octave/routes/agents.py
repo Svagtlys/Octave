@@ -65,13 +65,12 @@ def _validate_tag_list(value: list[str] | None) -> list[str] | None:
 
 class CreateAgentRequest(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    model_tag: str
+    model_tags: list[str] = Field(min_length=1)
 
-    @field_validator("model_tag")
+    @field_validator("model_tags")
     @classmethod
-    def _model_tag_shape(cls, value: str) -> str:
-        _validate_tag_list([value])
-        return value
+    def _model_tag_shape(cls, value: list[str]) -> list[str]:
+        return _validate_tag_list(value) or value
 
 
 class PatchAgentRequest(BaseModel):
@@ -83,7 +82,7 @@ class PatchAgentRequest(BaseModel):
     model_config = {"extra": "ignore"}
 
     name: str | None = Field(default=None, min_length=1, max_length=64)
-    model_tag: str | None = None
+    model_tags: list[str] | None = None
     prompt: str | None = None
     skills: list[str] | None = None
     preference_tags: list[str] | None = None
@@ -92,13 +91,10 @@ class PatchAgentRequest(BaseModel):
     token_budget: int | None = Field(default=None, ge=1)
     tools_default_searchable: bool | None = None
 
-    @field_validator("model_tag")
+    @field_validator("model_tags")
     @classmethod
-    def _model_tag_shape(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        _validate_tag_list([value])
-        return value
+    def _model_tags_shape(cls, value: list[str] | None) -> list[str] | None:
+        return _validate_tag_list(value)
 
     @field_validator("tags", "preference_tags")
     @classmethod
@@ -124,11 +120,12 @@ def _to_response(row: Any) -> AgentResponse:
     )
 
 
-async def _require_known_tag(session: AsyncSession, model_tag: str) -> None:
-    """Spec D3: the binding's capability tag must exist in the tag-def
-    registry; unknown -> 422."""
-    if await ModelTagStore(session).get_tag_def(model_tag) is None:
-        raise HTTPException(status_code=422, detail=f"unknown model tag {model_tag!r}")
+async def _require_known_tags(session: AsyncSession, model_tags: list[str]) -> None:
+    """Spec D3: every capability tag in the binding must exist in the
+    tag-def registry; unknown -> 422."""
+    for tag in model_tags:
+        if await ModelTagStore(session).get_tag_def(tag) is None:
+            raise HTTPException(status_code=422, detail=f"unknown model tag {tag!r}")
 
 
 @router.get("")
@@ -159,12 +156,12 @@ async def create_agent(
     user: Annotated[User, Depends(require_owner)],
     session: AsyncSession = Depends(get_db_session),
 ) -> AgentResponse:
-    """Create one definition bound to a capability tag (spec D3): stored as
-    ``TagModelBinding(kind="tag", tag=…)`` resolved at turn start."""
-    await _require_known_tag(session, body.model_tag)
+    """Create one definition bound to capability tags (spec D3): stored as
+    ``TagModelBinding(kind="tag", tags=[…])`` resolved at turn start."""
+    await _require_known_tags(session, body.model_tags)
     row = await AgentDefinitionStore(session).create(
         name=body.name,
-        model_binding=TagModelBinding(kind="tag", tag=body.model_tag),
+        model_binding=TagModelBinding(kind="tag", tags=body.model_tags),
     )
     await session.commit()
     return _to_response(row)
@@ -183,21 +180,21 @@ async def patch_agent(
     assignments_patch: dict[str, Any] = {
         key: value
         for key, value in body.model_dump(exclude_unset=True).items()
-        if key not in {"name", "model_tag"}
+        if key not in {"name", "model_tags"}
     }
-    model_tag = body.model_tag
-    if "model_tag" in fields:
-        if model_tag is None:
+    model_tags = body.model_tags
+    if "model_tags" in fields:
+        if not model_tags:
             raise HTTPException(
-                status_code=422, detail="model_tag cannot be null"
+                status_code=422, detail="model_tags cannot be null or empty"
             )
-        await _require_known_tag(session, model_tag)
+        await _require_known_tags(session, model_tags)
     store = AgentDefinitionStore(session)
     try:
         binding = (
-            TagModelBinding(kind="tag", tag=model_tag) if model_tag else None
+            TagModelBinding(kind="tag", tags=model_tags) if model_tags else None
         )
-        if fields - {"name", "model_tag"}:
+        if fields - {"name", "model_tags"}:
             await store.update_assignments(agent_id, assignments_patch)
         row = await store.update_definition(
             agent_id, name=body.name, model_binding=binding

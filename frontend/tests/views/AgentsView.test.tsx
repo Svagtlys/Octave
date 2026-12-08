@@ -3,10 +3,12 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgentsView from '../../src/views/AgentsView';
 import * as agentsApi from '../../src/lib/api/agents';
+import * as modelTagsApi from '../../src/lib/api/modelTags';
 import { ApiError } from '../../src/lib/api/client';
 import { useAuth } from '../../src/lib/auth/useAuth';
 
 vi.mock('../../src/lib/api/agents');
+vi.mock('../../src/lib/api/modelTags');
 vi.mock('../../src/lib/auth/useAuth');
 
 const ownerUser = {
@@ -28,7 +30,7 @@ const definition = (
   id: 'a_1',
   name: 'Octave',
   status: 'active',
-  model_binding: { kind: 'tag', tag: 'quick' },
+  model_binding: { kind: 'tag', tags: ['quick'] },
   assignments: {
     prompt: 'You are helpful.',
     skills: [],
@@ -58,10 +60,14 @@ beforeEach(() => {
       model_binding: { kind: 'explicit', adapter: 'openai', model: 'gpt' },
     }),
   ]);
-  vi.mocked(agentsApi.fetchModelTags).mockResolvedValue([
-    { name: 'quick', description: null },
-    { name: 'deep', description: 'Think hard' },
-  ]);
+  vi.mocked(modelTagsApi.fetchTagRegistry).mockResolvedValue({
+    tags: [
+      { name: 'quick', description: null },
+      { name: 'deep', description: 'Think hard' },
+    ],
+    assignments: { 'llama-3b': ['quick', 'deep'], 'small-net': ['quick'] },
+    config_saved: true,
+  });
 });
 
 describe('AgentsView (management page, issue #187)', () => {
@@ -115,7 +121,7 @@ describe('AgentsView (management page, issue #187)', () => {
     await waitFor(() => {
       expect(agentsApi.createAgent).toHaveBeenCalledWith({
         name: 'Agent 3',
-        model_tag: 'quick',
+        model_tags: ['quick'],
       });
     });
   });

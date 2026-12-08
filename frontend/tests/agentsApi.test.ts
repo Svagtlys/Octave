@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAgent,
   deleteAgent,
-  fetchModelTags,
   fetchSessionAgents,
   listAgents,
   patchAgent,
@@ -49,13 +48,13 @@ describe('listAgents', () => {
 });
 
 describe('createAgent', () => {
-  it('POSTs name + model_tag', async () => {
+  it('POSTs name + model_tags', async () => {
     const fetchMock = stubFetch(201, definition);
-    const created = await createAgent({ name: 'Coder', model_tag: 'quick' });
+    const created = await createAgent({ name: 'Coder', model_tags: ['quick'] });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://localhost:8000/api/agents');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body)).toEqual({ name: 'Coder', model_tag: 'quick' });
+    expect(JSON.parse(init.body)).toEqual({ name: 'Coder', model_tags: ['quick'] });
     expect(created.id).toBe('a1');
   });
 });
@@ -120,13 +119,3 @@ describe('setSessionAgent', () => {
   });
 });
 
-describe('fetchModelTags', () => {
-  it('GETs the tags registry', async () => {
-    const fetchMock = stubFetch(200, { tags: [{ name: 'quick', description: null }] });
-    const tags = await fetchModelTags();
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://localhost:8000/api/settings/inference/tags'
-    );
-    expect(tags[0].name).toBe('quick');
-  });
-});

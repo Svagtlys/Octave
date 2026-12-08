@@ -20,7 +20,14 @@ export interface AgentDefinition {
   id: string;
   name: string;
   status: 'active' | 'paused';
-  model_binding: { kind: string; tag?: string; adapter?: string; model?: string } | null;
+  model_binding: {
+    kind: string;
+    tags?: string[];
+    /** Legacy single-tag shape; the backend migrates on read. */
+    tag?: string;
+    adapter?: string;
+    model?: string;
+  } | null;
   assignments: AgentAssignments;
 }
 
@@ -33,21 +40,16 @@ export interface SessionAgent {
   assignments: AgentAssignments;
 }
 
-export interface ModelTagOption {
-  name: string;
-  description: string | null;
-}
-
 /** Every agent definition (management page + chat picker). */
 export async function listAgents(): Promise<AgentDefinition[]> {
   const res = await get<{ items: AgentDefinition[] }>('/api/agents');
   return res.items;
 }
 
-/** Owner-only create bound to a model capability tag; 201 -> the new row. */
+/** Owner-only create bound to model capability tags; 201 -> the new row. */
 export async function createAgent(input: {
   name: string;
-  model_tag: string;
+  model_tags: string[];
 }): Promise<AgentDefinition> {
   return post<AgentDefinition>('/api/agents', input);
 }
@@ -61,7 +63,7 @@ export async function patchAgent(
   agentId: string,
   body: {
     name?: string;
-    model_tag?: string;
+    model_tags?: string[];
   } & Partial<AgentAssignments>
 ): Promise<AgentDefinition> {
   return patch<AgentDefinition>(`/api/agents/${encodeURIComponent(agentId)}`, body);
@@ -84,17 +86,8 @@ export async function fetchSessionAgents(sessionId: string): Promise<SessionAgen
  * Choose the chat's agent before its first message (owner-only). 409 once
  * the roster is locked; 422 unknown agent id.
  */
-export async function setSessionAgent(
-  sessionId: string,
-  agentId: string | null
-): Promise<void> {
+export async function setSessionAgent(sessionId: string, agentId: string | null): Promise<void> {
   await patch(`/api/sessions/${encodeURIComponent(sessionId)}/agent`, {
     agent_id: agentId,
   });
-}
-
-/** The model-tag registry for the agent dropdown (read-only). */
-export async function fetchModelTags(): Promise<ModelTagOption[]> {
-  const res = await get<{ tags: ModelTagOption[] }>('/api/settings/inference/tags');
-  return res.tags;
 }

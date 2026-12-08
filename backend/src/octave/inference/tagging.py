@@ -230,15 +230,23 @@ class ModelTagStore:
         return _parse_tag_map(config.model_tags) if config is not None else {}
 
     async def resolve_model(self, tag: str) -> str | None:
+        """Single-tag convenience over :meth:`resolve_models` (legacy seam).
+        Reads stored truth only: a model removed from the engine surfaces
+        later as ``ModelNotFoundError`` at call time — the declarative
+        posture preserved."""
+        return await self.resolve_models([tag])
+
+    async def resolve_models(self, tags: Sequence[str]) -> str | None:
         """The production ``tag_lookup`` (``octave.db.binding``): the
-        lexicographically-first model id carrying ``tag``, ``None`` on miss
-        (spec #14 D4 — deterministic pick, no hidden state; the decision-model
-        successor replaces exactly this body). Reads stored truth only: a
-        model removed from the engine surfaces later as ``ModelNotFoundError``
-        at call time — the declarative posture preserved."""
+        lexicographically-first model id carrying *every* tag (AND-matched),
+        ``None`` on miss (spec #14 D4 — deterministic pick, no hidden state;
+        the decision-model successor replaces exactly this body)."""
+        wanted = frozenset(tags)
+        if not wanted:
+            return None
         candidates = [
-            model for model, tags in (await self._tag_map()).items()
-            if tag in tags
+            model for model, model_tags in (await self._tag_map()).items()
+            if wanted <= model_tags
         ]
         return min(candidates) if candidates else None
 

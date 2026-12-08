@@ -73,7 +73,7 @@ class DefaultTurnRunner:
         adapter: InferenceAdapter,
         registry: ToolRegistry,
         adapter_name: str | None = None,
-        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
+        tag_lookup: Callable[[Sequence[str]], Awaitable[str | None]] | None = None,
         stream_sink: StreamSink | None = None,
         tagged_inventory: Callable[[], Awaitable[list[ServerTaggedInventory]]]
         | None = None,

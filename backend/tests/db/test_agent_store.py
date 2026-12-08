@@ -108,7 +108,7 @@ async def test_create_inserts_validated_binding(session_factory) -> None:
     async with session_factory() as session:
         agent = await AgentDefinitionStore(session).create(
             name="Coder",
-            model_binding=TagModelBinding(kind="tag", tag="quick"),
+            model_binding=TagModelBinding(kind="tag", tags=["quick"]),
         )
         await session.commit()
         agent_id = agent.id
@@ -117,7 +117,7 @@ async def test_create_inserts_validated_binding(session_factory) -> None:
         row = await AgentDefinitionStore(session).get(agent_id)
     assert row is not None
     assert row.name == "Coder"
-    assert row.model_binding == {"kind": "tag", "tag": "quick"}
+    assert row.model_binding == {"kind": "tag", "tags": ["quick"]}
     assert row.assignments == {}  # defaults not materialised
 
 
@@ -165,13 +165,15 @@ async def test_update_definition_edits_name_and_binding(session_factory) -> None
     await _seed_agent(session_factory, {})
     async with session_factory() as session:
         await AgentDefinitionStore(session).update_definition(
-            "a_1", name="Renamed", model_binding=TagModelBinding(kind="tag", tag="deep")
+            "a_1",
+            name="Renamed",
+            model_binding=TagModelBinding(kind="tag", tags=["deep"]),
         )
         await session.commit()
     async with session_factory() as session:
         row = await AgentDefinitionStore(session).get("a_1")
     assert row.name == "Renamed"
-    assert row.model_binding == {"kind": "tag", "tag": "deep"}
+    assert row.model_binding == {"kind": "tag", "tags": ["deep"]}
 
 
 async def test_update_definition_presence_only(session_factory) -> None:

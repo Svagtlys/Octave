@@ -180,7 +180,7 @@ async def test_create_requires_owner(app_and_factory) -> None:
         await _make_member(factory)
         await _login(client, "bob")
         response = await client.post(
-            "/api/agents", json={"name": "X", "model_tag": "quick"}
+            "/api/agents", json={"name": "X", "model_tags": ["quick"]}
         )
     assert response.status_code == 403
 
@@ -192,12 +192,12 @@ async def test_create_stores_tag_binding(app_and_factory) -> None:
         await _bootstrap_owner(client)
         response = await client.post(
             "/api/agents",
-            json={"name": "Coder", "model_tag": "quick"},
+            json={"name": "Coder", "model_tags": ["quick"]},
         )
     assert response.status_code == 201
     body = response.json()
     assert body["name"] == "Coder"
-    assert body["model_binding"] == {"kind": "tag", "tag": "quick"}
+    assert body["model_binding"] == {"kind": "tag", "tags": ["quick"]}
     assert body["assignments"]["tags"] == []
 
 
@@ -206,7 +206,7 @@ async def test_create_unknown_tag_422(app_and_factory) -> None:
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         response = await client.post(
-            "/api/agents", json={"name": "X", "model_tag": "nope"}
+            "/api/agents", json={"name": "X", "model_tags": ["nope"]}
         )
     assert response.status_code == 422
 
@@ -216,7 +216,7 @@ async def test_create_bad_tag_shape_422(app_and_factory) -> None:
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         response = await client.post(
-            "/api/agents", json={"name": "X", "model_tag": "Bad Tag"}
+            "/api/agents", json={"name": "X", "model_tags": ["Bad Tag"]}
         )
     assert response.status_code == 422
 
@@ -227,10 +227,10 @@ async def test_create_name_bounds_422(app_and_factory) -> None:
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         empty = await client.post(
-            "/api/agents", json={"name": "", "model_tag": "quick"}
+            "/api/agents", json={"name": "", "model_tags": ["quick"]}
         )
         long = await client.post(
-            "/api/agents", json={"name": "x" * 65, "model_tag": "quick"}
+            "/api/agents", json={"name": "x" * 65, "model_tags": ["quick"]}
         )
     assert empty.status_code == 422
     assert long.status_code == 422
@@ -280,10 +280,10 @@ async def test_patch_model_tag_revalidates(app_and_factory) -> None:
     await _seed_tag(factory, "deep")
     async with await _client(app) as client:
         await _bootstrap_owner(client)
-        ok = await client.patch("/api/agents/a_1", json={"model_tag": "deep"})
-        bad = await client.patch("/api/agents/a_1", json={"model_tag": "ghost"})
+        ok = await client.patch("/api/agents/a_1", json={"model_tags": ["deep"]})
+        bad = await client.patch("/api/agents/a_1", json={"model_tags": ["ghost"]})
     assert ok.status_code == 200
-    assert ok.json()["model_binding"] == {"kind": "tag", "tag": "deep"}
+    assert ok.json()["model_binding"] == {"kind": "tag", "tags": ["deep"]}
     assert bad.status_code == 422
 
 
@@ -292,8 +292,10 @@ async def test_patch_null_model_tag_422(app_and_factory) -> None:
     await _seed_agent(factory, {})
     async with await _client(app) as client:
         await _bootstrap_owner(client)
-        response = await client.patch("/api/agents/a_1", json={"model_tag": None})
+        response = await client.patch("/api/agents/a_1", json={"model_tags": None})
+        empty = await client.patch("/api/agents/a_1", json={"model_tags": []})
     assert response.status_code == 422
+    assert empty.status_code == 422
 
 
 async def test_patch_bad_tag_in_assignments_422(app_and_factory) -> None:

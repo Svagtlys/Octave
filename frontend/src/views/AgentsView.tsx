@@ -22,12 +22,11 @@ import { ApiError } from '../lib/api/client';
 import {
   createAgent,
   deleteAgent,
-  fetchModelTags,
   listAgents,
   patchAgent,
   type AgentDefinition,
-  type ModelTagOption,
 } from '../lib/api/agents';
+import { fetchTagRegistry, type ModelTagDef } from '../lib/api/modelTags';
 import { useAuth } from '../lib/auth/useAuth';
 import styles from './AgentsView.module.css';
 
@@ -37,22 +36,34 @@ const TAG_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 function describeError(error: unknown, action: string): string {
   if (error instanceof ApiError) {
     if (error.status === 409 && action === 'delete') {
-      return "This agent is serving sessions — stop its chats first.";
+      return 'This agent is serving sessions — stop its chats first.';
     }
     return `Couldn't ${action} (${error.status}).`;
   }
   return `Couldn't ${action} — server unreachable.`;
 }
 
-/** The tag string from a stored model_binding (explicit bindings render raw). */
-function bindingTag(binding: AgentDefinition['model_binding']): string | null {
-  if (binding?.kind === 'tag' && typeof binding.tag === 'string') return binding.tag;
-  return null;
+/** The tag set from a stored model_binding (accepts the legacy single-tag
+ * shape; explicit bindings have none). */
+function bindingTags(binding: AgentDefinition['model_binding']): string[] {
+  if (binding?.kind !== 'tag') return [];
+  if (Array.isArray(binding.tags)) return binding.tags;
+  return typeof binding.tag === 'string' ? [binding.tag] : [];
+}
+
+/** Models carrying *every* selected tag (AND-match, mirrors the backend's
+ * resolve_models). */
+function modelsMatching(selected: string[], assignments: Record<string, string[]>): string[] {
+  if (selected.length === 0) return [];
+  return Object.entries(assignments)
+    .filter(([, modelTags]) => selected.every((tag) => modelTags.includes(tag)))
+    .map(([modelId]) => modelId)
+    .sort();
 }
 
 interface EditorDraft {
   name: string;
-  modelTag: string;
+  modelTags: string[];
   tags: string[];
   hideUntagged: boolean;
   budget: string;
@@ -62,7 +73,7 @@ interface EditorDraft {
 function draftFrom(agent: AgentDefinition): EditorDraft {
   return {
     name: agent.name,
-    modelTag: bindingTag(agent.model_binding) ?? '',
+    modelTags: bindingTags(agent.model_binding),
     tags: agent.assignments.tags,
     hideUntagged: agent.assignments.tools_default_searchable,
     budget: agent.assignments.token_budget?.toString() ?? '',
@@ -75,7 +86,8 @@ export default function AgentsView() {
   const isOwner = user?.role === 'owner';
 
   const [agents, setAgents] = useState<AgentDefinition[]>([]);
-  const [tags, setTags] = useState<ModelTagOption[]>([]);
+  const [tags, setTags] = useState<ModelTagDef[]>([]);
+  const [assignments, setAssignments] = useState<Record<string, string[]>>({});
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [listError, setListError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -90,16 +102,15 @@ export default function AgentsView() {
     const requestId = ++requestRef.current;
     setState('loading');
     setListError(null);
-    Promise.all([listAgents(), fetchModelTags()])
-      .then(([defs, tagDefs]) => {
+    Promise.all([listAgents(), fetchTagRegistry()])
+      .then(([defs, registry]) => {
         if (requestRef.current !== requestId) return;
         setAgents(defs);
-        setTags(tagDefs);
+        setTags(registry.tags);
+        setAssignments(registry.assignments);
         setState('ready');
         setSelectedId((current) =>
-          current !== null && defs.some((a) => a.id === current)
-            ? current
-            : (defs[0]?.id ?? null)
+          current !== null && defs.some((a) => a.id === current) ? current : (defs[0]?.id ?? null)
         );
       })
       .catch((err: unknown) => {
@@ -150,7 +161,7 @@ export default function AgentsView() {
     try {
       const created = await createAgent({
         name: `Agent ${agents.length + 1}`,
-        model_tag: firstTag,
+        model_tags: [firstTag],
       });
       setAgents((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
       setSelectedId(created.id);
@@ -169,7 +180,8 @@ export default function AgentsView() {
       const base = draftFrom(selected);
       const body: Parameters<typeof patchAgent>[1] = {};
       if (draft.name !== base.name) body.name = draft.name;
-      if (draft.modelTag !== base.modelTag) body.model_tag = draft.modelTag;
+      if (JSON.stringify(draft.modelTags) !== JSON.stringify(base.modelTags))
+        body.model_tags = draft.modelTags;
       if (JSON.stringify(draft.tags) !== JSON.stringify(base.tags)) body.tags = draft.tags;
       if (draft.hideUntagged !== base.hideUntagged)
         body.tools_default_searchable = draft.hideUntagged;
@@ -180,7 +192,9 @@ export default function AgentsView() {
       if (Object.keys(body).length === 0) return;
       const updated = await patchAgent(selected.id, body);
       setAgents((prev) =>
-        prev.map((a) => (a.id === updated.id ? updated : a)).sort((a, b) => a.name.localeCompare(b.name))
+        prev
+          .map((a) => (a.id === updated.id ? updated : a))
+          .sort((a, b) => a.name.localeCompare(b.name))
       );
       setSelectedId(updated.id);
     } catch (err) {
@@ -210,14 +224,14 @@ export default function AgentsView() {
     draft !== null &&
     !busy &&
     draft.name.trim().length > 0 &&
-    draft.modelTag !== '' &&
+    draft.modelTags.length > 0 &&
     (() => {
       const base = selected ? draftFrom(selected) : null;
       if (!base) return false;
       const budgetValue = draft.budget.trim() === '' ? null : Number(draft.budget);
       return (
         draft.name !== base.name ||
-        draft.modelTag !== base.modelTag ||
+        JSON.stringify(draft.modelTags) !== JSON.stringify(base.modelTags) ||
         JSON.stringify(draft.tags) !== JSON.stringify(base.tags) ||
         draft.hideUntagged !== base.hideUntagged ||
         String(budgetValue ?? '') !== base.budget ||
@@ -253,15 +267,15 @@ export default function AgentsView() {
               >
                 <span className={styles.rowTitle}>
                   {agent.name}
-                  {agent.id === DEFAULT_AGENT_ID && (
-                    <Badge tone="neutral">
-                      built-in
-                    </Badge>
-                  )}
+                  {agent.id === DEFAULT_AGENT_ID && <Badge tone="neutral">built-in</Badge>}
                 </span>
                 <span className={styles.rowSnippet}>
-                  {bindingTag(agent.model_binding) ? (
-                    <Badge tone="accent">{bindingTag(agent.model_binding)}</Badge>
+                  {bindingTags(agent.model_binding).length > 0 ? (
+                    bindingTags(agent.model_binding).map((tag) => (
+                      <Badge key={tag} tone="accent">
+                        {tag}
+                      </Badge>
+                    ))
                   ) : (
                     <Badge tone="neutral">unbound</Badge>
                   )}
@@ -277,9 +291,7 @@ export default function AgentsView() {
           </div>
 
           <div className={styles.detailPane}>
-            {selected === null && (
-              <p className={styles.status}>Select an agent to view it.</p>
-            )}
+            {selected === null && <p className={styles.status}>Select an agent to view it.</p>}
             {selected !== null && draft !== null && (
               <>
                 <div className={styles.detailHeader}>
@@ -290,9 +302,7 @@ export default function AgentsView() {
                   </Badge>
                 </div>
                 {!isOwner && (
-                  <p className={styles.status}>
-                    Agent definitions are editable by the owner only.
-                  </p>
+                  <p className={styles.status}>Agent definitions are editable by the owner only.</p>
                 )}
 
                 <Field htmlFor="agent-name" label="Name">
@@ -307,17 +317,56 @@ export default function AgentsView() {
 
                 <Field
                   htmlFor="agent-model-tag"
-                  label="Model tag"
-                  description="Capability tag resolved to a model at each turn."
+                  label="Model tags"
+                  description="Capability tags resolved to a model at each turn — a model must carry every selected tag."
                 >
-                  <Select
-                    id="agent-model-tag"
-                    value={draft.modelTag || undefined}
-                    placeholder="Select a tag…"
-                    disabled={!isOwner}
-                    options={tags.map((t) => ({ value: t.name, label: t.name }))}
-                    onValueChange={(value) => setDraft({ ...draft, modelTag: value })}
-                  />
+                  <div className={styles.chips}>
+                    {draft.modelTags.map((tag) => (
+                      <Badge key={tag} tone="accent">
+                        {tag}
+                        {isOwner && (
+                          <button
+                            type="button"
+                            aria-label={`Remove model tag ${tag}`}
+                            className={styles.chipRemove}
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                modelTags: draft.modelTags.filter((t) => t !== tag),
+                              })
+                            }
+                          >
+                            ×
+                          </button>
+                        )}
+                      </Badge>
+                    ))}
+                  </div>
+                  {isOwner && (
+                    <Select
+                      id="agent-model-tag"
+                      value=""
+                      placeholder="Add tag…"
+                      disabled={!isOwner || draft.modelTags.length === tags.length}
+                      options={tags
+                        .filter((t) => !draft.modelTags.includes(t.name))
+                        .map((t) => ({ value: t.name, label: t.name }))}
+                      onValueChange={(value) => {
+                        if (!value) return;
+                        setDraft({
+                          ...draft,
+                          modelTags: [...draft.modelTags, value].sort(),
+                        });
+                      }}
+                    />
+                  )}
+                  <p className={styles.helper}>
+                    {draft.modelTags.length === 0
+                      ? 'No tags selected — the agent cannot resolve a model.'
+                      : modelsMatching(draft.modelTags, assignments).length === 0
+                        ? 'No model carries all these tags.'
+                        : `Matches: ${modelsMatching(draft.modelTags, assignments).join(', ')}`}
+                  </p>
                 </Field>
 
                 <Field htmlFor="agent-tags" label="Capability tags" error={tagError ?? undefined}>

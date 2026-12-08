@@ -23,6 +23,25 @@
 /* Composer block: margin-top:auto pins it to the bottom while there is
    free space; a transcript taller than the viewport simply pushes it down
    and <main> scrolls as before. */
+.agentHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+
+.agentPicker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+
+.agentPicker select {
+  min-width: 200px;
+}
+
 .composerArea {
   margin-top: auto;
   display: flex;

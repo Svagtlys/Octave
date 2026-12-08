@@ -13,9 +13,9 @@ payloads pass through as validated JSON dicts until their consumers exist.
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
     "AgentAssignments",
@@ -102,10 +102,22 @@ class InstanceStatus(StrEnum):
 
 
 class TagModelBinding(BaseModel):
-    """Capability-tag binding, resolved at turn start via model tagging."""
+    """Capability-tag binding, resolved at turn start via model tagging.
+
+    ``tags`` is AND-matched: a model qualifies only when it carries *every*
+    tag (deterministic lexicographically-first pick among qualifiers). The
+    legacy single-``tag`` shape (pre multi-select) is accepted on input and
+    migrated on read, so stored rows never need a data migration."""
 
     kind: Literal["tag"]
-    tag: str
+    tags: list[str] = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_tag(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "tags" not in data and "tag" in data:
+            data = {**data, "tags": [data.pop("tag")]}
+        return data
 
 
 class ExplicitModelBinding(BaseModel):

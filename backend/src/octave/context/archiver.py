@@ -80,7 +80,7 @@ class ContextArchiver:
         db_adapter: DbAdapter,
         embed_binding: ModelBinding,
         adapter_for: Callable[[str | None], InferenceAdapter],
-        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
+        tag_lookup: Callable[[Sequence[str]], Awaitable[str | None]] | None = None,
         max_chars: int = DEFAULT_MAX_CHARS,
     ) -> None:
         if max_chars < 1:

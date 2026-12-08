@@ -5,7 +5,7 @@ tests) and own the session/transaction. Mirrors the ToolExecutor /
 McpToolExecutor split: the router learns nothing about inference or MCP.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,7 +72,13 @@ async def ensure_default_agent(
     else:
         if agent.status != str(AgentStatus.ACTIVE):
             return
-        if agent.model_binding != binding:
+        # Only engine-default (explicit) bindings follow the live config — a
+        # tag binding is an owner's deliberate choice (issue #187: editing the
+        # built-in agent's model tag must survive new chats).
+        if (
+            agent.model_binding is None
+            or agent.model_binding.get("kind") == "explicit"
+        ) and agent.model_binding != binding:
             # Engine config drifted (adapter swap / model change): follow it.
             agent.model_binding = binding
             await session.flush()
@@ -94,7 +100,7 @@ def build_message_router(
     adapter: InferenceAdapter,
     tool_registry: ToolRegistry,
     adapter_name: str | None = None,
-    tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
+    tag_lookup: Callable[[Sequence[str]], Awaitable[str | None]] | None = None,
     max_agent_turns: int = 4,
     stream_sink: StreamSink | None = None,
 ) -> MessageRouter:
@@ -104,7 +110,7 @@ def build_message_router(
         # Issue #14: the production default — tag bindings resolve against
         # the stored registry. Callers may still inject their own lookup
         # (tests pass fakes).
-        tag_lookup = ModelTagStore(session).resolve_model
+        tag_lookup = ModelTagStore(session).resolve_models
     return MessageRouter(
         session=session,
         manager=AgentInstanceManager(session),
@@ -128,7 +134,7 @@ def build_session_summarizer(
     db_adapter: DbAdapter,
     adapter: InferenceAdapter | None = None,
     adapter_name: str | None = None,
-    tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
+    tag_lookup: Callable[[Sequence[str]], Awaitable[str | None]] | None = None,
 ) -> SessionSummarizer:
     """Wire the summarizer to the single configured inference adapter.
 
@@ -141,7 +147,7 @@ def build_session_summarizer(
         # Issue #14: the production default — tag bindings resolve against
         # the stored registry. Callers may still inject their own lookup
         # (tests pass fakes).
-        tag_lookup = ModelTagStore(session).resolve_model
+        tag_lookup = ModelTagStore(session).resolve_models
     name = adapter_name or "openai"
     binding = ExplicitModelBinding(
         kind="explicit",

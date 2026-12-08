@@ -11,6 +11,13 @@ import {
 } from '../../src/lib/api/sessions';
 import { ApiError } from '../../src/lib/api/client';
 import {
+  listAgents,
+  fetchSessionAgents,
+  setSessionAgent,
+  type AgentDefinition,
+  type SessionAgent,
+} from '../../src/lib/api/agents';
+import {
   useSessionSocket,
   type SocketFrame,
   type SocketStatus,
@@ -30,6 +37,14 @@ vi.mock('../../src/lib/api/sessions', () => ({
 // The composer's !tool autocomplete needs the fleet snapshot (issue #113).
 const fleetTools = vi.hoisted(() => ({ fetchFleetTools: vi.fn() }));
 vi.mock('../../src/lib/api/mcpTools', () => fleetTools);
+
+// Agent selection surface (issue #187): inert empty state unless a test
+// overrides the roster/definitions mocks below.
+vi.mock('../../src/lib/api/agents', () => ({
+  listAgents: vi.fn().mockResolvedValue([]),
+  fetchSessionAgents: vi.fn().mockResolvedValue([]),
+  setSessionAgent: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('../../src/lib/api/useSessionSocket', () => ({
   useSessionSocket: vi.fn(),
@@ -101,6 +116,9 @@ const FLEET = [
 beforeEach(() => {
   vi.mocked(fetchLatestMessages).mockReset();
   vi.mocked(fetchOlderMessages).mockReset();
+  vi.mocked(listAgents).mockResolvedValue([]);
+  vi.mocked(fetchSessionAgents).mockReset().mockResolvedValue([]);
+  vi.mocked(setSessionAgent).mockReset().mockResolvedValue(undefined);
   fleetTools.fetchFleetTools.mockReset().mockResolvedValue(FLEET);
   frameSink = null;
   socketStatus = 'open';
@@ -456,5 +474,81 @@ describe('SessionChatView user-initiated tool calls (#113)', () => {
       arguments: '{"path":"a"}', content: 'hub body', is_error: false,
     } as SocketFrame);
     expect(await screen.findByText('hub body')).toBeDefined();
+  });
+});
+
+// --- agent selection (issue #187) ------------------------------------------
+
+const agentDef = (overrides: Partial<AgentDefinition> = {}): AgentDefinition => ({
+  id: 'a_1',
+  name: 'Coder',
+  status: 'active',
+  model_binding: { kind: 'tag', tag: 'quick' },
+  assignments: {
+    prompt: null,
+    skills: [],
+    preference_tags: [],
+    tags: [],
+    preference_names: [],
+    token_budget: null,
+    tools_default_searchable: false,
+  },
+  ...overrides,
+});
+
+const rosterRow = (overrides: Partial<SessionAgent> = {}): SessionAgent => ({
+  instance_id: 'i_1',
+  agent_id: 'a_1',
+  agent_name: 'Coder',
+  definition_status: 'active',
+  instance_status: 'idle',
+  assignments: agentDef().assignments,
+  ...overrides,
+});
+
+describe('SessionChatView agent selection', () => {
+  const emptyPage = { items: [], next_cursor: null, prev_cursor: null };
+
+  it('shows the picker on an empty transcript with no roster', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(emptyPage);
+    vi.mocked(listAgents).mockResolvedValue([agentDef()]);
+    render(<SessionChatView sessionId="s_1" />);
+    expect(await screen.findByLabelText('Agent')).toBeDefined();
+  });
+
+  it('hides the picker once an instance exists and shows the chip', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(emptyPage);
+    vi.mocked(fetchSessionAgents).mockResolvedValue([rosterRow()]);
+    render(<SessionChatView sessionId="s_1" />);
+    expect(await screen.findByText(/Coder/)).toBeDefined();
+    expect(screen.queryByLabelText('Agent')).toBeNull();
+  });
+
+  it('choosing an agent PATCHes the session binding', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(emptyPage);
+    vi.mocked(listAgents).mockResolvedValue([agentDef()]);
+    render(<SessionChatView sessionId="s_1" />);
+    await userEvent.click(await screen.findByRole('combobox'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Coder' }));
+    expect(setSessionAgent).toHaveBeenCalledWith('s_1', 'a_1');
+  });
+
+  it('refetches the roster after the first assistant reply settles', async () => {
+    vi.mocked(fetchLatestMessages).mockResolvedValue(emptyPage);
+    vi.mocked(fetchSessionAgents).mockResolvedValue([]);
+    render(<SessionChatView sessionId="s_1" />);
+    await screen.findByLabelText('Agent');
+    expect(fetchSessionAgents).toHaveBeenCalledTimes(1);
+    // The assistant reply means the join-spawn already happened; the chip
+    // must settle. The refetch resolves with a roster this time.
+    vi.mocked(fetchSessionAgents).mockResolvedValue([rosterRow()]);
+    pushFrame({
+      type: 'event', session_id: 's_1', seq: 2, kind: 'assistant_message',
+      author: 'Coder', content: 'Hi!',
+    } as SocketFrame);
+    await waitFor(() => {
+      expect(fetchSessionAgents).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText('Coder')).toBeDefined();
   });
 });

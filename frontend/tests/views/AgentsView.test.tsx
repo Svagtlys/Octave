@@ -1,128 +1,179 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgentsView from '../../src/views/AgentsView';
-import * as summariesApi from '../../src/lib/api/summaries';
+import * as agentsApi from '../../src/lib/api/agents';
+import * as modelTagsApi from '../../src/lib/api/modelTags';
 import { ApiError } from '../../src/lib/api/client';
+import { useAuth } from '../../src/lib/auth/useAuth';
 
-vi.mock('../../src/lib/api/summaries');
-const navigate = vi.fn();
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => navigate,
-}));
+vi.mock('../../src/lib/api/agents');
+vi.mock('../../src/lib/api/modelTags');
+vi.mock('../../src/lib/auth/useAuth');
 
-const row = (
-  overrides: Partial<summariesApi.SessionSummaryListItem> = {}
-): summariesApi.SessionSummaryListItem => ({
-  id: 's_1',
-  title: 'Weather check',
-  created_at: '2026-11-01T00:00:00Z',
-  last_activity: '2026-11-24T12:00:00Z',
-  last_message: 'hello',
-  summary: {
-    title: 'Weather',
-    snippet: 'Sunny day.',
-    model_name: 'llama',
-    generated_at: '2026-11-24T13:00:00Z',
+const ownerUser = {
+  id: 'u1',
+  username: 'alice',
+  display_name: 'Alice',
+  role: 'owner' as const,
+};
+const memberUser = {
+  id: 'u2',
+  username: 'bob',
+  display_name: 'Bob',
+  role: 'member' as const,
+};
+
+const definition = (
+  overrides: Partial<agentsApi.AgentDefinition> = {}
+): agentsApi.AgentDefinition => ({
+  id: 'a_1',
+  name: 'Octave',
+  status: 'active',
+  model_binding: { kind: 'tag', tags: ['quick'] },
+  assignments: {
+    prompt: 'You are helpful.',
+    skills: [],
+    preference_tags: [],
+    tags: ['coding'],
+    preference_names: [],
+    token_budget: null,
+    tools_default_searchable: false,
   },
   ...overrides,
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(summariesApi.fetchSessionSummaries).mockResolvedValue({
-    items: [row(), row({ id: 's_2', title: null, summary: null })],
-    total: 2,
-    limit: 20,
-    offset: 0,
+  vi.mocked(useAuth).mockReturnValue({
+    user: ownerUser,
+    status: 'authed',
+    login: vi.fn(),
+    logout: vi.fn(),
+    bootstrap: vi.fn(),
   });
-  vi.mocked(summariesApi.fetchSessionSummaryDetail).mockResolvedValue({
-    session_id: 's_1',
-    summary: {
-      title: 'Weather',
-      content: 'Checked the weather: sunny.',
-      model_name: 'llama',
-      generated_at: '2026-11-24T13:00:00Z',
-    },
+  vi.mocked(agentsApi.listAgents).mockResolvedValue([
+    definition(),
+    definition({
+      id: 'octave-default',
+      name: 'Built-in',
+      model_binding: { kind: 'explicit', adapter: 'openai', model: 'gpt' },
+    }),
+  ]);
+  vi.mocked(modelTagsApi.fetchTagRegistry).mockResolvedValue({
+    tags: [
+      { name: 'quick', description: null },
+      { name: 'deep', description: 'Think hard' },
+    ],
+    assignments: { 'llama-3b': ['quick', 'deep'], 'small-net': ['quick'] },
+    config_saved: true,
   });
 });
 
-describe('AgentsView', () => {
-  it('renders the list with snippet and no-summary states', async () => {
+describe('AgentsView (management page, issue #187)', () => {
+  it('lists definitions with model-tag and built-in markers', async () => {
     render(<AgentsView />);
+    expect(await screen.findByText('Octave')).toBeDefined();
+    expect(screen.getByText('Built-in')).toBeDefined();
+    expect(screen.getByText('built-in')).toBeDefined();
+    expect(screen.getAllByText('quick').length).toBeGreaterThan(0);
+    expect(screen.getByText('unbound')).toBeDefined();
+  });
+
+  it('selecting a row prefills the editor', async () => {
+    render(<AgentsView />);
+    await userEvent.click(await screen.findByRole('button', { name: /Octave/ }));
+    const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    expect(nameInput.value).toBe('Octave');
+    const prompt = (await screen.findByLabelText('System prompt')) as HTMLTextAreaElement;
+    expect(prompt.value).toBe('You are helpful.');
+  });
+
+  it('save sends only dirty keys', async () => {
+    vi.mocked(agentsApi.patchAgent).mockResolvedValue(
+      definition({ name: 'Renamed' })
+    );
+    render(<AgentsView />);
+    await userEvent.click(await screen.findByRole('button', { name: /Octave/ }));
+    const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Renamed');
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => {
+      expect(agentsApi.patchAgent).toHaveBeenCalledWith('a_1', { name: 'Renamed' });
+    });
+  });
+
+  it('invalid capability tag is rejected client-side', async () => {
+    render(<AgentsView />);
+    await userEvent.click(await screen.findByRole('button', { name: /Octave/ }));
+    const tagInput = await screen.findByLabelText('Capability tags');
+    await userEvent.type(tagInput, 'Bad Tag{Enter}');
+    expect(await screen.findByRole('alert')).toBeDefined();
+  });
+
+  it('create posts with the first registry tag', async () => {
+    vi.mocked(agentsApi.createAgent).mockResolvedValue(
+      definition({ id: 'a_new', name: 'Agent 3' })
+    );
+    render(<AgentsView />);
+    await userEvent.click(await screen.findByRole('button', { name: /New agent/ }));
+    await waitFor(() => {
+      expect(agentsApi.createAgent).toHaveBeenCalledWith({
+        name: 'Agent 3',
+        model_tags: ['quick'],
+      });
+    });
+  });
+
+  it('delete removes the row; built-in delete is disabled', async () => {
+    vi.mocked(agentsApi.deleteAgent).mockResolvedValue(undefined);
+    render(<AgentsView />);
+    await userEvent.click(await screen.findByRole('button', { name: /Octave/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
+    await waitFor(() => {
+      expect(agentsApi.deleteAgent).toHaveBeenCalledWith('a_1');
+    });
+    expect(screen.queryByRole('button', { name: /Octave/ })).toBeNull();
+    // The built-in agent's Delete is disabled.
+    await userEvent.click(screen.getByRole('button', { name: /Built-in/ }));
     expect(
-      await screen.findByRole('button', { name: /Weather check/ })
-    ).toBeDefined();
-    expect(screen.getByText('Sunny day.')).toBeDefined();
-    expect(screen.getByText('Untitled')).toBeDefined();
-    expect(screen.getAllByText('No summary yet').length).toBeGreaterThan(0);
+      (screen.getByRole('button', { name: /^Delete$/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 
-  it('selecting a row fetches and shows the detail', async () => {
+  it('serving-agent 409 shows the dedicated message', async () => {
+    vi.mocked(agentsApi.deleteAgent).mockRejectedValue(new ApiError(409, 'serving'));
     render(<AgentsView />);
-    await userEvent.click(
-      await screen.findByRole('button', { name: /Weather check/ })
-    );
-    expect(await screen.findByText('Checked the weather: sunny.')).toBeDefined();
-    expect(summariesApi.fetchSessionSummaryDetail).toHaveBeenCalledWith('s_1');
-  });
-
-  it('refresh regenerates and patches the detail', async () => {
-    vi.mocked(summariesApi.refreshSessionSummary).mockResolvedValue({
-      session_id: 's_1',
-      summary: {
-        title: 'Weather v2',
-        content: 'Regenerated recap.',
-        model_name: 'llama',
-        generated_at: '2026-11-26T00:00:00Z',
-      },
-    });
-    render(<AgentsView />);
-    await userEvent.click(
-      await screen.findByRole('button', { name: /Weather check/ })
-    );
-    await screen.findByText('Checked the weather: sunny.');
-    await userEvent.click(screen.getByRole('button', { name: /refresh/i }));
-    // Both the patched list snippet and the synced detail body show it.
-    expect((await screen.findAllByText('Regenerated recap.')).length).toBeGreaterThan(1);
-    expect(summariesApi.refreshSessionSummary).toHaveBeenCalledWith('s_1');
-  });
-
-  it('refresh failure surfaces inline', async () => {
-    vi.mocked(summariesApi.refreshSessionSummary).mockRejectedValue(
-      new ApiError(503, 'off')
-    );
-    render(<AgentsView />);
-    await userEvent.click(
-      await screen.findByRole('button', { name: /Weather check/ })
-    );
-    await screen.findByText('Checked the weather: sunny.');
-    await userEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /Octave/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('503');
+    expect(alert.textContent).toContain('serving sessions');
   });
 
-  it('open chat navigates to the session transcript', async () => {
-    render(<AgentsView />);
-    await userEvent.click(
-      await screen.findByRole('button', { name: /Weather check/ })
-    );
-    await screen.findByText('Checked the weather: sunny.');
-    await userEvent.click(screen.getByRole('link', { name: /open chat/i }));
-    expect(navigate).toHaveBeenCalledWith({
-      to: '/sessions/$sessionId',
-      params: { sessionId: 's_1' },
+  it('members get a read-only editor without Save/Delete/New', async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: memberUser,
+      status: 'authed',
+      login: vi.fn(),
+      logout: vi.fn(),
+      bootstrap: vi.fn(),
     });
+    render(<AgentsView />);
+    await userEvent.click(await screen.findByRole('button', { name: /Octave/ }));
+    expect(
+      await screen.findByText('Agent definitions are editable by the owner only.')
+    ).toBeDefined();
+    expect(screen.queryByRole('button', { name: /^Save$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /New agent/ })).toBeNull();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).disabled).toBe(true);
   });
 
-  it('empty list shows the empty state', async () => {
-    vi.mocked(summariesApi.fetchSessionSummaries).mockResolvedValue({
-      items: [],
-      total: 0,
-      limit: 20,
-      offset: 0,
-    });
+  it('list failure shows the error with retry', async () => {
+    vi.mocked(agentsApi.listAgents).mockRejectedValue(new ApiError(500, 'boom'));
     render(<AgentsView />);
-    expect(await screen.findByText('No conversations yet.')).toBeDefined();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('500');
   });
 });

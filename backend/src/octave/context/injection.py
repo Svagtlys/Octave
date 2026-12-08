@@ -16,7 +16,7 @@ never completions.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from pydantic import TypeAdapter, ValidationError
@@ -119,7 +119,7 @@ class ContextInjector:
         session: AsyncSession,
         *,
         adapter_for: Callable[[str | None], InferenceAdapter] | None = None,
-        tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
+        tag_lookup: Callable[[Sequence[str]], Awaitable[str | None]] | None = None,
         context_window_fraction: float = DEFAULT_CONTEXT_WINDOW_FRACTION,
         default_context_window: int = DEFAULT_CONTEXT_WINDOW,
     ) -> None:

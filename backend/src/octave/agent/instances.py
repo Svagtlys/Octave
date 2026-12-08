@@ -7,7 +7,7 @@ Instances carry no context — the session transcript and the vault own it.
 
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, cast
 
 from pydantic import TypeAdapter, ValidationError
@@ -70,7 +70,7 @@ ResolvedModel = ResolvedBinding
 async def resolve_model(
     binding: ModelBinding,
     *,
-    tag_lookup: Callable[[str], Awaitable[str | None]] | None = None,
+    tag_lookup: Callable[[Sequence[str]], Awaitable[str | None]] | None = None,
 ) -> ResolvedModel:
     """Thin plane wrapper over ``octave.db.binding.resolve_binding``: maps
     the neutral error to the agent-plane type (existing contract, issue #36

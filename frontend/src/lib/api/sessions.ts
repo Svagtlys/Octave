@@ -61,6 +61,8 @@ export interface SessionSummary {
   last_activity: string;
   /** Backend-truncated preview (<= 140 chars); null when no message events. */
   last_message: string | null;
+  /** The chat's chosen agent (issue #187); null = default fallback. */
+  agent_id?: string | null;
 }
 
 export interface SessionListPage {

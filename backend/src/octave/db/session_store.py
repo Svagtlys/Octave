@@ -18,11 +18,18 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, cast
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.db.models import Event, Participant, Session, SessionParticipant
+from octave.db.models import (
+    AgentInstance,
+    Event,
+    Participant,
+    Session,
+    SessionParticipant,
+)
+from octave.db.models.base import utcnow
 from octave.db.types import EventKind
 
 __all__ = [
@@ -54,6 +61,8 @@ class SessionActivityRow:
     created_at: datetime
     last_activity: datetime
     last_message: str | None
+    agent_id: str | None = None
+    """The chat's chosen agent (issue #187); None = unset (default fallback)."""
 
 
 @dataclass(frozen=True)
@@ -185,6 +194,7 @@ class SessionStore:
                 Session.created_at,
                 last_activity,
                 last_message_payload,
+                Session.agent_id,
             )
             .where(Session.id.in_(membership))
             .order_by(last_activity.desc(), Session.id.desc())
@@ -210,6 +220,7 @@ class SessionStore:
                     created_at=row.created_at,
                     last_activity=row.last_activity,
                     last_message=content,
+                    agent_id=row.agent_id,
                 )
             )
         return items, int(total or 0)
@@ -240,6 +251,33 @@ class SessionStore:
             select(Session.id).where(Session.id == session_id)
         )
         return "missing" if exists is None else "denied"
+
+    async def set_agent(self, session_id: str, agent_id: str | None) -> None:
+        """Set (or clear) the session's chosen agent (issue #187). Bulk
+        UPDATE — no ORM load; the route owns the commit and every gate
+        (existence, ownership, roster lock)."""
+        await self._session.execute(
+            update(Session)
+            .where(Session.id == session_id)
+            .values(agent_id=agent_id, updated_at=utcnow())
+        )
+
+    async def has_any_instance(self, session_id: str) -> bool:
+        """Roster-lock probe (issue #187 D2): any ``agent_instance`` row for
+        the session means its roster is locked — the agent choice froze with
+        the first spawned instance."""
+        row = await self._session.scalar(
+            select(AgentInstance.id)
+            .where(AgentInstance.session_id == session_id)
+            .limit(1)
+        )
+        return row is not None
+
+    async def get_session_agent_id(self, session_id: str) -> str | None:
+        """The stored ``agent_id`` for the row (None when absent or unset)."""
+        return await self._session.scalar(
+            select(Session.agent_id).where(Session.id == session_id)
+        )
 
     async def get_session_owner(self, session_id: str) -> str | None:
         """``created_by_user_id`` for the row, or ``None`` when absent (issue

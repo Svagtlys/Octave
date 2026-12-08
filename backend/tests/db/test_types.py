@@ -91,9 +91,17 @@ def test_instance_status_values() -> None:
 
 
 def test_model_binding_tag_form_parses() -> None:
+    binding = TypeAdapter(ModelBinding).validate_python(
+        {"kind": "tag", "tags": ["quick", "deep"]}
+    )
+    assert binding.kind == "tag"
+    assert binding.tags == ["quick", "deep"]
+
+
+def test_model_binding_legacy_single_tag_migrates() -> None:
     binding = TypeAdapter(ModelBinding).validate_python({"kind": "tag", "tag": "quick"})
     assert binding.kind == "tag"
-    assert binding.tag == "quick"
+    assert binding.tags == ["quick"]
 
 
 def test_model_binding_explicit_form_parses() -> None:

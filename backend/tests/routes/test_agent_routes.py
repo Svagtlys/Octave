@@ -558,3 +558,36 @@ async def test_availability_echoes_agent_and_carries_no_config(app_and_factory) 
     assert body["servers"][0]["state"] == "connected"
     # Redaction: no config material anywhere in the payload.
     assert "command" not in response.text
+
+
+async def test_availability_footnotes_enabled_unregistered(app_and_factory) -> None:
+    """Enabled row absent from the fleet → disconnected_servers (D6)."""
+    app, factory = app_and_factory
+    await _seed_fleet(factory)  # enabled row, not in the stub registry
+    await _seed_agent(factory, {})
+    app.state.mcp_registry = FleetStubRegistry(
+        {"live": _inv("live", name="Beta", tools=[_tool("read")])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    body = response.json()
+    assert body["disconnected_servers"] == ["Alpha"]
+    assert [s["server_name"] for s in body["servers"]] == ["Beta"]
+
+
+async def test_availability_excludes_disabled_from_footnote(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with factory() as session:
+        off = await McpConfigStore(session).create(
+            name="Old", config=StdioConfig(command="o"), enabled=False
+        )
+        await session.commit()
+        off_id = off.id
+    await _seed_agent(factory, {})
+    app.state.mcp_registry = FleetStubRegistry({})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    assert response.json()["disconnected_servers"] == []
+    assert off_id  # row exists; it's simply disabled

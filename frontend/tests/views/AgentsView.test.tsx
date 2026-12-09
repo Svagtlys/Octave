@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { ReactNode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgentsView from '../../src/views/AgentsView';
@@ -10,6 +11,18 @@ import { useAuth } from '../../src/lib/auth/useAuth';
 vi.mock('../../src/lib/api/agents');
 vi.mock('../../src/lib/api/modelTags');
 vi.mock('../../src/lib/auth/useAuth');
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    params,
+  }: {
+    children: ReactNode;
+    to: string;
+    params?: Record<string, string>;
+  }) => <a href={to.replace('$agentId', params?.agentId ?? '')}>{children}</a>,
+}));
 
 const ownerUser = {
   id: 'u1',
@@ -87,6 +100,12 @@ describe('AgentsView (management page, issue #187)', () => {
     expect(nameInput.value).toBe('Octave');
     const prompt = (await screen.findByLabelText('System prompt')) as HTMLTextAreaElement;
     expect(prompt.value).toBe('You are helpful.');
+  });
+
+  it('links the selected agent to its tool availability view', async () => {
+    render(<AgentsView />);
+    const link = await screen.findByRole('link', { name: 'View tools' });
+    expect(link.getAttribute('href')).toBe('/agents/a_1/tools');
   });
 
   it('save sends only dirty keys', async () => {

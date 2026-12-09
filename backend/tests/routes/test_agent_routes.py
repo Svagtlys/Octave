@@ -16,8 +16,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from octave.auth.config import AuthSettings
 from octave.auth.passwords import DummyHasher
 from octave.db._bootstrap import create_sqlite_engine
-from octave.db.models import Agent, Base, User
+from octave.db.models import Agent, Base, McpServer, User
 from octave.inference.tagging import ModelTagStore
+from octave.mcp.config import StdioConfig
+from octave.mcp.config_store import McpConfigStore
+from octave.mcp.registry import ServerToolInventory
+from octave.mcp.tagging import ToolTagStore
+from octave.mcp.types import ToolInfo
 from octave.middleware import add_error_handlers
 from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router
@@ -382,3 +387,174 @@ async def test_delete_unknown_agent_404(app_and_factory) -> None:
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         assert (await client.delete("/api/agents/nope")).status_code == 404
+
+
+# -- GET /agents/{id}/tool-availability (issue #185) ---------------------------
+
+
+class FleetStubRegistry:
+    """ToolRegistry stand-in exposing the fleet-wide inventory() the
+    availability route's ToolTagFilter join needs."""
+
+    def __init__(self, inventories: dict[str, ServerToolInventory]) -> None:
+        self._inventories = inventories
+
+    async def inventory(self) -> list[ServerToolInventory]:
+        return list(self._inventories.values())
+
+
+def _inv(server_id: str, *, name: str = "Alpha", tools: list[ToolInfo] | None = None):
+    return ServerToolInventory(
+        server_id=server_id,
+        server_name=name,
+        state="connected",
+        tools=tools or [],
+    )
+
+
+def _tool(name: str) -> ToolInfo:
+    return ToolInfo(name=name, description=f"{name} does things", input_schema={"type": "object"})
+
+
+async def _seed_fleet(factory) -> str:
+    """One McpServer row (tag assignments need it); returns its id."""
+    async with factory() as session:
+        server = await McpConfigStore(session).create(
+            name="Alpha", config=StdioConfig(command="a")
+        )
+        await session.commit()
+    return server.id
+
+
+async def _tag_tool(factory, server_id: str, tool_name: str, tags: list[str]) -> None:
+    async with factory() as session:
+        store = ToolTagStore(session)
+        for tag in tags:
+            if await store.get_tag_def(tag) is None:
+                await store.create_tag_def(name=tag)
+        await store.assign_tags(server_id=server_id, tool_name=tool_name, tags=tags)
+        await session.commit()
+
+
+async def test_availability_requires_auth(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = FleetStubRegistry({})
+    async with await _client(app) as client:
+        response = await client.get("/api/agents/a_1/tool-availability")
+    assert response.status_code == 401
+
+
+async def test_availability_unknown_agent_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    app.state.mcp_registry = FleetStubRegistry({})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/nope/tool-availability")
+    assert response.status_code == 404
+
+
+async def test_availability_without_registry_503(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_agent(factory, {})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    assert response.status_code == 503
+
+
+async def test_availability_member_readable(app_and_factory) -> None:
+    app, factory = app_and_factory
+    app.state.mcp_registry = FleetStubRegistry({})
+    await _seed_agent(factory, {})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        await _make_member(factory)
+        await _login(client, "bob")
+        response = await client.get("/api/agents/a_1/tool-availability")
+    assert response.status_code == 200
+
+
+async def test_availability_tagged_targeting(app_and_factory) -> None:
+    """Matching tag → injected; non-matching tag → searchable; untagged →
+    injected (flag off). Mirrors the #182 policy scenario table."""
+    app, factory = app_and_factory
+    server_id = await _seed_fleet(factory)
+    await _tag_tool(factory, server_id, "deploy", ["ops"])
+    await _seed_agent(factory, {"tags": ["coding"]})
+    app.state.mcp_registry = FleetStubRegistry(
+        {server_id: _inv(server_id, tools=[_tool("deploy"), _tool("read")])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    assert response.status_code == 200
+    body = response.json()
+    tiers = {t["name"]: t["tier"] for s in body["servers"] for t in s["tools"]}
+    assert tiers == {"deploy": "searchable", "read": "injected"}
+    assert body["counts"] == {"injected": 1, "searchable": 1}
+
+
+async def test_availability_tag_match_injects(app_and_factory) -> None:
+    app, factory = app_and_factory
+    server_id = await _seed_fleet(factory)
+    await _tag_tool(factory, server_id, "deploy", ["coding"])
+    await _seed_agent(factory, {"tags": ["coding"]})
+    app.state.mcp_registry = FleetStubRegistry(
+        {server_id: _inv(server_id, tools=[_tool("deploy")])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    tool = response.json()["servers"][0]["tools"][0]
+    assert tool["tier"] == "injected"
+    assert tool["tags"] == ["coding"]
+
+
+async def test_availability_flag_flips_untagged_default(app_and_factory) -> None:
+    app, factory = app_and_factory
+    server_id = await _seed_fleet(factory)
+    await _seed_agent(factory, {"tools_default_searchable": True})
+    app.state.mcp_registry = FleetStubRegistry(
+        {server_id: _inv(server_id, tools=[_tool("read")])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    body = response.json()
+    assert body["servers"][0]["tools"][0]["tier"] == "searchable"
+    assert body["tools_default_searchable"] is True
+
+
+async def test_availability_corrupt_assignments_read_lenient(app_and_factory) -> None:
+    """Corrupt JSON → defaults (spec D4): flag off, no tags → all injected."""
+    app, factory = app_and_factory
+    server_id = await _seed_fleet(factory)
+    await _seed_agent(factory, {"tags": "not-a-list"})
+    app.state.mcp_registry = FleetStubRegistry(
+        {server_id: _inv(server_id, tools=[_tool("read")])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    body = response.json()
+    assert body["agent_tags"] == []
+    assert body["servers"][0]["tools"][0]["tier"] == "injected"
+
+
+async def test_availability_echoes_agent_and_carries_no_config(app_and_factory) -> None:
+    app, factory = app_and_factory
+    server_id = await _seed_fleet(factory)
+    await _seed_agent(factory, {"tags": ["Coding"]}, agent_id="a_1")
+    app.state.mcp_registry = FleetStubRegistry(
+        {server_id: _inv(server_id, name="Alpha", tools=[])}
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/agents/a_1/tool-availability")
+    body = response.json()
+    assert body["agent_id"] == "a_1"
+    assert body["agent_name"] == "Octave"
+    assert body["agent_tags"] == ["coding"]  # effective_tags case-folds (#34)
+    assert body["servers"][0]["state"] == "connected"
+    # Redaction: no config material anywhere in the payload.
+    assert "command" not in response.text

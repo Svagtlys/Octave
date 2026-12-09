@@ -91,3 +91,40 @@ export async function setSessionAgent(sessionId: string, agentId: string | null)
     agent_id: agentId,
   });
 }
+
+// Availability tier view (issue #185, ADR 0003): per-agent tier per fleet
+// tool. Read-only observability of the injected/searchable policy — tiers are
+// derived, never stored. Mirrors ToolAvailabilityResponse in routes/agents.py.
+
+export interface AvailabilityTool {
+  name: string;
+  description: string | null;
+  tags: string[];
+  tier: 'injected' | 'searchable';
+}
+
+export interface ServerAvailability {
+  server_id: string;
+  server_name: string;
+  state: 'stopped' | 'starting' | 'connected' | 'restarting' | 'crashed';
+  tools: AvailabilityTool[];
+}
+
+export interface ToolAvailability {
+  agent_id: string;
+  agent_name: string;
+  agent_tags: string[];
+  tools_default_searchable: boolean;
+  counts: { injected: number; searchable: number };
+  servers: ServerAvailability[];
+  disconnected_servers: string[];
+}
+
+/** Per-agent availability tiers over the fleet (issue #185). */
+export async function fetchAgentToolAvailability(
+  agentId: string
+): Promise<ToolAvailability> {
+  return get<ToolAvailability>(
+    `/api/agents/${encodeURIComponent(agentId)}/tool-availability`
+  );
+}

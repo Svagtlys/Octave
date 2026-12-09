@@ -16,7 +16,7 @@ allowed; ``octave.db`` imports neither plane.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
@@ -32,6 +32,13 @@ from octave.db.models import AgentInstance, User
 from octave.db.types import AgentAssignments, TagModelBinding
 from octave.inference.tagging import ModelTagStore
 from octave.mcp.tagging import TAG_NAME_PATTERN
+
+from octave.context import compute_tool_availability
+from octave.mcp.config_store import McpConfigStore
+from octave.mcp.deps import get_tool_registry
+from octave.mcp.manager import ServerState
+from octave.mcp.registry import ToolRegistry
+from octave.mcp.tagging import ToolTagFilter, ToolTagStore
 
 __all__ = ["router"]
 
@@ -232,3 +239,98 @@ async def delete_agent(
         raise HTTPException(status_code=404, detail="Agent not found") from exc
     await session.commit()
     return Response(status_code=204)
+
+
+# -- Availability tier view (issue #185, ADR 0003) ------------------------------
+
+
+class AvailabilityToolView(BaseModel):
+    name: str
+    description: str | None
+    tags: list[str]
+    tier: Literal["injected", "searchable"]
+
+
+class ServerAvailabilityView(BaseModel):
+    server_id: str
+    server_name: str
+    state: ServerState
+    tools: list[AvailabilityToolView]
+
+
+class ToolAvailabilityResponse(BaseModel):
+    agent_id: str
+    agent_name: str
+    agent_tags: list[str]
+    tools_default_searchable: bool
+    counts: dict[str, int]
+    servers: list[ServerAvailabilityView]
+    disconnected_servers: list[str]
+
+
+@router.get("/{agent_id}/tool-availability")
+async def get_agent_tool_availability(
+    agent_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+) -> ToolAvailabilityResponse:
+    """Per-agent availability tiers over the MCP fleet (issue #185). Reading
+    is visibility (spec D3): any authenticated user. Registered servers only;
+    enabled-but-unregistered rows are named in ``disconnected_servers`` (D6).
+    Native meta-tools are exempt from tiers (ADR 0003) and never appear."""
+    row = await AgentDefinitionStore(session).get(agent_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    assignments = _assignments_of(row.assignments)
+    tagged = await ToolTagFilter(
+        registry=registry, store=ToolTagStore(session)
+    ).tagged_inventory()
+    tool_tags = {
+        (t.server_id, t.tool.name): t.tags for srv in tagged for t in srv.tools
+    }
+    plan = compute_tool_availability(
+        agent_tags=frozenset(assignments.effective_tags),
+        default_searchable=assignments.tools_default_searchable,
+        tool_tags=tool_tags,
+    )
+    servers = [
+        ServerAvailabilityView(
+            server_id=srv.inventory.server_id,
+            server_name=srv.inventory.server_name,
+            state=srv.inventory.state,
+            tools=sorted(
+                [
+                    AvailabilityToolView(
+                        name=t.tool.name,
+                        description=t.tool.description,
+                        tags=sorted(t.tags),
+                        tier="injected"
+                        if (t.server_id, t.tool.name) in plan.injected
+                        else "searchable",
+                    )
+                    for t in srv.tools
+                ],
+                key=lambda view: view.name,
+            ),
+        )
+        for srv in tagged
+    ]
+    registered_ids = {srv.server_id for srv in servers}
+    disconnected = [
+        r.name
+        for r in await McpConfigStore(session).list_rows(enabled_only=True)
+        if r.id not in registered_ids
+    ]
+    return ToolAvailabilityResponse(
+        agent_id=row.id,
+        agent_name=row.name,
+        agent_tags=assignments.effective_tags,
+        tools_default_searchable=assignments.tools_default_searchable,
+        counts={
+            "injected": len(plan.injected),
+            "searchable": len(plan.searchable),
+        },
+        servers=servers,
+        disconnected_servers=disconnected,
+    )

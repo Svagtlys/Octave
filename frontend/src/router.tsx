@@ -20,6 +20,7 @@ import AgentsView from './views/AgentsView';
 import SettingsView from './views/SettingsView';
 import McpServersView from './views/McpServersView';
 import McpServerToolsView from './views/McpServerToolsView';
+import AgentToolAvailabilityView from './views/AgentToolAvailabilityView';
 
 function NotFoundView() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -155,6 +156,20 @@ const agentsRoute = createRoute({
   component: AgentsView,
 });
 
+/** Per-agent availability tier view (issue #185): what this agent's model
+ * actually receives. Params read via useParams (hand-written tree). */
+function AgentToolAvailabilityRoute() {
+  const { agentId } = useParams({ from: '/protected/agents/$agentId/tools' });
+  return <AgentToolAvailabilityView agentId={agentId} />;
+}
+
+const agentToolAvailabilityRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/agents/$agentId/tools',
+  staticData: { title: 'Agent Tools' },
+  component: AgentToolAvailabilityRoute,
+});
+
 /** Inference engine settings panel (issue #57): adapter, endpoint, key,
  * model — owner-only writes, hot-swapped on save. */
 const settingsRoute = createRoute({
@@ -195,6 +210,7 @@ export const routeTree = rootRoute.addChildren([
     mcpRoute,
     mcpServerToolsRoute,
     agentsRoute,
+    agentToolAvailabilityRoute,
     settingsRoute,
   ]),
   publicRoute.addChildren([loginRoute, setupRoute, galleryRoute]),

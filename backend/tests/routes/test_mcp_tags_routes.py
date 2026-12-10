@@ -182,3 +182,100 @@ async def test_delete_referenced_409_carries_server_ids(app_and_factory) -> None
         store = ToolTagStore(session)
         assert await store.get_tag_def("ops") is None
         assert await store.tag_map_for("s1") == {}  # assignments stripped
+
+
+# -- assignments: GET map + PUT per-tool (issue #194) ------------------------------
+
+
+async def test_get_tags_unknown_server_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers/nope/tags")
+    assert response.status_code == 404
+
+
+async def test_get_tags_stopped_server_serves_stored(app_and_factory) -> None:
+    """Row-only (never in the fleet) still serves its stored map — the API is
+    inventory-agnostic (spec §2); the UI owns the running-server rule."""
+    app, factory = app_and_factory
+    await _seed_server(factory, "s1", tool_tags={"deploy": ["ops"]})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers/s1/tags")
+    assert response.status_code == 200
+    assert response.json() == {"server_id": "s1", "tags": {"deploy": ["ops"]}}
+
+
+async def test_get_tags_corrupt_map_degrades(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_server(factory, "s1", tool_tags={"deploy": "not-a-list"})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/mcp/servers/s1/tags")
+    assert response.json() == {"server_id": "s1", "tags": {}}
+
+
+async def test_put_assign_and_clear(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_server(factory, "s1")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        await client.post("/api/mcp/tags", json={"name": "ops"})
+        assigned = await client.put(
+            "/api/mcp/servers/s1/tags/deploy", json={"tags": ["ops"]}
+        )
+        assert assigned.status_code == 200
+        assert assigned.json() == {
+            "server_id": "s1",
+            "tool_name": "deploy",
+            "tags": ["ops"],
+        }
+        cleared = await client.put("/api/mcp/servers/s1/tags/deploy", json={"tags": []})
+        assert cleared.json()["tags"] == []
+    async with factory() as session:
+        assert await ToolTagStore(session).tag_map_for("s1") == {}
+
+
+async def test_put_full_replacement_sorted(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_server(factory, "s1", tool_tags={"deploy": ["old"]})
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        for name in ("zeta", "alpha"):
+            await client.post("/api/mcp/tags", json={"name": name})
+        response = await client.put(
+            "/api/mcp/servers/s1/tags/deploy", json={"tags": ["zeta", "alpha"]}
+        )
+    assert response.json()["tags"] == ["alpha", "zeta"]  # "old" replaced
+
+
+async def test_put_undefined_tag_422(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_server(factory, "s1")
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/mcp/servers/s1/tags/deploy", json={"tags": ["ghost"]}
+        )
+    assert response.status_code == 422
+
+
+async def test_put_unknown_server_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.put(
+            "/api/mcp/servers/nope/tags/deploy", json={"tags": []}
+        )
+    assert response.status_code == 404
+
+
+async def test_put_member_forbidden(app_and_factory) -> None:
+    app, factory = app_and_factory
+    await _seed_server(factory, "s1")
+    await _make_member(factory)
+    async with await _client(app) as client:
+        await _login(client, "bob")
+        response = await client.put("/api/mcp/servers/s1/tags/deploy", json={"tags": []})
+    assert response.status_code == 403

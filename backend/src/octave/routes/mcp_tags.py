@@ -18,11 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user, require_owner
 from octave.db.deps import get_db_session
-from octave.db.models import User
+from octave.db.models import McpServer, User
 from octave.mcp.errors import (
+    McpConfigError,
     McpTagInUse,
     McpTagInvalidName,
     McpTagNameTaken,
+    McpTagUndefined,
 )
 from octave.mcp.tagging import TAG_NAME_PATTERN, ToolTagStore
 
@@ -122,3 +124,73 @@ async def delete_tool_tag(
     if not deleted:
         raise HTTPException(status_code=404, detail="tool tag not found")
     await session.commit()
+
+
+# -- assignments (issue #194) ------------------------------------------------------
+
+
+class ServerToolTagsResponse(BaseModel):
+    """One server's stored ``{tool_name: [tags]}`` map, sorted. DB-only read:
+    serves stopped servers too (the UI owns the running-server rule)."""
+
+    server_id: str
+    tags: dict[str, list[str]]
+
+
+class AssignToolTagsRequest(BaseModel):
+    tags: list[str] = Field(default_factory=list)
+
+
+class AssignToolTagsResponse(BaseModel):
+    server_id: str
+    tool_name: str
+    tags: list[str]
+
+
+async def _row_or_404(session: AsyncSession, server_id: str) -> McpServer:
+    row = await session.get(McpServer, server_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    return row
+
+
+@router.get("/servers/{server_id}/tags")
+async def get_server_tool_tags(
+    server_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ServerToolTagsResponse:
+    """Stored tag map for one server. Any authenticated user; corrupt maps
+    degrade to untagged (the store's tolerant parse)."""
+    row = await _row_or_404(session, server_id)
+    tag_map = await ToolTagStore(session).tag_map_for(row.id)
+    return ServerToolTagsResponse(
+        server_id=row.id,
+        tags={tool: sorted(tags) for tool, tags in sorted(tag_map.items())},
+    )
+
+
+@router.put("/servers/{server_id}/tags/{tool_name}")
+async def put_tool_tags(
+    server_id: str,
+    tool_name: str,
+    body: AssignToolTagsRequest,
+    user: Annotated[User, Depends(require_owner)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AssignToolTagsResponse:
+    """Full replacement of one tool's tags (empty clears). Undefined or
+    malformed tags → 422; unknown server → 404. Tool names are not validated
+    against discovery — tags are declarative (spec #22)."""
+    row = await _row_or_404(session, server_id)
+    store = ToolTagStore(session)
+    try:
+        await store.assign_tags(server_id=row.id, tool_name=tool_name, tags=body.tags)
+    except (McpTagInvalidName, McpTagUndefined) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except McpConfigError as exc:  # row vanished between gate and store (race)
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await session.commit()
+    tags = await store.tag_map_for(row.id)
+    return AssignToolTagsResponse(
+        server_id=row.id, tool_name=tool_name, tags=sorted(tags.get(tool_name, ()))
+    )

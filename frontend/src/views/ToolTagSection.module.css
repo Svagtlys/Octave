@@ -1,0 +1,115 @@
+/* Shared styles for the tool-tag registry + per-tool editor (PR #194). */
+.registry {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.createRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tagList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tagRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tagMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tagDescription {
+  color: var(--color-text-dim);
+  font-size: var(--font-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.editGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.confirm {
+  border: 1px solid var(--color-err);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.status {
+  font-size: var(--font-md);
+  color: var(--color-text-dim);
+}
+
+.errorText {
+  color: var(--color-err);
+  font-size: var(--font-sm);
+}
+
+.chips {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chipRemove {
+  all: unset;
+  cursor: pointer;
+  margin-left: 4px;
+  font-size: var(--font-sm);
+  line-height: 1;
+}
+
+.chipRemove:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.assignRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.rowTags {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}

@@ -266,3 +266,39 @@ async def test_unassign(
         # Unknown server -> config error; unknown tool key is a no-op.
         with pytest.raises(McpConfigError):
             await store.unassign_tags(server_id="nope", tool_name="x")
+
+
+# -- tag_map_for (issue #194) ----------------------------------------------------
+
+
+async def test_tag_map_for_round_trip(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1", tool_tags={"deploy": ["ops", "safe"]})
+    async with session_factory() as session:
+        tag_map = await ToolTagStore(session).tag_map_for("s1")
+    assert tag_map == {"deploy": frozenset({"ops", "safe"})}
+
+
+async def test_tag_map_for_empty_is_empty_dict(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1")  # tool_tags NULL
+    async with session_factory() as session:
+        assert await ToolTagStore(session).tag_map_for("s1") == {}
+
+
+async def test_tag_map_for_corrupt_degrades_untagged(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _seed_server(session_factory, "s1", tool_tags={"deploy": "not-a-list"})
+    async with session_factory() as session:
+        assert await ToolTagStore(session).tag_map_for("s1") == {}
+
+
+async def test_tag_map_for_unknown_server_raises(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        with pytest.raises(McpConfigError):
+            await ToolTagStore(session).tag_map_for("nope")

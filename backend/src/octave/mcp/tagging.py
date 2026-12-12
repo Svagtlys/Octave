@@ -152,6 +152,13 @@ class ToolTagStore:
         rows = (await self._session.execute(select(McpServer))).scalars().all()
         return {row.id: _parse_tag_map(row.tool_tags) for row in rows}
 
+    async def tag_map_for(self, server_id: str) -> dict[str, frozenset[str]]:
+        """One server's stored ``{tool_name: tags}``, tolerantly parsed.
+        Unknown server id -> ``McpConfigError``. Registry-agnostic: serves a
+        stopped server's stored tags (the HTTP route's read posture)."""
+        server = await self._get_server_row(server_id)
+        return _parse_tag_map(server.tool_tags)
+
     async def delete_tag_def(self, name: str, *, force: bool = False) -> bool:
         """Delete one definition. Referenced + ``force=False`` raises
         ``McpTagInUse``; ``force=True`` strips the tag from every assignment

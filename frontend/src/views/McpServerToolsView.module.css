@@ -144,3 +144,28 @@
   overflow-wrap: anywhere;
   margin: 0;
 }
+
+.registryDetails {
+  margin: 0 0 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
+
+.registrySummary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--font-md);
+}
+
+.toolTagRow {
+  margin: 0 0 12px;
+  flex-shrink: 0;
+}
+
+.rowTags {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}

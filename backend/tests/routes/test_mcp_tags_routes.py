@@ -277,5 +277,7 @@ async def test_put_member_forbidden(app_and_factory) -> None:
     await _make_member(factory)
     async with await _client(app) as client:
         await _login(client, "bob")
-        response = await client.put("/api/mcp/servers/s1/tags/deploy", json={"tags": []})
+        response = await client.put(
+            "/api/mcp/servers/s1/tags/deploy", json={"tags": []}
+        )
     assert response.status_code == 403

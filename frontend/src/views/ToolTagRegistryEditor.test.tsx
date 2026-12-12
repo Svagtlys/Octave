@@ -24,9 +24,7 @@ describe('ToolTagRegistryEditor', () => {
     render(<ToolTagRegistryEditor tags={tags} isOwner onChanged={onChanged} />);
     await userEvent.type(screen.getByLabelText('New tag name'), 'file_ops');
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() =>
-      expect(apiMocks.createToolTagDef).toHaveBeenCalledWith('file_ops', null)
-    );
+    await waitFor(() => expect(apiMocks.createToolTagDef).toHaveBeenCalledWith('file_ops', null));
     expect(onChanged).toHaveBeenCalled();
   });
 
@@ -51,9 +49,7 @@ describe('ToolTagRegistryEditor', () => {
 
   it('delete conflict shows confirm dialog then forces', async () => {
     const conflict = { status: 409 };
-    apiMocks.deleteToolTagDef
-      .mockRejectedValueOnce(conflict)
-      .mockResolvedValueOnce(undefined);
+    apiMocks.deleteToolTagDef.mockRejectedValueOnce(conflict).mockResolvedValueOnce(undefined);
     apiMocks.serverIdsFromError.mockReturnValueOnce(['s1', 's2']);
     const onChanged = vi.fn();
     render(<ToolTagRegistryEditor tags={tags} isOwner onChanged={onChanged} />);

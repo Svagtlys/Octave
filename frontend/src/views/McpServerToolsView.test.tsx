@@ -68,9 +68,7 @@ describe('McpServerToolsView tags', () => {
   });
 
   it('registry section hidden when server not registered', async () => {
-    toolsMocks.fetchServerTools.mockResolvedValue(
-      toolsResponse({ registered: false, tools: [] })
-    );
+    toolsMocks.fetchServerTools.mockResolvedValue(toolsResponse({ registered: false, tools: [] }));
     render(<McpServerToolsView serverId="s1" />);
     await screen.findByText(/Server is not running/);
     expect(screen.queryByText('Tag registry')).toBeNull();
@@ -87,9 +85,7 @@ describe('McpServerToolsView tags', () => {
     render(<McpServerToolsView serverId="s1" />);
     await screen.findByText('Alpha');
     await userEvent.click(screen.getByRole('button', { name: 'remove ops from deploy' }));
-    await waitFor(() =>
-      expect(tagMocks.assignToolTags).toHaveBeenCalledWith('s1', 'deploy', [])
-    );
+    await waitFor(() => expect(tagMocks.assignToolTags).toHaveBeenCalledWith('s1', 'deploy', []));
     await waitFor(() => expect(tagMocks.fetchServerToolTags).toHaveBeenCalledTimes(2));
   });
 

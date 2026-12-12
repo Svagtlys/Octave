@@ -43,10 +43,7 @@ export default function McpServerToolsView({ serverId }: { serverId: string }) {
 
   const loadTags = useCallback(async () => {
     try {
-      const [defs, map] = await Promise.all([
-        fetchToolTagDefs(),
-        fetchServerToolTags(serverId),
-      ]);
+      const [defs, map] = await Promise.all([fetchToolTagDefs(), fetchServerToolTags(serverId)]);
       setTagDefs(defs);
       setToolTags(map.tags);
       setTagsError(null);

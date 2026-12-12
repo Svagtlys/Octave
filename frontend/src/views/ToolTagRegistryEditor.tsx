@@ -54,7 +54,10 @@ export default function ToolTagRegistryEditor({ tags, isOwner, onChanged }: Prop
   };
 
   const onSaveDescription = async (name: string) => {
-    await updateToolTagDescription(name, editDescription.trim() === '' ? null : editDescription.trim());
+    await updateToolTagDescription(
+      name,
+      editDescription.trim() === '' ? null : editDescription.trim()
+    );
     setEditingName(null);
     onChanged();
   };

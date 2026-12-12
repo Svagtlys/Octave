@@ -121,10 +121,6 @@ export interface ToolAvailability {
 }
 
 /** Per-agent availability tiers over the fleet (issue #185). */
-export async function fetchAgentToolAvailability(
-  agentId: string
-): Promise<ToolAvailability> {
-  return get<ToolAvailability>(
-    `/api/agents/${encodeURIComponent(agentId)}/tool-availability`
-  );
+export async function fetchAgentToolAvailability(agentId: string): Promise<ToolAvailability> {
+  return get<ToolAvailability>(`/api/agents/${encodeURIComponent(agentId)}/tool-availability`);
 }

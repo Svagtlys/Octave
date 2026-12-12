@@ -48,9 +48,7 @@ export default function AgentToolAvailabilityView({ agentId }: { agentId: string
     load();
   }, [load]);
 
-  const totalTools = data
-    ? data.servers.reduce((sum, server) => sum + server.tools.length, 0)
-    : 0;
+  const totalTools = data ? data.servers.reduce((sum, server) => sum + server.tools.length, 0) : 0;
   const disconnected = data?.disconnected_servers.length ?? 0;
 
   return (
@@ -108,9 +106,7 @@ export default function AgentToolAvailabilityView({ agentId }: { agentId: string
                   className={styles.toolRow}
                 >
                   <span className={styles.toolName}>{tool.name}</span>
-                  {tool.description && (
-                    <span className={styles.toolDesc}>{tool.description}</span>
-                  )}
+                  {tool.description && <span className={styles.toolDesc}>{tool.description}</span>}
                   <span className={styles.spacer} />
                   {tool.tags.map((tag) => (
                     <Badge key={tag} tone="neutral">
@@ -127,8 +123,8 @@ export default function AgentToolAvailabilityView({ agentId }: { agentId: string
 
           {disconnected > 0 && (
             <p className={styles.footnote}>
-              {disconnected} server{disconnected === 1 ? '' : 's'} not connected — their
-              tools appear once running.
+              {disconnected} server{disconnected === 1 ? '' : 's'} not connected — their tools
+              appear once running.
             </p>
           )}
         </>

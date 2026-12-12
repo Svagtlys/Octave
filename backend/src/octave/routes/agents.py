@@ -25,20 +25,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.agent.composition import DEFAULT_AGENT_ID
 from octave.auth.deps import get_current_user, require_owner
+from octave.context import compute_tool_availability
 from octave.db.agent_store import AgentDefinitionStore
 from octave.db.deps import get_db_session
 from octave.db.errors import AgentAssignmentsInvalidError, AgentNotFoundError
 from octave.db.models import AgentInstance, User
 from octave.db.types import AgentAssignments, TagModelBinding
 from octave.inference.tagging import ModelTagStore
-from octave.mcp.tagging import TAG_NAME_PATTERN
-
-from octave.context import compute_tool_availability
 from octave.mcp.config_store import McpConfigStore
 from octave.mcp.deps import get_tool_registry
 from octave.mcp.manager import ServerState
 from octave.mcp.registry import ToolRegistry
-from octave.mcp.tagging import ToolTagFilter, ToolTagStore
+from octave.mcp.tagging import TAG_NAME_PATTERN, ToolTagFilter, ToolTagStore
 
 __all__ = ["router"]
 

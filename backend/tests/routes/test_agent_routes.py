@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from octave.auth.config import AuthSettings
 from octave.auth.passwords import DummyHasher
 from octave.db._bootstrap import create_sqlite_engine
-from octave.db.models import Agent, Base, McpServer, User
+from octave.db.models import Agent, Base, User
 from octave.inference.tagging import ModelTagStore
 from octave.mcp.config import StdioConfig
 from octave.mcp.config_store import McpConfigStore
@@ -413,7 +413,9 @@ def _inv(server_id: str, *, name: str = "Alpha", tools: list[ToolInfo] | None = 
 
 
 def _tool(name: str) -> ToolInfo:
-    return ToolInfo(name=name, description=f"{name} does things", input_schema={"type": "object"})
+    return ToolInfo(
+        name=name, description=f"{name} does things", input_schema={"type": "object"}
+    )
 
 
 async def _seed_fleet(factory) -> str:

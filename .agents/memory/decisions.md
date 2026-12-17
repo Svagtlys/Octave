@@ -352,3 +352,33 @@ running session). `octave.context` now resolves inference adapters for
 window lookup only (never completions). Fraction/default are constructor
 args — retuning is composition-root wiring. A `token_budget` UI surface
 waits on the agent editor.
+
+### 2026-12-17 — Agent runtime delegation to pi (ADR 0004)
+
+**Context:** Octave grew a complete in-house harness (inference adapters #8,
+MCP client/lifecycle/registry, tool loop #79, router #27). A product clarity
+check: the harness was never the point — open-source harnesses are tuned for
+repo context, not life context (identity, object memory, personal data plane).
+Phase-0 spike (`~/pi-octave-spike/`, 2026-12-17) validated pi RPC mode
+end-to-end: 0.7 s spawn→ready, 14 s prompt→settled, structured tool `details`
+intact over JSONL, `confirm` round-trips; no kill criteria tripped.
+
+**Options Considered:** 1) continue in-house; 2) adopt a full open-source
+assistant; 3) embed pinned `pi --mode rpc` per session, Octave owns the
+product shell (auth, standing context config, skills projection, fleet config,
+recall MCP, web UI).
+
+**Decision:** 3. Full reversal map in `docs/adr/0004-agent-runtime-delegation-to-pi.md`;
+execution plan `plans/2026-12-17-pi-runtime-swap-plan.md` (D1-b thin session
+index, D3 multi-agent descoped, single trust domain with per-user isolation on
+the books). History fallback: tag `pre-pi` / branch `archive/pre-pi`.
+
+**Rationale:** pi already answers context-scale (deferred tool exposure,
+progressive-disclosure skills, compaction) that we'd spend quarters rebuilding;
+our differentiation lives entirely above the loop. MIT in AGPL is compatible;
+protocol risk mitigated by version pin + golden-fixture conformance harness.
+
+**Consequences:** ~13–15k LOC of harness code deleted across four post-parity
+PRs; transcript source-of-truth moves to pi session JSONL; `extension_ui_response`
+per-method shaping (`confirm`→`confirmed`) lives in one hub module; multi-agent
+sessions leave the product until a subagent-extension design lands.

@@ -1,0 +1,41 @@
+{"data": "The", "t": "thinking"}
+{"data": " user", "t": "thinking"}
+{"data": " is", "t": "thinking"}
+{"data": " asking", "t": "thinking"}
+{"data": " to", "t": "thinking"}
+{"data": " call", "t": "thinking"}
+{"data": " show", "t": "thinking"}
+{"data": "_card", "t": "thinking"}
+{"data": " exactly", "t": "thinking"}
+{"data": " once", "t": "thinking"}
+{"data": ",", "t": "thinking"}
+{"data": " specifying", "t": "thinking"}
+{"data": " a", "t": "thinking"}
+{"data": " particular", "t": "thinking"}
+{"data": " title", "t": "thinking"}
+{"data": ",", "t": "thinking"}
+{"data": " body", "t": "thinking"}
+{"data": ",", "t": "thinking"}
+{"data": " and", "t": "thinking"}
+{"data": " items", "t": "thinking"}
+{"data": ".", "t": "thinking"}
+{"args": {"body": "ok", "items": ["a", "b"], "title": "Conformance"}, "callId": "KSy08kfSkh7S4kpIzyLwYTTC0VqGGpH6", "name": "show_card", "t": "tool_start"}
+{"callId": "KSy08kfSkh7S4kpIzyLwYTTC0VqGGpH6", "details": {"body": "ok", "items": ["a", "b"], "title": "Conformance", "ui": "octave.card/v1"}, "isError": false, "name": "show_card", "output": "Card displayed: Conformance", "outputTruncated": false, "t": "tool_end"}
+{"data": "The", "t": "thinking"}
+{"data": " card", "t": "thinking"}
+{"data": " was", "t": "thinking"}
+{"data": " displayed", "t": "thinking"}
+{"data": " successfully", "t": "thinking"}
+{"data": ".", "t": "thinking"}
+{"data": " I", "t": "thinking"}
+{"data": "'ll", "t": "thinking"}
+{"data": " just", "t": "thinking"}
+{"data": " confirm", "t": "thinking"}
+{"data": " briefly", "t": "thinking"}
+{"data": ".", "t": "thinking"}
+{"data": "Card", "t": "delta"}
+{"data": " displayed", "t": "delta"}
+{"data": " as", "t": "delta"}
+{"data": " requested", "t": "delta"}
+{"data": ".", "t": "delta"}
+{"t": "settled"}

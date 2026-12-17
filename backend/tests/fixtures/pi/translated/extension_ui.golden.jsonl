@@ -1,0 +1,48 @@
+{"data": "I", "t": "thinking"}
+{"data": " need", "t": "thinking"}
+{"data": " to", "t": "thinking"}
+{"data": " use", "t": "thinking"}
+{"data": " the", "t": "thinking"}
+{"data": " ask", "t": "thinking"}
+{"data": "_confirm", "t": "thinking"}
+{"data": " tool", "t": "thinking"}
+{"data": " to", "t": "thinking"}
+{"data": " check", "t": "thinking"}
+{"data": " with", "t": "thinking"}
+{"data": " the", "t": "thinking"}
+{"data": " user", "t": "thinking"}
+{"data": " whether", "t": "thinking"}
+{"data": " the", "t": "thinking"}
+{"data": " test", "t": "thinking"}
+{"data": " passed", "t": "thinking"}
+{"data": ".", "t": "thinking"}
+{"args": {"question": "Did the test pass?"}, "callId": "WIybJDWVM7bX567M3igTjwYquT8Tft2Y", "name": "ask_confirm", "t": "tool_start"}
+{"dialog": {"message": "Did the test pass?", "method": "confirm", "options": null, "timeoutMs": 120000, "title": "Spike check-in"}, "id": "6b485100-92f6-44d9-b654-76cceaf2e49b", "t": "ui_request"}
+{"callId": "WIybJDWVM7bX567M3igTjwYquT8Tft2Y", "details": {"text": "answer=true", "ui": "octave.echo/v1"}, "isError": false, "name": "ask_confirm", "output": "User answered: true", "outputTruncated": false, "t": "tool_end"}
+{"data": "The", "t": "thinking"}
+{"data": " user", "t": "thinking"}
+{"data": " responded", "t": "thinking"}
+{"data": " with", "t": "thinking"}
+{"data": " true", "t": "thinking"}
+{"data": ",", "t": "thinking"}
+{"data": " meaning", "t": "thinking"}
+{"data": " the", "t": "thinking"}
+{"data": " test", "t": "thinking"}
+{"data": " passed", "t": "thinking"}
+{"data": ".", "t": "thinking"}
+{"data": " Next", "t": "thinking"}
+{"data": ",", "t": "thinking"}
+{"data": " a", "t": "thinking"}
+{"data": " short", "t": "thinking"}
+{"data": " one", "t": "thinking"}
+{"data": "-minute", "t": "thinking"}
+{"data": " statement", "t": "thinking"}
+{"data": ".", "t": "thinking"}
+{"data": "Great", "t": "delta"}
+{"data": " \u2014", "t": "delta"}
+{"data": " glad", "t": "delta"}
+{"data": " the", "t": "delta"}
+{"data": " test", "t": "delta"}
+{"data": " passed", "t": "delta"}
+{"data": "!", "t": "delta"}
+{"t": "settled"}

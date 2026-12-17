@@ -262,6 +262,33 @@ class SessionStore:
             .values(agent_id=agent_id, updated_at=utcnow())
         )
 
+    async def get_pi_runtime(self, session_id: str) -> tuple[str, str | None]:
+        """``(runtime_host, pi_session_id)`` for the spawn plan (P1-5).
+        ``pi_session_id`` NULL means "default to the Octave id" — resolved
+        by :func:`octave.pi_bridge.spawn_plan.build_spawn_plan`, not here.
+        Raises ``LookupError`` on an absent row (existence gating is the
+        caller's; this never papers over a missing session). Never commits."""
+        row = (
+            await self._session.execute(
+                select(Session.runtime_host, Session.pi_session_id).where(
+                    Session.id == session_id
+                )
+            )
+        ).first()
+        if row is None:
+            raise LookupError(f"session {session_id!r} not found")
+        return str(row[0]), row[1]
+
+    async def set_pi_session(self, session_id: str, pi_session_id: str) -> None:
+        """Record pi's session id after a re-ID (fork/new_session, P1-5).
+        Bulk UPDATE; the caller owns the commit. Overwrites are allowed by
+        design: pi's current id for the thread is the truth to persist."""
+        await self._session.execute(
+            update(Session)
+            .where(Session.id == session_id)
+            .values(pi_session_id=pi_session_id, updated_at=utcnow())
+        )
+
     async def has_any_instance(self, session_id: str) -> bool:
         """Roster-lock probe (issue #187 D2): any ``agent_instance`` row for
         the session means its roster is locked — the agent choice froze with

@@ -64,6 +64,20 @@ class Session(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, default="active")
     """``active | waiting | completed | failed | cancelled`` (app-validated)."""
 
+    pi_session_id: Mapped[str | None] = mapped_column(Text)
+    """Pre-nominated pi session id (pi swap P1-5). ``None`` means "defaults
+    to the Octave session id" — spawn plans fall back to ``id`` (hex,
+    pi-safe charset). Updated when pi re-IDs a session (fork, new_session);
+    the hub writes it from RPC response data. Not a FK: pi JSONL files live
+    outside Octave's schema by design (ADR 0004 D1-b)."""
+
+    runtime_host: Mapped[str] = mapped_column(
+        Text, nullable=False, default="local", server_default="local"
+    )
+    """Where the session's pi process runs (ADR 0005): ``local`` (the
+    Octave container's sandbox) or a runner name resolved by the
+    composition layer (pi-host daemon registry lands in Phase 2)."""
+
     title: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False

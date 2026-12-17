@@ -233,10 +233,17 @@ Total: **~4–5 weeks of focused effort**, with a working app at every phase bou
 3. **`pi_bridge/supervisor.py`** — per-session spawn/reap (idle TTL),
    respawn-on-crash, `get_messages` re-sync; supervisor state is liveness
    (replaces `agent_instances` reads).
-4. **pihome renderer** — per-user `PI_CODING_AGENT_DIR` builder from Octave
-   config (models/settings trim + `npm` link; auth.json policy decided in-PR).
-5. **Session mapping** — `sessions.pi_session_path` + `--session-dir` layout
-   (D7); thin-index columns refreshed by the (stubbed) ingest hook.
+4. ✅ **pihome renderer** (`pi_bridge/pihome.py`, landed with P1-5) —
+   per-user `PI_CODING_AGENT_DIR` from a deployer template dir; atomic
+   idempotent writes, 0700 homes / 0600 secrets, path-shaped ids fail
+   loud, shared npm/extensions symlinks, `render_json()` seam for the
+   Phase-3 context writer & Phase-5 models.json renderers.
+5. ✅ **Session mapping** (`pi_bridge/spawn_plan.py` + migration
+   `e7b1c4d8a3f6`) — `sessions.pi_session_id` + `runtime_host`; spawn
+   pre-nominates the Octave id via `--session-id` (create-or-resume in
+   one flag; pi re-IDs from fork/new_session recorded via
+   `SessionStore.set_pi_session`). Thin-index derived columns still land
+   with the Phase-3 ingest hook.
 6. **Event translation module** — pi → WS v2, single dispatch point (incl.
    per-method `extension_ui_response` shaping gotcha); golden-tested on (2).
 7. **WS v2 command surface** — prompt/abort/set_model/steer on

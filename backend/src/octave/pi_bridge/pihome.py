@@ -1,0 +1,194 @@
+"""Per-user pi-home rendering (ADR 0004 plan P1-4, P1-5 layout).
+
+Each Octave user gets an isolated ``PI_CODING_AGENT_DIR`` rendered from a
+deployment-owned *template directory*. The renderer owns the directory
+layout and its hygiene; where the template comes from (files on disk in
+v1; the settings UI rendering models.json lands in Phase 5) is not this
+module's concern.
+
+Layout (all under ``base_dir/<user_id>/``, mode 0700):
+
+    models.json / local-models.json / settings.json  — from template
+    auth.json                                        — secret, mode 0600
+    npm/            -> symlink to shared cache (if configured)
+    extensions/     -> symlink to shared extension pack (if configured)
+    sessions/       — pi session JSONL (per-user; the D1-b SoT lives here)
+
+Invariants:
+
+- **Path safety:** user ids are opaque tokens; anything path-shaped
+  (``..``, ``/``, empty) fails loud — crossing user homes is a bug, not
+  a fallback.
+- **Atomic, idempotent writes:** tmp-file + ``os.replace``; identical
+  content leaves the target untouched (mtime preserved), so re-rendering
+  on every spawn is cheap and never yanks a file out from under a
+  running child.
+- **Secrets are secrets:** listed secret files get 0600 at open (not
+  chmod-after-write) and their contents are never logged.
+- **No writes outside the user's home** except creating missing parents.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import re
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+#: Template files that carry credentials.
+DEFAULT_SECRET_FILES = frozenset({"auth.json"})
+#: Directory names copied verbatim from the template.
+DEFAULT_TEMPLATE_FILES = ("models.json", "local-models.json", "settings.json")
+
+
+class PihomeError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class PihomePaths:
+    """Resolved locations of one user's pi home."""
+
+    root: Path
+    sessions: Path
+
+    def env(self) -> dict[str, str]:
+        """Environment overlay for spawning pi in this home.
+
+        ``--session-dir`` still wins over the env var in pi's precedence
+        (cli.md); we pass both so stray child usage stays inside the home.
+        """
+        return {
+            "PI_CODING_AGENT_DIR": str(self.root),
+            "PI_CODING_AGENT_SESSION_DIR": str(self.sessions),
+        }
+
+
+class PihomeRenderer:
+    """Renders/refreshes per-user pi homes from a template directory."""
+
+    def __init__(
+        self,
+        *,
+        base_dir: Path,
+        template_dir: Path,
+        shared_npm_dir: Path | None = None,
+        shared_extensions_dir: Path | None = None,
+        template_files: tuple[str, ...] = DEFAULT_TEMPLATE_FILES,
+        secret_files: frozenset[str] = DEFAULT_SECRET_FILES,
+    ) -> None:
+        if not template_dir.is_dir():
+            raise PihomeError(f"template dir not found: {template_dir}")
+        self._base = Path(base_dir)
+        self._template = Path(template_dir)
+        self._npm = Path(shared_npm_dir) if shared_npm_dir else None
+        self._extensions = (
+            Path(shared_extensions_dir) if shared_extensions_dir else None
+        )
+        self._files = tuple(template_files)
+        self._secrets = frozenset(secret_files)
+
+    def paths(self, user_id: str) -> PihomePaths:
+        root = self._base / _safe_user_id(user_id)
+        return PihomePaths(root=root, sessions=root / "sessions")
+
+    def render(self, user_id: str) -> PihomePaths:
+        """Materialize (or refresh) one user's home. Idempotent."""
+        paths = self.paths(user_id)
+        paths.root.mkdir(parents=True, exist_ok=True)
+        os.chmod(paths.root, 0o700)
+        paths.sessions.mkdir(exist_ok=True)
+        os.chmod(paths.sessions, 0o700)
+
+        for name in self._files:
+            src = self._template / name
+            if not src.is_file():
+                continue  # template omits it: not our problem to fail
+            self._write_atomic(
+                paths.root / name,
+                src.read_bytes(),
+                secret=name in self._secrets,
+            )
+        # auth.json rides the template only via an explicit template entry
+        # or a secret copied by the deployer into template_dir.
+        template_auth = self._template / "auth.json"
+        if template_auth.is_file():
+            self._write_atomic(
+                paths.root / "auth.json", template_auth.read_bytes(), secret=True
+            )
+
+        if self._npm is not None and self._npm.is_dir():
+            self._ensure_symlink(paths.root / "npm", self._npm)
+        if self._extensions is not None and self._extensions.is_dir():
+            self._ensure_symlink(paths.root / "extensions", self._extensions)
+
+        return paths
+
+    def render_json(self, user_id: str, name: str, payload: object) -> None:
+        """Render a per-user generated JSON file (settings/skills/context).
+
+        Lets the DB-driven renderers (Phase 5) and the standing-context
+        writer (Phase 3) share this module's atomicity + permissions.
+        """
+        paths = self.paths(user_id)
+        if not paths.root.is_dir():
+            raise PihomeError(f"home not rendered for user {user_id!r}")
+        _safe_filename(name)
+        data = (
+            json.dumps(payload, indent=1, ensure_ascii=False) + "\n"
+        ).encode("utf-8")
+        self._write_atomic(paths.root / name, data, secret=name in self._secrets)
+
+    # -- internals -----------------------------------------------------------
+
+    def _write_atomic(self, target: Path, data: bytes, *, secret: bool) -> None:
+        try:
+            current = target.read_bytes()
+        except FileNotFoundError:
+            current = None
+        if current == data:
+            return  # idempotent: no touch, no churn
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                os.fchmod(fh.fileno(), 0o600 if secret else 0o644)
+            os.replace(tmp_name, target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
+
+    def _ensure_symlink(self, link: Path, target: Path) -> None:
+        if link.is_symlink():
+            if Path(os.readlink(link)) == target:
+                return
+            link.unlink()
+        elif link.exists():
+            # Real directory where a managed link belongs (e.g. pi wrote
+            # before the share was configured): move it aside, never delete.
+            backup = link.with_name(link.name + ".pre-pihome")
+            log.warning("moving %s aside to %s", link, backup)
+            link.rename(backup)
+        link.symlink_to(target)
+
+
+def _safe_user_id(user_id: str) -> str:
+    if not _USER_ID_RE.match(user_id or ""):
+        raise PihomeError(f"unsafe user id: {user_id!r}")
+    return user_id
+
+
+def _safe_filename(name: str) -> None:
+    if not name or "/" in name or name.startswith(".") or not name.endswith(".json"):
+        raise PihomeError(f"unsafe render filename: {name!r}")

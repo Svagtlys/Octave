@@ -31,9 +31,10 @@ runs argv). Same for the session↔pi-session mapping (P1-5).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -44,7 +45,7 @@ from .transport import PiTransport
 log = logging.getLogger(__name__)
 
 StateChangeCallback = Callable[["SupervisedSession"], None]
-TransportFactory = Callable[[str], PiTransport]
+TransportFactory = Callable[[str], "PiTransport | Awaitable[PiTransport]"]
 
 
 class SessionLiveness(StrEnum):
@@ -213,15 +214,19 @@ class PiSupervisor:
         sess.crash_info = ""
         sess.spawn_error = ""
         self._notify(sess)
-        client = PiRpcClient(
-            self._transport_factory(session_id),
-            on_event=lambda ev: self._on_event(session_id, ev),
-            on_transport_exit=lambda rc: self._on_exit(session_id, rc),
-        )
+        client: PiRpcClient | None = None
         try:
+            # Factory failures (unknown runner, DB hiccup) are spawn
+            # failures too — inside the try so no session sticks SPAWNING.
+            client = PiRpcClient(
+                await self._resolve_transport(session_id),
+                on_event=lambda ev: self._on_event(session_id, ev),
+                on_transport_exit=lambda rc: self._on_exit(session_id, rc),
+            )
             state = await client.start(ready_timeout=self._ready_timeout)
         except Exception as exc:  # noqa: BLE001 - spawn boundary, report all
-            await client.close(grace=2.0)
+            if client is not None:
+                await client.close(grace=2.0)
             if self._shutting_down:
                 sess.liveness = SessionLiveness.STOPPED
             else:
@@ -241,6 +246,12 @@ class PiSupervisor:
             _state_label(state),
         )
         self._notify(sess)
+
+    async def _resolve_transport(self, session_id: str) -> PiTransport:
+        transport = self._transport_factory(session_id)
+        if inspect.isawaitable(transport):
+            transport = await transport
+        return transport
 
     def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
         sess = self._sessions.get(session_id)

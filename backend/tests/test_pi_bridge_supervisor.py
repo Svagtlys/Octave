@@ -230,3 +230,33 @@ async def test_shutdown_drains_all_sessions() -> None:
     assert all(t.closed for t in created)
     with pytest.raises(PiRpcError, match="shutting down"):
         await sup.get_or_spawn("s3")
+
+
+async def test_async_transport_factory_supported() -> None:
+    """Composition (P1-7) resolves per-session config from the DB: the
+    factory may be a coroutine function."""
+    created: list[FakeTransport] = []
+
+    async def factory(session_id: str) -> FakeTransport:
+        await asyncio.sleep(0.01)  # simulate DB read
+        t = FakeTransport()
+        created.append(t)
+        return t
+
+    sup = PiSupervisor(transport_factory=factory)
+    sess = await sup.get_or_spawn("s1")
+    assert sess.liveness is SessionLiveness.LIVE
+    assert len(created) == 1
+    await sup.shutdown()
+
+
+async def test_async_factory_failure_marks_failed() -> None:
+    async def factory(session_id: str) -> FakeTransport:
+        raise RuntimeError("no such runner")
+
+    sup = PiSupervisor(transport_factory=factory)
+    with pytest.raises(PiRpcError, match="spawn failed"):
+        await sup.get_or_spawn("s1")
+    assert sup.status("s1").liveness is SessionLiveness.FAILED
+    assert "no such runner" in sup.status("s1").spawn_error
+    await sup.shutdown()

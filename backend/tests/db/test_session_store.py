@@ -8,6 +8,7 @@ then re-timed for determinism.
 
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -978,3 +979,57 @@ async def test_delete_session_cascades_children(
         assert await check.get(Participant, "p_1") is not None
         assert await check.get(Participant, "p_agent") is not None
         assert await check.get(Agent, "a_1") is not None
+
+
+# -- pi runtime columns (swap P1-5) -----------------------------------------
+
+
+async def test_get_pi_runtime_defaults(session_factory) -> None:
+    async with session_factory() as session:
+        await _seed_user(
+            session, user_id="u_1", participant_id="p_1", display_name="U"
+        )
+        await _make_session(
+            session, session_id="s_1", owner_user_id="u_1", created_at=_dt(1)
+        )
+        host, pi_id = await SessionStore(session).get_pi_runtime("s_1")
+        assert host == "local"
+        assert pi_id is None  # "default to Octave id" — resolved by spawn plan
+
+
+async def test_set_pi_session_round_trips(session_factory) -> None:
+    async with session_factory() as session:
+        await _seed_user(
+            session, user_id="u_1", participant_id="p_1", display_name="U"
+        )
+        await _make_session(
+            session, session_id="s_1", owner_user_id="u_1", created_at=_dt(1)
+        )
+        store = SessionStore(session)
+        await store.set_pi_session("s_1", "forked-99")
+        await session.commit()
+    async with session_factory() as session:
+        runtime = await SessionStore(session).get_pi_runtime("s_1")
+        assert runtime == ("local", "forked-99")
+
+
+async def test_set_pi_session_overwrites(session_factory) -> None:
+    async with session_factory() as session:
+        await _seed_user(
+            session, user_id="u_1", participant_id="p_1", display_name="U"
+        )
+        await _make_session(
+            session, session_id="s_1", owner_user_id="u_1", created_at=_dt(1)
+        )
+        store = SessionStore(session)
+        await store.set_pi_session("s_1", "first")
+        await store.set_pi_session("s_1", "second")  # fork chain: latest wins
+        await session.commit()
+    async with session_factory() as session:
+        assert await SessionStore(session).get_pi_runtime("s_1") == ("local", "second")
+
+
+async def test_get_pi_runtime_missing_session_fails_loud(session_factory) -> None:
+    async with session_factory() as session:
+        with pytest.raises(LookupError, match="nope"):
+            await SessionStore(session).get_pi_runtime("nope")

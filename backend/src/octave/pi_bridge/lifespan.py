@@ -1,0 +1,60 @@
+"""pi runtime lifespan (swap P1-7).
+
+Disabled (default) = no-op: the legacy in-house path stays authoritative
+and nothing is validated. Enabled = fail-fast: template dir and home
+root must exist at startup — a half-configured runtime at first message
+is worse than a dead startup.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+
+from octave.websocket.hub import get_hub
+
+from .config import PiRuntimeSettings
+from .pihome import PihomeRenderer
+from .runtime import PiRuntime
+
+log = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def pi_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = PiRuntimeSettings()
+    app.state.pi_runtime_settings = settings
+    if not settings.runtime_enabled:
+        yield
+        return
+
+    if not settings.template_dir or not Path(settings.template_dir).is_dir():
+        raise RuntimeError(
+            "OCTAVE_PI_RUNTIME is enabled but OCTAVE_PI_TEMPLATE_DIR is "
+            f"missing or not a directory: {settings.template_dir!r}"
+        )
+    if not settings.home_root:
+        raise RuntimeError(
+            "OCTAVE_PI_RUNTIME is enabled but OCTAVE_PI_HOME_ROOT is unset"
+        )
+    renderer = PihomeRenderer(
+        base_dir=Path(settings.home_root),
+        template_dir=Path(settings.template_dir),
+    )
+    runtime = PiRuntime(
+        settings=settings,
+        session_factory=app.state.db_session_factory,
+        renderer=renderer,
+    )
+    runtime.attach_broadcast(get_hub(app).broadcast)
+    app.state.pi_runtime = runtime
+    await runtime.start()
+    log.info("pi runtime enabled (bin=%s, homes=%s)", settings.bin, settings.home_root)
+    try:
+        yield
+    finally:
+        await runtime.shutdown()

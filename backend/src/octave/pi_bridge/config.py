@@ -1,0 +1,42 @@
+"""pi runtime settings (``OCTAVE_PI_*`` env vars / ``.env``).
+
+Mirrors ``octave.auth.config``: pydantic-settings bootstrap class. The
+default is DISABLED — the in-house loop stays authoritative until the
+parity gate passes; setting ``OCTAVE_PI_RUNTIME=1`` routes WS chat
+commands to the pi runtime instead (swap plan P1-7).
+"""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+__all__ = ["PiRuntimeSettings"]
+
+
+class PiRuntimeSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="OCTAVE_PI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    runtime_enabled: bool = False
+    """Master switch. True: WS prompt/steer/abort/set_model/ui_response
+    commands go to supervised pi processes; False: legacy path."""
+
+    bin: str = "pi"
+    """pi executable (PATH-resolved or absolute)."""
+
+    template_dir: str = ""
+    """Deployer-owned pi config template (models.json/settings.json/...).
+    Must exist when the runtime is enabled — startup fails loud."""
+
+    home_root: str = ""
+    """Root for per-user pi homes (rendered under it, mode 0700). Must be
+    set when the runtime is enabled."""
+
+    idle_timeout_s: int = 900
+    """Reap a session's pi process after this long without activity."""
+
+    reap_interval_s: int = 30
+
+    ready_timeout_s: float = 120.0

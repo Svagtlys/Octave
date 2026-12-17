@@ -246,9 +246,15 @@ Total: **~4–5 weeks of focused effort**, with a working app at every phase bou
    with the Phase-3 ingest hook.
 6. **Event translation module** — pi → WS v2, single dispatch point (incl.
    per-method `extension_ui_response` shaping gotcha); golden-tested on (2).
-7. **WS v2 command surface** — prompt/abort/set_model/steer on
-   `websocket/connection.py`, behind `OCTAVE_PI_RUNTIME=1` flag (old loop stays
-   default; parity switch).
+7. ✅ **WS v2 command surface** (`pi_bridge/config.py|runtime.py|
+   lifespan.py` + `connection.py` routing, landed as P1-7) —
+   `OCTAVE_PI_RUNTIME=1` env switch; user_message routes to
+   `PiRuntime.prompt`, plus `pi_steer/pi_follow_up/pi_abort/pi_set_model/
+   pi_ui_response` frames; frames out: `pi_event` (P1-6 envelope) +
+   `pi_status` (liveness incl. crash_info). Dialog method recorded
+   server-side from the request stream — the client can never name pi's
+   response field shape. CRASHED sessions resume on next command;
+   FAILED stays sticky. Legacy path untouched when flag off.
 8. **Frontend parity** — `useSessionSocket` v2 + streamed render (delta /
    thinking-block / tool lines); Playwright parity test vs old chat UX.
 

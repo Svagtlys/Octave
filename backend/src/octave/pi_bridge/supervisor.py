@@ -45,6 +45,7 @@ from .transport import PiTransport
 log = logging.getLogger(__name__)
 
 StateChangeCallback = Callable[["SupervisedSession"], None]
+SessionEventCallback = Callable[[str, dict[str, Any]], None]
 TransportFactory = Callable[[str], "PiTransport | Awaitable[PiTransport]"]
 
 
@@ -98,8 +99,10 @@ class PiSupervisor:
         reap_interval: float = 30.0,
         ready_timeout: float = 120.0,
         on_state_change: StateChangeCallback = lambda s: None,
+        on_event: SessionEventCallback = lambda sid, ev: None,
     ) -> None:
         self._transport_factory = transport_factory
+        self._on_event_sink = on_event
         self._idle_timeout = idle_timeout
         self._reap_interval = reap_interval
         self._ready_timeout = ready_timeout
@@ -115,6 +118,10 @@ class PiSupervisor:
 
     def status(self, session_id: str) -> SupervisedSession | None:
         return self._sessions.get(session_id)
+
+    def client(self, session_id: str) -> PiRpcClient | None:
+        """The session's live client, or None (supervisor owns the dict)."""
+        return self._clients.get(session_id)
 
     def live_sessions(self) -> list[SupervisedSession]:
         return [
@@ -257,8 +264,12 @@ class PiSupervisor:
         sess = self._sessions.get(session_id)
         if sess is not None:
             sess.last_activity = time.monotonic()
-        # Hub translation (P1-6) subscribes at the composition layer; the
-        # supervisor only touches its own state here.
+        # Hub translation (P1-6/P1-7) subscribes via the sink; it must not
+        # break liveness, same rule as on_state_change.
+        try:
+            self._on_event_sink(session_id, ev)
+        except Exception:  # noqa: BLE001
+            log.exception("supervisor on_event sink failed")
 
     def _on_exit(self, session_id: str, returncode: int | None) -> None:
         sess = self._sessions.get(session_id)

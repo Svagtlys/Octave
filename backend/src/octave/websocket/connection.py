@@ -201,8 +201,9 @@ class _HubStreamSink:
 async def _handle_user_message(
     websocket: WebSocket, user_id: str, session_id: str, content: str
 ) -> None:
-    """One frame = one caller-owned transaction (WS scope convention):
-    deliver, commit, then broadcast everything the turn appended."""
+    """Legacy in-house loop path (kept until the parity gate retires it).
+    One frame = one caller-owned transaction: deliver, commit, then
+    broadcast everything the turn appended."""
     app = websocket.app
     adapter = getattr(app.state, "inference_adapter", None)
     registry = getattr(app.state, "mcp_registry", None)
@@ -289,6 +290,29 @@ async def _handle_user_message(
         )
 
 
+# pi runtime command frames -> PiRuntime method (P1-7). Membership is
+# gated per frame exactly like user_message; response deltas/tools/status
+# arrive via the hub broadcast sink, not the requesting socket.
+_PI_COMMANDS = {
+    "pi_steer": "steer",
+    "pi_follow_up": "follow_up",
+    "pi_abort": "abort",
+}
+
+
+async def _handle_pi_command(
+    websocket: WebSocket, runtime: object, kind: str, session_id: str, message: dict
+) -> None:
+    method = _PI_COMMANDS[kind]
+    try:
+        if method == "abort":
+            await runtime.abort(session_id)  # type: ignore[attr-defined]
+        else:
+            await getattr(runtime, method)(session_id, str(message.get("content", "")))
+    except Exception as exc:  # noqa: BLE001 — frame failures never kill the socket
+        await websocket.send_text(json.dumps({"type": "error", "error": str(exc)}))
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     user_id = await _resolve_identity(websocket)
@@ -320,7 +344,60 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 if not await _may_join(user_id, session_id, websocket):
                     await websocket.close(code=4403)
                     return
-                await _handle_user_message(websocket, user_id, session_id, content)
+                runtime = getattr(websocket.app.state, "pi_runtime", None)
+                if runtime is not None:
+                    # Pi runtime mode (OCTAVE_PI_RUNTIME=1): fire-and-forget
+                    # prompt; everything else streams via pi_event frames.
+                    try:
+                        await runtime.prompt(session_id, content)
+                    except Exception as exc:  # noqa: BLE001
+                        await websocket.send_text(
+                            json.dumps({"type": "error", "error": str(exc)})
+                        )
+                else:
+                    await _handle_user_message(websocket, user_id, session_id, content)
+                continue
+            if message.get("type") in _PI_COMMANDS or message.get("type") in (
+                "pi_set_model",
+                "pi_ui_response",
+            ):
+                session_id = message.get("session_id", "")
+                if not await _may_join(user_id, session_id, websocket):
+                    await websocket.close(code=4403)
+                    return
+                runtime = getattr(websocket.app.state, "pi_runtime", None)
+                if runtime is None:
+                    await websocket.send_text(
+                        json.dumps(
+                            {"type": "error", "error": "pi runtime not enabled"}
+                        )
+                    )
+                    continue
+                try:
+                    if message["type"] == "pi_set_model":
+                        await runtime.set_model(  # type: ignore[attr-defined]
+                            session_id,
+                            str(message.get("provider", "")),
+                            str(message.get("model_id", "")),
+                        )
+                    elif message["type"] == "pi_ui_response":
+                        await runtime.respond_ui(  # type: ignore[attr-defined]
+                            session_id,
+                            str(message.get("request_id", "")),
+                            {
+                                k: message[k]
+                                for k in ("confirmed", "value", "cancelled")
+                                if k in message
+                            },
+                        )
+                    else:
+                        await _handle_pi_command(
+                            websocket, runtime, message["type"], session_id, message
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "error": str(exc)})
+                    )
                 continue
             response = {
                 "type": "pong",

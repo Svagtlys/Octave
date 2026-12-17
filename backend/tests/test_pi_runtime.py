@@ -1,0 +1,280 @@
+"""PiRuntime composition tests (P1-7) — fake supervisor + fake stores.
+
+Covers the glue invariants: DB-row -> transport argv assembly, dialog
+method recording (client never chooses pi's field shape), frame fan-out,
+and crash-resume-on-command.
+"""
+
+import asyncio
+
+import pytest
+
+from octave.pi_bridge import runtime as runtime_module
+from octave.pi_bridge.client import PiRpcError
+from octave.pi_bridge.config import PiRuntimeSettings
+from octave.pi_bridge.pihome import PihomeRenderer
+from octave.pi_bridge.runtime import PiRuntime
+from octave.pi_bridge.supervisor import SessionLiveness, SupervisedSession
+
+
+class FakeSupervisor:
+    def __init__(self) -> None:
+        self.clients: dict[str, object] = {}
+        self.statuses: dict[str, SupervisedSession] = {}
+        self.spawn_calls: list[str] = []
+        self.respawn_calls: list[str] = []
+        self.get_or_spawn_raises: Exception | None = None
+
+    async def get_or_spawn(self, session_id: str):
+        self.spawn_calls.append(session_id)
+        if self.get_or_spawn_raises is not None:
+            self.statuses.setdefault(
+                session_id,
+                SupervisedSession(
+                    session_id=session_id, liveness=SessionLiveness.CRASHED
+                ),
+            )
+            raise self.get_or_spawn_raises
+        self.statuses[session_id] = SupervisedSession(
+            session_id=session_id, liveness=SessionLiveness.LIVE
+        )
+
+    async def respawn(self, session_id: str):
+        self.respawn_calls.append(session_id)
+        self.statuses[session_id] = SupervisedSession(
+            session_id=session_id, liveness=SessionLiveness.LIVE
+        )
+
+    def client(self, session_id: str):
+        return self.clients.get(session_id)
+
+    def status(self, session_id: str):
+        return self.statuses.get(session_id)
+
+    def start_reaper(self) -> None:
+        pass
+
+    async def shutdown(self) -> None:
+        pass
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.ui_responses: list[tuple[str, dict]] = []
+        self.requests: list[tuple[str, dict]] = []
+        self.prompts: list[str] = []
+
+    async def prompt(self, text: str, timeout: float = 30.0) -> str:
+        self.prompts.append(text)
+        return "started"
+
+    async def request(self, command: str, timeout: float = 120.0, **fields):
+        self.requests.append((command, fields))
+        return {}
+
+    async def send_extension_ui_response(self, request_id: str, **fields) -> None:
+        self.ui_responses.append((request_id, fields))
+
+
+class FakeStore:
+    host = "local"
+    pi_session_id: str | None = None
+    owner = "alice"
+
+    def __init__(self, db) -> None:
+        pass
+
+    async def get_pi_runtime(self, session_id):
+        return (self.host, self.pi_session_id)
+
+    async def get_session_owner(self, session_id):
+        return self.owner
+
+
+class FakeDbCtx:
+    async def __aenter__(self):
+        return object()
+
+    async def __aexit__(self, *args) -> bool:
+        return False
+
+
+@pytest.fixture
+def renderer(tmp_path):
+    template = tmp_path / "template"
+    template.mkdir()
+    (template / "settings.json").write_text("{}")
+    return PihomeRenderer(
+        base_dir=tmp_path / "homes", template_dir=template
+    )
+
+
+@pytest.fixture
+def make_runtime(renderer, monkeypatch):
+    FakeStore.host = "local"
+    FakeStore.pi_session_id = None
+    FakeStore.owner = "alice"
+    monkeypatch.setattr(runtime_module, "SessionStore", FakeStore)
+
+    def _make() -> PiRuntime:
+        settings = PiRuntimeSettings(runtime_enabled=True, bin="pi")
+        rt = PiRuntime(
+            settings=settings,
+            session_factory=lambda: FakeDbCtx(),
+            renderer=renderer,
+            supervisor=FakeSupervisor(),
+        )
+        rt.frames = []
+
+        async def capture(session_id, frame):
+            rt.frames.append((session_id, frame))
+
+        rt.attach_broadcast(capture)
+        return rt
+
+    return _make
+
+
+async def test_transport_for_local_builds_pinned_argv(make_runtime) -> None:
+    rt = make_runtime()
+    transport = await rt._transport_for("sess-1")
+    assert "--session-id" in transport._cmd
+    assert transport._cmd[transport._cmd.index("--session-id") + 1] == "sess-1"
+    assert "PI_CODING_AGENT_DIR" in transport._env
+
+
+async def test_transport_for_honors_recorded_pi_id(make_runtime) -> None:
+    FakeStore.pi_session_id = "forked-7"
+    rt = make_runtime()
+    transport = await rt._transport_for("sess-1")
+    assert transport._cmd[transport._cmd.index("--session-id") + 1] == "forked-7"
+
+
+async def test_transport_for_unknown_runner_fails(make_runtime) -> None:
+    FakeStore.host = "study-pc"
+    rt = make_runtime()
+    with pytest.raises(PiRpcError, match="runner registry"):
+        await rt._transport_for("sess-1")
+
+
+async def test_transport_for_missing_owner_fails(make_runtime) -> None:
+    FakeStore.owner = None
+    rt = make_runtime()
+    with pytest.raises(PiRpcError, match="no owner"):
+        await rt._transport_for("sess-1")
+
+
+async def test_dialog_method_recorded_from_request_not_client(
+    make_runtime,
+) -> None:
+    rt = make_runtime()
+    fake = FakeClient()
+    rt.supervisor.clients["s1"] = fake
+    rt.supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.LIVE
+    )
+    # The request streams past on the event sink; THAT records the method.
+    rt._on_event(
+        "s1",
+        {"type": "extension_ui_request", "id": "u1", "method": "confirm",
+         "title": "T", "message": "M"},
+    )
+    assert rt._pending_ui[("s1", "u1")] == "confirm"
+    # The client's frame never names the method — only its answer.
+    await rt.respond_ui("s1", "u1", {"confirmed": True})
+    assert fake.ui_responses == [("u1", {"confirmed": True})]
+
+
+async def test_dialog_wrong_answer_shape_raises(make_runtime) -> None:
+    rt = make_runtime()
+    fake = FakeClient()
+    rt.supervisor.clients["s1"] = fake
+    rt.supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.LIVE
+    )
+    rt._on_event(
+        "s1",
+        {"type": "extension_ui_request", "id": "u1", "method": "confirm"},
+    )
+    # "value" is not a valid confirm answer: ValueError from shaping,
+    # the request STAYS pending (no silent falsy resolve).
+    with pytest.raises(ValueError, match="boolean 'confirmed'"):
+        await rt.respond_ui("s1", "u1", {"value": "Allow"})
+    assert fake.ui_responses == []
+    assert ("s1", "u1") in rt._pending_ui
+    # Correct answer now goes through, one-shot.
+    await rt.respond_ui("s1", "u1", {"confirmed": True})
+    assert fake.ui_responses == [("u1", {"confirmed": True})]
+    assert ("s1", "u1") not in rt._pending_ui
+
+
+async def test_unknown_dialog_id_fails(make_runtime) -> None:
+    rt = make_runtime()
+    with pytest.raises(PiRpcError, match="no pending dialog"):
+        await rt.respond_ui("s1", "ghost", {"confirmed": True})
+
+
+async def test_settled_clears_pending_dialogs(make_runtime) -> None:
+    rt = make_runtime()
+    rt._on_event(
+        "s1", {"type": "extension_ui_request", "id": "u1", "method": "input"}
+    )
+    assert ("s1", "u1") in rt._pending_ui
+    rt._on_event("s1", {"type": "agent_settled"})
+    assert ("s1", "u1") not in rt._pending_ui
+
+
+async def test_events_fanout_translated(make_runtime) -> None:
+    rt = make_runtime()
+    rt._on_event(
+        "s1",
+        {"type": "message_update",
+         "assistantMessageEvent": {"type": "text_delta", "delta": "hi"}},
+    )
+    await asyncio.sleep(0.02)  # let the fan-out task run
+    assert rt.frames == [
+        (
+            "s1",
+            {"type": "pi_event", "session_id": "s1",
+             "event": {"t": "delta", "data": "hi"}},
+        )
+    ]
+
+
+async def test_state_change_fans_out_status(make_runtime) -> None:
+    rt = make_runtime()
+    rt._on_state_change(
+        SupervisedSession(
+            session_id="s1",
+            liveness=SessionLiveness.CRASHED,
+            crash_info="exit=1 oops",
+        )
+    )
+    await asyncio.sleep(0.02)
+    assert rt.frames == [
+        ("s1", {"type": "pi_status", "session_id": "s1",
+                "state": "crashed", "crash_info": "exit=1 oops"})
+    ]
+
+
+async def test_crashed_session_resumes_on_next_command(make_runtime) -> None:
+    rt = make_runtime()
+    fake = FakeClient()
+    supervisor: FakeSupervisor = rt.supervisor
+    supervisor.clients["s1"] = fake
+    supervisor.get_or_spawn_raises = PiRpcError("session 's1' is crashed: ...")
+    await rt.prompt("s1", "still there?")
+    assert supervisor.respawn_calls == ["s1"]
+    assert fake.prompts == ["still there?"]
+
+
+async def test_failed_session_does_not_auto_retry(make_runtime) -> None:
+    rt = make_runtime()
+    supervisor: FakeSupervisor = rt.supervisor
+    supervisor.get_or_spawn_raises = PiRpcError("session 's1' is failed: ...")
+    supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.FAILED
+    )
+    with pytest.raises(PiRpcError, match="failed"):
+        await rt.prompt("s1", "hi")
+    assert supervisor.respawn_calls == []

@@ -1,0 +1,225 @@
+"""Composition root for the pi runtime (swap P1-7).
+
+Glues the parts into what the WS layer calls: supervisor + pihome
+renderer + spawn plans + translation + hub fan-out. This is the ONLY
+pi_bridge module that touches Octave's DB stores; everything below it
+stays store-free, and the WS handler stays protocol-free (it forwards
+command frames and knows nothing about pi).
+
+Command surface (WS-facing, all gated by the caller's membership in the
+existing handshake/join check):
+
+- ``prompt(session_id, text)``        — user turn (fire-and-forget; deltas
+  arrive via the broadcast sink, turn end is ``settled``)
+- ``steer`` / ``follow_up``           — mid-run / after-run message queues
+- ``abort``                           — kill the active run
+- ``set_model(provider, model_id)``   — engine switch
+- ``respond_ui(session_id, request_id, answer)`` — answer a pending
+  extension dialog (method looked up from the recorded request — the
+  client never gets to choose pi's per-method field shape)
+
+Frames broadcast to joined sockets:
+
+- ``{"type": "pi_event", "session_id": ..., "event": <envelope>}``  (the
+  P1-6 translation output, verbatim)
+- ``{"type": "pi_status", "session_id": ..., "state": ..., "crash_info": ...}``
+
+``pi_session_id`` persistence on pi re-ID (fork/new_session) lands when
+the UI exposes forking; sessions otherwise stay pinned to the Octave id
+by ``--session-id`` pre-nomination, so there is nothing to persist yet.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from octave.db.session_store import SessionStore
+
+from .client import PiRpcClient, PiRpcError
+from .config import PiRuntimeSettings
+from .pihome import PihomeRenderer
+from .spawn_plan import build_spawn_plan
+from .supervisor import PiSupervisor, SupervisedSession
+from .translation import shape_ui_response, translate_event
+from .transport import PiTransport, SubprocessTransport
+
+log = logging.getLogger(__name__)
+
+Broadcast = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+_LOCAL_HOST = "local"
+
+
+class PiRuntime:
+    """One per app. Owns the supervisor and the WS-facing command surface."""
+
+    def __init__(
+        self,
+        *,
+        settings: PiRuntimeSettings,
+        session_factory: Any,  # async_sessionmaker[AsyncSession]
+        renderer: PihomeRenderer,
+        supervisor: PiSupervisor | None = None,
+    ) -> None:
+        self._settings = settings
+        self._session_factory = session_factory
+        self._renderer = renderer
+        self._broadcast: Broadcast | None = None
+        # (session_id, ui request id) -> pi dialog method, recorded when
+        # the request streams past; the ONLY source for response shaping.
+        self._pending_ui: dict[tuple[str, str], str] = {}
+        self.supervisor = supervisor or PiSupervisor(
+            transport_factory=self._transport_for,
+            idle_timeout=settings.idle_timeout_s,
+            reap_interval=settings.reap_interval_s,
+            ready_timeout=settings.ready_timeout_s,
+            on_state_change=self._on_state_change,
+            on_event=self._on_event,
+        )
+
+    # -- wiring ---------------------------------------------------------------
+
+    def attach_broadcast(self, broadcast: Broadcast) -> None:
+        self._broadcast = broadcast
+
+    async def start(self) -> None:
+        self.supervisor.start_reaper()
+
+    async def shutdown(self) -> None:
+        await self.supervisor.shutdown()
+
+    # -- command surface --------------------------------------------------------
+
+    async def prompt(self, session_id: str, text: str) -> str:
+        client = await self._live_client(session_id)
+        return await client.prompt(text)
+
+    async def steer(self, session_id: str, text: str) -> None:
+        client = await self._live_client(session_id)
+        await client.request("steer", message=text)
+
+    async def follow_up(self, session_id: str, text: str) -> None:
+        client = await self._live_client(session_id)
+        await client.request("follow_up", message=text)
+
+    async def abort(self, session_id: str) -> None:
+        client = await self._live_client(session_id)
+        await client.request("abort", timeout=30.0)
+
+    async def set_model(
+        self, session_id: str, provider: str, model_id: str
+    ) -> None:
+        client = await self._live_client(session_id)
+        await client.request("set_model", provider=provider, modelId=model_id)
+
+    async def respond_ui(
+        self, session_id: str, request_id: str, answer: dict[str, Any]
+    ) -> None:
+        """Answer a pending extension dialog. The method comes from the
+        RECORDED request, never from the client (single source for pi's
+        per-method field shape; see translation.shape_ui_response)."""
+        method = self._pending_ui.get((session_id, request_id))
+        if method is None:
+            raise PiRpcError(
+                f"no pending dialog {request_id!r} for session {session_id!r}"
+            )
+        fields = shape_ui_response(method, answer)
+        client = await self._live_client(session_id)
+        await client.send_extension_ui_response(request_id, **fields)
+        self._pending_ui.pop((session_id, request_id), None)
+
+    def status(self, session_id: str) -> SupervisedSession | None:
+        return self.supervisor.status(session_id)
+
+    # -- internals ----------------------------------------------------------------
+
+    async def _live_client(self, session_id: str) -> PiRpcClient:
+        """Spawn-on-demand client. A CRASHED session (PC slept, tunnel
+        died, child segfaulted) revives transparently on the next command
+        — the UI contract is "harness offline: send a message to resume,
+        " rendered from the pi_status frame that already streamed. FAILED
+        (bad config/runner) stays sticky and re-raises."""
+        try:
+            await self.supervisor.get_or_spawn(session_id)
+        except PiRpcError:
+            if (
+                (status := self.supervisor.status(session_id)) is not None
+                and status.liveness.value == "crashed"
+            ):
+                await self.supervisor.respawn(session_id)
+            else:
+                raise
+        client = self.supervisor.client(session_id)
+        if client is None:  # defensive: superseded by crash/stop mid-await
+            sess = self.supervisor.status(session_id)
+            raise PiRpcError(
+                f"session {session_id!r} has no live pi process "
+                f"(state {sess.liveness.value if sess else '?'})"
+            )
+        return client
+
+    async def _transport_for(self, session_id: str) -> PiTransport:
+        """Async factory: DB row + user home -> transport. Called per spawn."""
+        async with self._session_factory() as db:
+            store = SessionStore(db)
+            host, pi_session_id = await store.get_pi_runtime(session_id)
+            owner = await store.get_session_owner(session_id)
+        if owner is None:
+            raise PiRpcError(f"session {session_id!r} has no owner row")
+        if host != _LOCAL_HOST:
+            raise PiRpcError(
+                f"runtime_host {host!r}: runner registry lands in Phase 2; "
+                "only 'local' spawns today"
+            )
+        paths = self._renderer.render(owner)
+        plan = build_spawn_plan(
+            pi_bin=self._settings.bin,
+            pihome=paths,
+            session_id=session_id,
+            pi_session_id=pi_session_id,
+        )
+        return SubprocessTransport(
+            list(plan.argv), env=plan.env, cwd=str(plan.cwd)
+        )
+
+    def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
+        if ev.get("type") == "extension_ui_request" and ev.get("id"):
+            self._pending_ui[(session_id, str(ev["id"]))] = str(
+                ev.get("method", "")
+            )
+        envelope = translate_event(ev)
+        if envelope is None:
+            return
+        if envelope.get("t") == "settled":
+            # Dialogs cannot outlive a settled turn.
+            for key in [k for k in self._pending_ui if k[0] == session_id]:
+                self._pending_ui.pop(key, None)
+        self._fanout(session_id, {"type": "pi_event", "event": envelope})
+
+    def _on_state_change(self, sess: SupervisedSession) -> None:
+        self._fanout(
+            sess.session_id,
+            {
+                "type": "pi_status",
+                "state": sess.liveness.value,
+                "crash_info": sess.crash_info or None,
+            },
+        )
+
+    def _fanout(self, session_id: str, frame: dict[str, Any]) -> None:
+        """Sink calls are synchronous (transport threads); broadcasting is
+        not — schedule it. Dropped frames before attach are logged once:
+        spawning only happens after attach in the lifespan."""
+        if self._broadcast is None:
+            log.warning("pi frame dropped (hub not attached): %s", frame)
+            return
+        payload = {"session_id": session_id, **frame}
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            log.warning("pi frame dropped (no loop): %s", payload)
+            return
+        loop.create_task(self._broadcast(session_id, payload))

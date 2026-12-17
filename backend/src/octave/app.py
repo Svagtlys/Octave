@@ -8,6 +8,7 @@ from octave.db.lifespan import db_lifespan
 from octave.inference.lifespan import inference_lifespan
 from octave.mcp.lifespan import mcp_lifespan
 from octave.middleware import LogRequestMiddleware, add_cors, add_error_handlers
+from octave.pi_bridge.lifespan import pi_lifespan
 from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router
 from octave.routes.health import router as health_router
@@ -46,7 +47,9 @@ def compose_lifespans(*lifespans: AppLifespan) -> AppLifespan:
 
 app = FastAPI(
     title="Octave Backend",
-    lifespan=compose_lifespans(db_lifespan, mcp_lifespan, inference_lifespan),
+    lifespan=compose_lifespans(
+        db_lifespan, mcp_lifespan, inference_lifespan, pi_lifespan
+    ),
 )
 
 # Middleware

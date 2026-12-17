@@ -1,22 +1,23 @@
-"""Asyncio JSONL RPC client for `pi --mode rpc` child processes (ADR 0004).
+"""JSONL RPC client speaking the pi protocol over a :class:`PiTransport`.
 
-Protocol (pi docs `rpc.md`, vendored knowledge — do not re-derive at call
+Protocol (pi docs `rpc.md` — vendored knowledge, do not re-derive at call
 sites):
 
-- One JSON object per line on both directions. Framing splits **on LF only**;
-  U+2028/U+2029 are valid inside JSON strings and must not split records.
+- One JSON object per record. Framing splits **on LF only**; U+2028/U+2029
+  are valid inside JSON strings and must not split records (the transport
+  delivers raw lines; we parse).
 - Commands we write carry an `id`; pi echoes it on a single `response`
-  record (`success`, `data`/`error`). Everything else on stdout is a session
-  event delivered to ``on_event``.
+  record (`success`, `data`/`error`). Everything else is a session event
+  delivered to ``on_event``.
 - ``extension_ui_response`` replies to an ``extension_ui_request`` by that
   request's id and produces no normal response. Field shape is per-method:
   ``confirm`` -> ``confirmed`` (bool), ``select``/``input`` -> ``value``.
   A wrong shape resolves falsy **silently** — shaping belongs to the hub
   translation module, never here (we pass fields through verbatim).
-- Stdout is reserved for protocol; diagnostics arrive on stderr, captured
-  into a bounded tail for crash reporting.
 
-Seed: ``~/pi-octave-spike/pi_client.py`` (Phase 0, 2026-12-17, PASS).
+Transport-agnostic per ADR 0005: sandbox mode uses
+:func:`PiRpcClient.for_subprocess`; personal-PC mode will use the ws
+transport. Seed: ``~/pi-octave-spike/pi_client.py`` (Phase 0, PASS).
 """
 
 from __future__ import annotations
@@ -25,19 +26,14 @@ import asyncio
 import itertools
 import json
 import logging
-from collections import deque
 from collections.abc import Callable
 from typing import Any
+
+from .transport import PiTransport, SubprocessTransport
 
 log = logging.getLogger(__name__)
 
 EventCallback = Callable[[dict[str, Any]], None]
-
-#: stdout is split on b"\n" only — never a generic text reader.
-_READ_CHUNK = 65536
-#: JSONL records can be huge (tool results carry base64 images).
-_STREAM_LIMIT = 64 * 1024 * 1024
-_STDERR_TAIL = 50
 
 
 class PiRpcError(RuntimeError):
@@ -45,53 +41,50 @@ class PiRpcError(RuntimeError):
 
 
 class PiRpcClient:
-    """One `pi --mode rpc` child process with correlated commands.
+    """Correlated command channel to one pi instance via a transport.
 
-    The caller owns the command line (binary, flags, extension paths); this
-    class owns framing, correlation, lifecycles, and stderr hygiene. Not
-    thread-safe: bind to one asyncio event loop.
+    Not thread-safe: bind to one asyncio event loop.
     """
 
     def __init__(
         self,
+        transport: PiTransport,
+        *,
+        on_event: EventCallback = lambda ev: None,
+        on_transport_exit: Callable[[int | None], None] | None = None,
+    ) -> None:
+        self._transport = transport
+        self._on_event = on_event
+        self._on_transport_exit = on_transport_exit
+        self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._id_seq = itertools.count(1)
+        self._started = False
+
+    @classmethod
+    def for_subprocess(
+        cls,
         cmd: list[str],
         *,
         env: dict[str, str] | None = None,
         cwd: str | None = None,
         on_event: EventCallback = lambda ev: None,
-        on_stderr: Callable[[str], None] | None = None,
-    ) -> None:
-        self._cmd = list(cmd)
-        self._env = env
-        self._cwd = cwd
-        self._on_event = on_event
-        self._on_stderr = on_stderr
-        self._stderr_tail: deque[str] = deque(maxlen=_STDERR_TAIL)
-        self._proc: asyncio.subprocess.Process | None = None
-        self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
-        self._id_seq = itertools.count(1)
-        self._buf = b""
-        self._tasks: list[asyncio.Task[None]] = []
+    ) -> PiRpcClient:
+        """Sandbox mode: pi as a local child process (ADR 0005)."""
+        return cls(
+            SubprocessTransport(cmd, env=env, cwd=cwd), on_event=on_event
+        )
 
     # -- lifecycle ---------------------------------------------------------
 
     async def start(self, ready_timeout: float = 120.0) -> dict[str, Any]:
-        """Spawn pi and confirm the protocol is live via ``get_state``."""
-        if self._proc is not None:
+        """Open the transport and confirm the protocol is live via ``get_state``."""
+        if self._started:
             raise PiRpcError("client already started")
-        self._proc = await asyncio.create_subprocess_exec(
-            *self._cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=self._env,
-            cwd=self._cwd,
-            limit=_STREAM_LIMIT,
+        self._started = True
+        self._transport.set_callbacks(
+            on_line=self._on_line, on_exit=self._on_exit
         )
-        self._tasks = [
-            asyncio.create_task(self._read_stdout()),
-            asyncio.create_task(self._read_stderr()),
-        ]
+        await self._transport.start()
         try:
             return await self.request("get_state", timeout=ready_timeout)
         except PiRpcError:
@@ -99,42 +92,24 @@ class PiRpcClient:
             raise
 
     async def close(self, grace: float = 30.0) -> None:
-        """Orderly shutdown: stdin EOF, then escalate terminate/kill.
-
-        Pi drains pending work on stdin EOF (rpc.md "Shutdown"); give it
-        ``grace`` seconds before SIGTERM, and 5 more before SIGKILL.
-        """
-        proc = self._proc
-        if proc is None or proc.returncode is not None:
-            self._fail_pending(PiRpcError("pi process stopped"))
-            return
-        try:
-            assert proc.stdin is not None
-            proc.stdin.close()
-            await asyncio.wait_for(proc.wait(), grace)
-        except TimeoutError:
-            proc.terminate()
-            try:
-                await asyncio.wait_for(proc.wait(), 5.0)
-            except TimeoutError:
-                proc.kill()
-                await proc.wait()
-        for task in self._tasks:
-            task.cancel()
+        """Orderly shutdown via the transport, then fail all pending."""
+        await self._transport.close(grace)
         self._fail_pending(PiRpcError("client closed"))
 
     @property
     def alive(self) -> bool:
-        return (
-            self._proc is not None
-            and self._proc.returncode is None
-            and self._proc.stdin is not None
-            and not self._proc.stdin.is_closing()
-        )
+        return self._transport.alive
+
+    @property
+    def pid(self) -> int | None:
+        return self._transport.pid
 
     @property
     def stderr_tail(self) -> tuple[str, ...]:
-        return tuple(self._stderr_tail)
+        return self._transport.stderr_tail
+
+    def describe(self) -> str:
+        return self._transport.describe()
 
     # -- commands ----------------------------------------------------------
 
@@ -148,12 +123,11 @@ class PiRpcClient:
         """
         if not self.alive:
             raise PiRpcError("pi process not running")
-        assert self._proc is not None and self._proc.stdin is not None
         rid = f"req-{next(self._id_seq)}"
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[rid] = fut
-        self._write({"id": rid, "type": command, **fields})
+        self._transport.write({"id": rid, "type": command, **fields})
         try:
             rec = await asyncio.wait_for(fut, timeout)
         except TimeoutError:
@@ -186,58 +160,29 @@ class PiRpcClient:
         """
         if not self.alive:
             raise PiRpcError("pi process not running")
-        self._write(
+        self._transport.write(
             {"type": "extension_ui_response", "id": request_id, **fields}
         )
 
     # -- plumbing ----------------------------------------------------------
 
-    def _write(self, record: dict[str, Any]) -> None:
-        assert self._proc is not None and self._proc.stdin is not None
-        self._proc.stdin.write(
-            json.dumps(record).encode("utf-8") + b"\n"
-        )
-
-    async def _read_stdout(self) -> None:
-        assert self._proc is not None and self._proc.stdout is not None
-        stream = self._proc.stdout
+    def _on_line(self, line: str) -> None:
         try:
-            while True:
-                chunk = await stream.read(_READ_CHUNK)
-                if not chunk:
-                    break
-                self._buf += chunk
-                while True:
-                    nl = self._buf.find(b"\n")  # LF-only framing (rpc.md)
-                    if nl < 0:
-                        break
-                    line, self._buf = (
-                        self._buf[:nl].rstrip(b"\r"),
-                        self._buf[nl + 1 :],
-                    )
-                    if not line:
-                        continue
-                    try:
-                        self._dispatch(json.loads(line))
-                    except json.JSONDecodeError as exc:
-                        # A corrupt record is pi's problem to notice, not
-                        # ours to die from — log and keep pumping.
-                        log.error(
-                            "pi: malformed JSONL (%s): %.200r", exc, line
-                        )
-        finally:
-            self._fail_pending(PiRpcError("pi stdout EOF"))
+            rec = json.loads(line)
+        except json.JSONDecodeError as exc:
+            # A corrupt record is pi's problem to notice, not ours to die
+            # from — log and keep pumping.
+            log.error("pi: malformed JSONL (%s): %.200r", exc, line)
+            return
+        if not isinstance(rec, dict):
+            log.error("pi: non-object JSONL record: %.200r", line)
+            return
+        self._dispatch(rec)
 
-    async def _read_stderr(self) -> None:
-        assert self._proc is not None and self._proc.stderr is not None
-        while True:
-            line = await self._proc.stderr.readline()
-            if not line:
-                break
-            text = line.decode("utf-8", "replace").rstrip()
-            self._stderr_tail.append(text)
-            if self._on_stderr is not None:
-                self._on_stderr(text)
+    def _on_exit(self, returncode: int | None) -> None:
+        self._fail_pending(PiRpcError("pi stdout EOF"))
+        if self._on_transport_exit is not None:
+            self._on_transport_exit(returncode)
 
     def _dispatch(self, rec: dict[str, Any]) -> None:
         rtype = rec.get("type")

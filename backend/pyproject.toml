@@ -27,6 +27,8 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.52",
     "uvicorn[standard]>=0.34.0",
     "argon2-cffi>=25.1.0",
+    # ADR 0005 pi-bridge ws transport + pi-host daemon.
+    "websockets>=15.0",
 ]
 
 [project.optional-dependencies]

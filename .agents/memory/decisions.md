@@ -382,3 +382,39 @@ protocol risk mitigated by version pin + golden-fixture conformance harness.
 PRs; transcript source-of-truth moves to pi session JSONL; `extension_ui_response`
 per-method shaping (`confirm`→`confirmed`) lives in one hub module; multi-agent
 sessions leave the product until a subagent-extension design lands.
+
+### 2026-12-17 — Split runtime: pi in-container or on the user's PC (ADR 0005)
+
+**Context:** Deployment requirement: Octave shell on a server (reachable
+web UI), pi harness either sandboxed in the Octave container or on the
+user's personal PC, where it reaches personal files/tools/data. pi's RPC
+mode is stdio-only — no network server — so remote mode needs our own hop.
+
+**Options Considered:** 1) all-PC deployment (no always-on reach);
+2) all-server + LAN-MCP bridges (local tools never fit the MCP shape);
+3) transport seam with two implementations, subprocess and
+WebSocket-to-daemon (chosen).
+
+**Decision:** `PiTransport` protocol in `octave/pi_bridge`:
+`SubprocessTransport` (sandbox mode) and `WsTransport` ⇄
+`octave/pi_bridge/host.py` (pi-host daemon: localhost-bound, bearer
+token, one pi child per connection, `_host_ready/_host_stderr/_host_exit`
+control frames, EOF→TERM→KILL child cleanup). Supervisor injects
+`transport_factory`; everything above the seam is transport-agnostic.
+Recommended link: outbound reverse SSH tunnel from the PC — no public
+ports, no NAT holes.
+
+**Rationale:** Matches the product thesis (life-context data plane lives
+with the user; web layer lives where it's reachable). Failure semantics
+unify for free: PC sleeps / tunnel dies -> on_exit(None) -> sticky
+CRASHED with the host named in describe(); no auto-respawn (a waking PC
+must not silently resurrect a turn) — the hub respawns on the next user
+message, making harness location a visible, resumable fact.
+
+**Consequences:** Supervisor tests run against in-memory fake transports
+(deterministic, no processes); subprocess and ws transports carry their
+own loopback integration tests. Idle reaping applies to both modes. The
+single-trust-domain caveat now spans two machines; the token is reach
+protection, not a sandbox. `sessions.runtime_host` lands with P1-5; a
+multi-runner registry is deferred to Phase 2; remote pi-home sync
+deliberately deferred (fixed daemon config in v1).

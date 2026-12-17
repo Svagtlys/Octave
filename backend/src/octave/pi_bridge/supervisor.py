@@ -1,0 +1,315 @@
+"""Per-session supervisor for pi RPC processes (ADR 0004 / plan P1-3).
+
+Owns *liveness*: which Octave session has a live ``pi --mode rpc`` process,
+when an idle one gets reaped, and what happens when one dies. Liveness is
+process state, never DB state — ``agent_instances`` rows are deleted by this
+swap, and the ``sessions`` table (D1-b) stays a routing/metadata index.
+
+Key invariants:
+
+- **Lazy spawn.** No process exists for a session until the first command.
+- **Single spawn per session.** Concurrent ``get_or_spawn`` calls share one
+  in-flight spawn (the spawn task itself is the mutex — no extra locking).
+- **Never reap mid-turn.** Idle is measured from the last *activity*
+  (event or command); a running turn emits events, so an active session
+  can't look idle. The settle event is the only thing that re-arms the
+  idle clock mid-life.
+- **Crash = state, not restart.** A dead process transitions the session
+  to ``CRASHED`` (with the stderr tail attached) and fails all in-flight
+  requests via the client. We do NOT auto-restart on crash: an auto-restart
+  racing a user's next message makes crash-vs-reuse ordering invisible to
+  the UI. ``respawn()`` is explicit (the hub calls it when the user sends
+  the next message or reconnects), preserving crash visibility.
+- **Shutdown drains.** ``shutdown()`` reaps everything concurrently; the
+  client's close ladder (EOF → TERM → KILL) bounds it.
+
+This module deliberately owns no policy about *how* pi is configured —
+``spawn_cmd`` is injected (P1-4 renders the per-user pi home; this just
+runs argv). Same for the session↔pi-session mapping (P1-5).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+from .client import PiRpcClient, PiRpcError
+from .transport import PiTransport
+
+log = logging.getLogger(__name__)
+
+StateChangeCallback = Callable[["SupervisedSession"], None]
+TransportFactory = Callable[[str], PiTransport]
+
+
+class SessionLiveness(StrEnum):
+    STOPPED = "stopped"  # never spawned, or intentionally reaped
+    SPAWNING = "spawning"
+    LIVE = "live"
+    CRASHED = "crashed"  # process died uncleanly; respawn() to revive
+    FAILED = "failed"  # spawn itself failed (bad argv, missing pi)
+
+
+@dataclass
+class SupervisedSession:
+    """Public read-model of one supervised Octave session's process."""
+
+    session_id: str
+    liveness: SessionLiveness = SessionLiveness.STOPPED
+    pid: int | None = None
+    last_activity: float = field(default_factory=time.monotonic)
+    crash_info: str = ""  # stderr tail, if crashed
+    spawn_error: str = ""
+
+    @property
+    def idle_seconds(self) -> float:
+        return max(0.0, time.monotonic() - self.last_activity)
+
+
+class PiSupervisor:
+    """Supervises one pi RPC process per active session.
+
+    Parameters
+    ----------
+    transport_factory:
+        Builds a fresh :class:`PiTransport` for a session (``(session_id)
+        -> transport``). Called once per spawn, so config changes land on
+        respawn by construction. Sandbox mode: ``SubprocessTransport``
+        argv; personal-PC mode: ws transport to a pi-host daemon
+        (ADR 0005).
+    idle_timeout / reap_interval:
+        Reaping policy. ``idle_timeout <= 0`` disables the reaper.
+    on_state_change:
+        Fired on every liveness transition with the read-model. Synchronous,
+        must not block — the hub enqueues from it.
+    """
+
+    def __init__(
+        self,
+        *,
+        transport_factory: TransportFactory,
+        idle_timeout: float = 900.0,
+        reap_interval: float = 30.0,
+        ready_timeout: float = 120.0,
+        on_state_change: StateChangeCallback = lambda s: None,
+    ) -> None:
+        self._transport_factory = transport_factory
+        self._idle_timeout = idle_timeout
+        self._reap_interval = reap_interval
+        self._ready_timeout = ready_timeout
+        self._on_state_change = on_state_change
+
+        self._sessions: dict[str, SupervisedSession] = {}
+        self._clients: dict[str, PiRpcClient] = {}
+        self._spawns: dict[str, asyncio.Task[None]] = {}
+        self._reaper_task: asyncio.Task[None] | None = None
+        self._shutting_down = False
+
+    # -- queries -----------------------------------------------------------
+
+    def status(self, session_id: str) -> SupervisedSession | None:
+        return self._sessions.get(session_id)
+
+    def live_sessions(self) -> list[SupervisedSession]:
+        return [
+            s
+            for s in self._sessions.values()
+            if s.liveness is not SessionLiveness.STOPPED
+        ]
+
+    # -- lifecycle ----------------------------------------------------------
+
+    async def get_or_spawn(self, session_id: str) -> SupervisedSession:
+        """Return the session's process, spawning lazily (dedup'd).
+
+        CRASHED/FAILED are sticky: this never revives them (crash stays
+        visible to the UI) — call :meth:`respawn` explicitly.
+        """
+        if self._shutting_down:
+            raise PiRpcError("supervisor is shutting down")
+        sess = self._sessions.get(session_id)
+        if sess is None:
+            sess = SupervisedSession(session_id=session_id)
+            self._sessions[session_id] = sess
+
+        if sess.liveness is SessionLiveness.LIVE:
+            return sess
+        if sess.liveness in (SessionLiveness.CRASHED, SessionLiveness.FAILED):
+            raise PiRpcError(
+                f"session {session_id!r} is {sess.liveness.lower()}: "
+                "crash_info=" + (sess.crash_info or sess.spawn_error or "?")
+            )
+
+        # Lazy-spawn task-as-mutex: concurrent callers share one spawn.
+        task = self._spawns.get(session_id)
+        if task is None or task.done():
+            task = asyncio.create_task(self._spawn(session_id))
+            self._spawns[session_id] = task
+        await asyncio.shield(task)
+        return sess
+
+    async def respawn(self, session_id: str) -> SupervisedSession:
+        """Explicit revival after CRASHED/FAILED (hub-driven, see invariants)."""
+        sess = self._sessions.get(session_id)
+        if sess is not None and sess.liveness in (
+            SessionLiveness.CRASHED,
+            SessionLiveness.FAILED,
+        ):
+            await self._teardown(session_id, mark_stopped=False)
+            sess.liveness = SessionLiveness.STOPPED
+        return await self.get_or_spawn(session_id)
+
+    async def stop(self, session_id: str) -> None:
+        """Intentional stop (session closed/deleted). Entry becomes STOPPED."""
+        await self._teardown(session_id, mark_stopped=True)
+
+    async def shutdown(self) -> None:
+        """Drain everything (app shutdown)."""
+        self._shutting_down = True
+        if self._reaper_task is not None:
+            self._reaper_task.cancel()
+            try:
+                await self._reaper_task
+            except asyncio.CancelledError:
+                pass
+            self._reaper_task = None
+        await asyncio.gather(
+            *(self._teardown(sid, mark_stopped=True) for sid in list(self._sessions)),
+            return_exceptions=True,
+        )
+
+    # -- command pass-through -------------------------------------------------
+
+    async def command(
+        self,
+        session_id: str,
+        name: str,
+        *,
+        timeout: float = 120.0,
+        **fields: Any,
+    ) -> dict[str, Any] | None:
+        sess = await self.get_or_spawn(session_id)
+        client = self._clients.get(session_id)
+        if client is None or not client.alive:
+            raise PiRpcError(f"session {session_id!r} has no live process")
+        try:
+            data = await client.request(name, timeout=timeout, **fields)
+        except PiRpcError:
+            sess.last_activity = time.monotonic()  # the attempt is activity too
+            raise
+        sess.last_activity = time.monotonic()
+        return data
+
+    # -- internals --------------------------------------------------------------
+
+    async def _spawn(self, session_id: str) -> None:
+        sess = self._sessions[session_id]
+        sess.liveness = SessionLiveness.SPAWNING
+        sess.crash_info = ""
+        sess.spawn_error = ""
+        self._notify(sess)
+        client = PiRpcClient(
+            self._transport_factory(session_id),
+            on_event=lambda ev: self._on_event(session_id, ev),
+            on_transport_exit=lambda rc: self._on_exit(session_id, rc),
+        )
+        try:
+            state = await client.start(ready_timeout=self._ready_timeout)
+        except Exception as exc:  # noqa: BLE001 - spawn boundary, report all
+            await client.close(grace=2.0)
+            if self._shutting_down:
+                sess.liveness = SessionLiveness.STOPPED
+            else:
+                sess.liveness = SessionLiveness.FAILED
+                sess.spawn_error = str(exc)
+                log.exception("pi spawn failed for session %s", session_id)
+            self._notify(sess)
+            raise PiRpcError(f"spawn failed for session {session_id!r}: {exc}") from exc
+        self._clients[session_id] = client
+        sess.pid = client.pid
+        sess.liveness = SessionLiveness.LIVE
+        sess.last_activity = time.monotonic()
+        log.info(
+            "pi live for session %s (pid %s): %s",
+            session_id,
+            client.pid,
+            _state_label(state),
+        )
+        self._notify(sess)
+
+    def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
+        sess = self._sessions.get(session_id)
+        if sess is not None:
+            sess.last_activity = time.monotonic()
+        # Hub translation (P1-6) subscribes at the composition layer; the
+        # supervisor only touches its own state here.
+
+    def _on_exit(self, session_id: str, returncode: int | None) -> None:
+        sess = self._sessions.get(session_id)
+        # Only a client we still consider ours means an UNCLEAN exit:
+        # _teardown() pops the client (and marks state) before awaiting
+        # close, so intentional reap/stop/shutdown never lands here.
+        client = self._clients.get(session_id)
+        if sess is None or client is None or self._shutting_down:
+            return
+        self._clients.pop(session_id, None)
+        tail = " | ".join(client.stderr_tail[-3:]) if client else ""
+        sess.liveness = SessionLiveness.CRASHED
+        sess.crash_info = f"exit={returncode} {tail}".strip()
+        sess.pid = None
+        log.warning("pi crashed for session %s: %s", session_id, sess.crash_info)
+        self._notify(sess)
+
+    async def _teardown(self, session_id: str, *, mark_stopped: bool) -> None:
+        client = self._clients.pop(session_id, None)
+        sess = self._sessions.get(session_id)
+        if sess is not None:
+            # Mark before awaiting close so _on_exit stays quiet for
+            # intentional shutdowns (it only reports unclean death).
+            if mark_stopped:
+                sess.liveness = SessionLiveness.STOPPED
+                sess.pid = None
+            self._spawns.pop(session_id, None)
+        if client is not None:
+            await client.close()
+        if sess is not None and mark_stopped:
+            self._notify(sess)
+
+    async def _reap_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self._reap_interval)
+            now = time.monotonic()
+            for sid, sess in list(self._sessions.items()):
+                if (
+                    sess.liveness is SessionLiveness.LIVE
+                    and (now - sess.last_activity) >= self._idle_timeout
+                ):
+                    log.info(
+                        "reaping idle pi for session %s (%.0fs idle)",
+                        sid,
+                        now - sess.last_activity,
+                    )
+                    await self._teardown(sid, mark_stopped=True)
+
+    def start_reaper(self) -> None:
+        if self._idle_timeout <= 0 or self._reaper_task is not None:
+            return
+        self._reaper_task = asyncio.create_task(self._reap_loop())
+
+    def _notify(self, sess: SupervisedSession) -> None:
+        try:
+            self._on_state_change(sess)
+        except Exception:  # noqa: BLE001 - callbacks must not break liveness
+            log.exception("on_state_change callback failed")
+
+
+def _state_label(state: dict[str, Any] | None) -> str:
+    if not state:
+        return "?"
+    model = state.get("model") or {}
+    return str(model.get("id", "?"))

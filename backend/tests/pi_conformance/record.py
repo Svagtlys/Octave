@@ -56,7 +56,7 @@ class Recorder:
     async def run(self, fn) -> None:
         loop = asyncio.get_running_loop()
         self._settle = loop.create_future()
-        client = PiRpcClient(
+        client = PiRpcClient.for_subprocess(
             [PI_BIN, "--mode", "rpc", "--no-session", "-e", str(EXT)],
             on_event=self.on_event,
         )

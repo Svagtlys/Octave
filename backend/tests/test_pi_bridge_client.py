@@ -21,7 +21,7 @@ FAKE = str(Path(__file__).parent / "fake_pi_server.py")
 def make_client(
     scenario: str, events: list[dict[str, Any]]
 ) -> PiRpcClient:
-    return PiRpcClient(
+    return PiRpcClient.for_subprocess(
         [sys.executable, FAKE, scenario], on_event=events.append
     )
 
@@ -49,7 +49,7 @@ async def test_start_handshake_and_close_orderly() -> None:
     assert client.alive
     await client.close()
     assert not client.alive
-    assert client._proc is not None and client._proc.returncode == 0
+    assert client._transport._proc.returncode == 0  # orderly exit
 
 
 async def test_start_fails_loud_on_get_state_error() -> None:

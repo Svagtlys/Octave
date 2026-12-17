@@ -244,6 +244,15 @@ Total: **~4–5 weeks of focused effort**, with a working app at every phase bou
    default; parity switch).
 8. **Frontend parity** — `useSessionSocket` v2 + streamed render (delta /
    thinking-block / tool lines); Playwright parity test vs old chat UX.
+
+**Transport seam (ADR 0005, landed with P1-3):** `PiTransport` protocol —
+`SubprocessTransport` (sandboxed, in-container) and `WsTransport` →
+`octave/pi_bridge/host.py` daemon (personal-PC mode; localhost-bound,
+bearer token, control frames for pid/stderr/exit; recommended link =
+outbound reverse SSH tunnel). Supervisor injects `transport_factory`.
+Follow-on units: **P1-5** gains `sessions.runtime_host` (local | runner);
+Phase 2 gains the `pi_runners` registry table; remote pi-home config sync
+deliberately deferred (v1 daemon uses fixed local config).
 9–12. **Deletion PRs (after parity gate, each refs ADR 0004):** 9) drop
    `agent/{loop,executor,mcp_executor,turn_runner,composition,streaming,
    meta_tools,router,decider}`; 10) drop `octave/mcp/` + `tools/translate`;

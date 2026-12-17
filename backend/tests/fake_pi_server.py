@@ -59,6 +59,10 @@ def read_cmd() -> dict | None:
 
 
 def main() -> int:
+    if SCENARIO == "die_on_start":
+        sys.stderr.write("refusing to start\n")
+        sys.stderr.flush()
+        return 3  # never reads stdin -> get_state hits EOF -> spawn fails
     while True:
         cmd = read_cmd()
         if cmd is None:

@@ -127,7 +127,13 @@ class TestRuntimeProjection:
                     def all(self):
                         return rows
 
+                    def __iter__(self):
+                        return iter([])  # VaultStore: no vault rows here
+
                 return R()
+
+            async def get(self, _model, _pk):
+                return None  # user row fallback
 
         def _make(*, rows):
             class Ctx:

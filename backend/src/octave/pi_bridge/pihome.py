@@ -35,9 +35,11 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 log = logging.getLogger(__name__)
 
@@ -151,6 +153,28 @@ class PihomeRenderer:
         )
         self._write_atomic(paths.root / name, data, secret=name in self._secrets)
 
+    def render_tree(
+        self, user_id: str, files: Mapping[str, str], *, replace_dir: str | None = None
+    ) -> None:
+        """Write a relative-path file tree (``skills/<slug>/SKILL.md`` …).
+
+        ``replace_dir`` (e.g. ``"skills"``) is wiped first so a deleted DB
+        skill stops existing on the next spawn — rendered dirs are
+        machine-owned. All paths are traversal-guarded; every file lands
+        under the home root and nowhere else.
+        """
+        paths = self.paths(user_id)
+        if not paths.root.is_dir():
+            raise PihomeError(f"home not rendered for user {user_id!r}")
+        if replace_dir:
+            victim = paths.root / _safe_rel(replace_dir)
+            if victim.is_dir():
+                shutil.rmtree(victim)
+        for rel, text in files.items():
+            target = paths.root / _safe_rel(rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self._write_atomic(target, text.encode("utf-8"), secret=False)
+
     # -- internals -----------------------------------------------------------
 
     def _write_atomic(self, target: Path, data: bytes, *, secret: bool) -> None:
@@ -196,3 +220,18 @@ def _safe_user_id(user_id: str) -> str:
 def _safe_filename(name: str) -> None:
     if not name or "/" in name or name.startswith(".") or not name.endswith(".json"):
         raise PihomeError(f"unsafe render filename: {name!r}")
+
+
+_SAFE_PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _safe_rel(rel: str) -> str:
+    """Validate a relative render path: no absolute, no traversal, no
+    dot-prefixed parts. Returns the normalized posix form."""
+    parts = PurePosixPath(rel).parts
+    if not parts or rel.startswith("/") or ".." in parts:
+        raise PihomeError(f"unsafe render path: {rel!r}")
+    for part in parts:
+        if part.startswith(".") or not _SAFE_PART_RE.match(part):
+            raise PihomeError(f"unsafe render path: {rel!r}")
+    return str(PurePosixPath(*parts))

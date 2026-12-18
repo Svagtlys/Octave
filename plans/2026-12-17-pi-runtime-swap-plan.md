@@ -212,7 +212,12 @@ projection ✅ (P2-2, live-verified: bash attempt blocked, reason surfaced),
 MCP ServersView retargeted to config CRUD + restart hint ✅, `mcp_tags`
 deleted ✅ (with deletion PR 2), `pi_runners` registry (table, store,
 owner-only CRUD w/ token redaction, runtime→WsTransport routing, loud
-unknown/disabled failures) ✅. Remaining: exposure columns (pi
+unknown/disabled failures) ✅. P3-1/2 pulled forward: standing-context
+projection (`octave-context.json` from identity+preference+prompt vault
+rows, injected via `octave-context` extension as a diffed prompt section —
+live-verified: seeded preference answered verbatim) and skills projection
+(vault skills → `skills/<slug>/SKILL.md`, DB-owned dir, traversal-guarded
+render_tree) ✅. Remaining: exposure columns (pi
 `exposure`/`toolExposure` per server, if we want per-agent scoping —
 evaluate after recall MCP ships), SettingsView runners UI (v1 configures
 runtime_host out-of-band).

@@ -1,0 +1,113 @@
+"""Standing-context + skills projection: Octave vault rows -> pi home files.
+
+Phase 3 (ADR 0004 "life context" thesis). Two pure renderers:
+
+* ``octave-context.json`` — identity + preferences + standing prompts, read
+  by the ``octave-context`` extension and injected as a diffed system-prompt
+  section (cache-cheap; see docs/extensions.md ``before_agent_start``).
+* ``skills/<slug>/SKILL.md`` — vault ``kind='skill'`` rows in the portable
+  Agent-Skills form pi discovers natively (docs/skills.md). Detailed guidance
+  stays out of context until the model reads the file.
+
+Stable ordering everywhere (kind, then created_at/created order, then id):
+byte-identical renders between spawns mean zero system-prompt patch.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from typing import Any
+
+__all__ = [
+    "OCTAVE_CONTEXT_NAME",
+    "octave_context_payload",
+    "skill_markdown",
+    "skill_slug",
+    "skills_tree",
+]
+
+#: Rendered into the user's pi home next to mcp.json; the octave-context
+#: extension reads it from PI_CODING_AGENT_DIR.
+OCTAVE_CONTEXT_NAME = "octave-context.json"
+
+_SLUG_STRIP = re.compile(r"[^a-z0-9]+")
+
+
+def skill_slug(name: str) -> str:
+    """Filesystem- and pi-safe skill directory name."""
+    slug = _SLUG_STRIP.sub("-", name.lower()).strip("-")
+    return slug or "skill"
+
+
+def octave_context_payload(
+    *,
+    display_name: str,
+    handle: str,
+    preferences: SequenceLike,
+    prompts: SequenceLike,
+) -> dict[str, Any]:
+    """The ``octave-context.json`` document.
+
+    ``preferences``/``prompts`` are vault-ish objects with ``name`` and
+    ``content`` (``meta`` optional); iteration order is preserved, so the
+    caller controls stability.
+    """
+    return {
+        "identity": {"displayName": display_name, "handle": handle},
+        "preferences": [
+            {"name": r.name, "content": r.content} for r in preferences
+        ],
+        "prompts": [
+            {"name": r.name, "content": r.content} for r in prompts
+        ],
+    }
+
+
+SequenceLike = Any  # any iterable of objects with .name/.content
+
+
+def skill_markdown(name: str, content: str, meta: Mapping[str, Any]) -> str:
+    """One vault skill row as SKILL.md (frontmatter + body).
+
+    Pi refuses to load skills without a description — fall back to the
+    first non-empty content line, truncated.
+    """
+    description = str(meta.get("description") or "").strip()
+    if not description:
+        first = next((ln.strip() for ln in content.splitlines() if ln.strip()), name)
+        description = first[:120]
+    # Frontmatter values must be safe as YAML scalars; quote defensively.
+    def esc(v: str) -> str:
+        v = v.replace("\\", "\\\\").replace('"', '\\"')
+        v = v.replace("\n", " ")
+        return f'"{v}"'
+
+    return (
+        "---\n"
+        f"name: {esc(name)}\n"
+        f"description: {esc(description)}\n"
+        "---\n\n"
+        f"{content.strip()}\n"
+    )
+
+
+def skills_tree(rows: SequenceLike) -> dict[str, str]:
+    """``skills/<slug>/SKILL.md`` -> text for all vault skill rows.
+
+    Slug collisions: first row wins, loser gets ``-2``, ``-3``… (pi's own
+    collision rule keeps the first too; distinct dirs keep both visible).
+    """
+    tree: dict[str, str] = {}
+    used: set[str] = set()
+    for row in rows:
+        slug = skill_slug(row.name)
+        if slug in used:
+            n = 2
+            while f"{slug}-{n}" in used:
+                n += 1
+            slug = f"{slug}-{n}"
+        used.add(slug)
+        meta = getattr(row, "meta", None) or {}
+        tree[f"skills/{slug}/SKILL.md"] = skill_markdown(row.name, row.content, meta)
+    return tree

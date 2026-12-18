@@ -36,13 +36,21 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
+from octave.db.models import User
 from octave.db.runner_store import RunnerStore
 from octave.db.session_store import SessionStore
+from octave.db.types import VaultKind
+from octave.db.vault_store import VaultStore
 from octave.mcp.config_store import McpConfigStore, McpServerEntry, to_server_config
 from octave.mcp.errors import McpConfigError
 
 from .client import PiRpcClient, PiRpcError
 from .config import PiRuntimeSettings
+from .context_render import (
+    OCTAVE_CONTEXT_NAME,
+    octave_context_payload,
+    skills_tree,
+)
 from .mcp_render import MCP_JSON_NAME, mcp_json_for
 from .pihome import PihomeRenderer
 from .spawn_plan import build_spawn_plan
@@ -68,10 +76,12 @@ class PiRuntime:
         session_factory: Any,  # async_sessionmaker[AsyncSession]
         renderer: PihomeRenderer,
         supervisor: PiSupervisor | None = None,
+        adapter: Any = None,  # DbAdapter for VaultStore (list-only use here)
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
         self._renderer = renderer
+        self._adapter = adapter
         self._broadcast: Broadcast | None = None
         # (session_id, ui request id) -> pi dialog method, recorded when
         # the request streams past; the ONLY source for response shaping.
@@ -189,6 +199,11 @@ class PiRuntime:
         # so an edited server is live as soon as the harness restarts.
         payload = self._fleet_payload(fleet_rows)
         self._renderer.render_json(owner, MCP_JSON_NAME, payload)
+        # Standing context + skills projection (P3): identity/preferences/
+        # prompts ride a diffed system-prompt section via the octave-context
+        # extension; vault skills become native SKILL.md dirs. home/skills
+        # is machine-owned — the DB is the only editor.
+        await self._project_context(owner)
         plan = build_spawn_plan(
             pi_bin=self._settings.bin,
             pihome=paths,
@@ -196,6 +211,32 @@ class PiRuntime:
             pi_session_id=pi_session_id,
         )
         return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
+
+    async def _project_context(self, owner: str) -> None:
+        """Vault rows -> octave-context.json + skills tree in the pi home."""
+        async with self._session_factory() as db:
+            user_row = await db.get(User, owner)
+            vault = VaultStore(self._adapter, db)
+            prefs = await vault.list_items(
+                user_id=owner, kind=VaultKind.PREFERENCE, limit=500
+            )
+            prompts = await vault.list_items(
+                user_id=owner, kind=VaultKind.PROMPT, limit=500
+            )
+            skills = await vault.list_items(
+                user_id=owner, kind=VaultKind.SKILL, limit=500
+            )
+        self._renderer.render_json(
+            owner,
+            OCTAVE_CONTEXT_NAME,
+            octave_context_payload(
+                display_name=user_row.display_name if user_row else owner,
+                handle=user_row.username if user_row else owner,
+                preferences=prefs,
+                prompts=prompts,
+            ),
+        )
+        self._renderer.render_tree(owner, skills_tree(skills), replace_dir="skills")
 
     @staticmethod
     def _fleet_payload(rows: Sequence[Any]) -> dict[str, Any]:

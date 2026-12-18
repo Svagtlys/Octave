@@ -62,6 +62,7 @@ async def pi_lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings=settings,
         session_factory=app.state.db_session_factory,
         renderer=renderer,
+        adapter=getattr(app.state, "db_adapter", None),
     )
     runtime.attach_broadcast(get_hub(app).broadcast)
     app.state.pi_runtime = runtime

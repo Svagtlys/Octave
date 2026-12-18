@@ -98,6 +98,9 @@ class _EmptyResult:
     def all(self):
         return []
 
+    def __iter__(self):
+        return iter([])
+
 
 class FakeDb:
     """Enough surface for McpConfigStore.list_rows() (fleet projection)."""
@@ -107,6 +110,9 @@ class FakeDb:
 
     async def scalar(self, _stmt):
         return None  # RunnerStore.get_by_name -> unknown runner
+
+    async def get(self, _model, _pk):
+        return None  # user row fallback in context projection
 
 
 class FakeDbCtx:

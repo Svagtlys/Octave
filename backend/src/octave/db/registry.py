@@ -1,6 +1,6 @@
 """Adapter registry: adapter name or import string → adapter instance.
 
-Mirrors ``octave.inference.registry`` exactly, so the Settings UI can list
+Kept deliberately minimal so the Settings UI can list
 registered adapters the same way it lists inference engines.
 """
 

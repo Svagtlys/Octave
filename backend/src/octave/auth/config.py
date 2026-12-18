@@ -1,6 +1,6 @@
 """Auth configuration (``OCTAVE_AUTH_*`` env vars / ``.env``).
 
-Mirrors ``octave.inference.config`` / ``octave.db.config``: pydantic-settings
+Mirrors ``octave.db.config``: pydantic-settings
 bootstrap class. Cookie lifetimes are TTL policy, not secrets.
 """
 

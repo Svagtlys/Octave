@@ -1,6 +1,6 @@
 """Database configuration.
 
-Two layers, mirroring ``octave.inference.config``: ``DbConfig`` is what the
+Two layers, mirroring ``octave.mcp.config``: ``DbConfig`` is what the
 registry and adapters consume — frozen, safe to share. ``DatabaseSettings`` is
 env-backed bootstrap config (``OCTAVE_DB_*`` vars / ``.env``).
 

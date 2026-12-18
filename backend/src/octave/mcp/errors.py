@@ -2,7 +2,7 @@
 
 Wire-layer exceptions (the ``mcp`` SDK, ``httpx``, OS spawn failures) must
 never escape ``octave.mcp.client``; they are translated at that boundary.
-Same fail-loud philosophy as ``octave.inference.errors``.
+Fail-loud philosophy shared with the other plane error modules.
 """
 
 from typing import Any

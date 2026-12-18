@@ -8,7 +8,7 @@ the cache), and validates ``kind``/``meta`` at write time.
 
 Never commits — callers own transaction boundaries (see ``octave.db.deps``).
 Embeddings are caller-supplied: this module must never import
-``octave.inference`` (design Decision 1).
+(design Decision 1).
 """
 
 import struct

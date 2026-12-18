@@ -2,7 +2,7 @@
 
 Vendor exceptions (sqlite3, the vector extension, SQLAlchemy, Alembic) must
 never escape ``octave.db``; they are translated at the adapter/migration
-boundary. Same fail-loud philosophy as ``octave.inference.errors`` and
+boundary. Same fail-loud philosophy as
 ``octave.mcp.errors``.
 """
 

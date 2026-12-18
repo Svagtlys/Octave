@@ -1,6 +1,6 @@
 """MCP server configuration.
 
-Two layers, mirroring ``octave.inference.config``: the frozen ``StdioConfig`` /
+Two layers, mirroring ``octave.db.config``: the frozen ``StdioConfig`` /
 ``HttpConfig`` dataclasses are what the façade consumes — populated from the
 unified database at the composition root later (roadmap #7), from tests today.
 ``McpSettings`` carries global env-backed defaults (``OCTAVE_MCP_*``).

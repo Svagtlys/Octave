@@ -1,6 +1,6 @@
 """Auth plane (issue #122): who is making this request.
 
-Self-contained package mirroring ``octave.inference`` / ``octave.mcp``.
+Self-contained package mirroring the ``octave.mcp`` layout.
 Public surface: hasher + token primitives, :class:`AuthStore`,
 :class:`AuthService`, dependencies, settings, and the error hierarchy.
 

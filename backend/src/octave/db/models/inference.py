@@ -17,7 +17,7 @@ __all__ = ["InferenceConfig", "ModelTagDef"]
 
 class InferenceConfig(Base):
     """The one configured inference engine. Fields mirror
-    ``octave.inference.config.AdapterConfig`` minus the env-only tuning
+    the deleted adapter stack's ``AdapterConfig`` minus the env-only tuning
     knobs (``timeout_seconds``/``max_retries``)."""
 
     __tablename__ = "inference_config"
@@ -33,7 +33,7 @@ class InferenceConfig(Base):
     model_tags: Mapped[dict[str, list[str]] | None] = mapped_column(JSON)
     """Internal Octave capability tags per model id: ``{model_id: [tag, ...]}``.
     NULL = nothing tagged. Keys are provider model ids. Write-side validation
-    lives in ``octave.inference.tagging``; malformed shapes degrade to
+    lives in ``octave.db.model_tags``; malformed shapes degrade to
     untagged. Never touched by ``InferenceConfigStore.upsert`` — config saves
     and tag edits are independent writers of disjoint columns."""
     updated_at: Mapped[datetime] = mapped_column(

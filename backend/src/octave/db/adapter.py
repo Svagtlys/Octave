@@ -1,6 +1,6 @@
 """The adapter contract every database engine implements.
 
-Deliberately thin, mirroring ``octave.inference.adapter``: the adapter owns
+Deliberately thin: the adapter owns
 engine/session lifecycle, vector-store DDL, and similarity search. Per-table
 CRUD is engine-neutral SQLAlchemy ORM work and stays OUT of this interface —
 SQLAlchemy already is that abstraction; wrapping it would re-abstract it.

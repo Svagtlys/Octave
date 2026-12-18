@@ -181,7 +181,7 @@ class TranscriptSummarizer:
             return None
         owner = row.created_by_user_id
 
-        transcript_lines = self._read_transcript(owner, row.pi_session_id)
+        transcript_lines = self._read_transcript(owner, row)
         if transcript_lines is None:
             # No pi transcript (legacy session or remote runner) — the
             # caller sees null/503; never fabricate.
@@ -215,16 +215,19 @@ class TranscriptSummarizer:
             raise ChatError("summary meta malformed after write")
         return out
 
-    def _read_transcript(
-        self, owner: str, pi_session_id: str | None
-    ) -> list[str] | None:
-        if not pi_session_id:
-            return None
+    def _read_transcript(self, owner: str, row: Session) -> list[str] | None:
+        """Locate the pi JSONL: Octave spawns pi with its own session id,
+        so the filename is ``<ts>_<octave_id>.jsonl``; pi_session_id (if
+        ever recorded) wins otherwise."""
+        ids = [row.id]
+        if row.pi_session_id and row.pi_session_id != row.id:
+            ids.insert(0, row.pi_session_id)
         sessions_dir = self._sessions_dir_for_user(owner)
         if sessions_dir is None or not sessions_dir.is_dir():
             return None
-        files = sorted(sessions_dir.glob(f"*_{pi_session_id}.jsonl"))
-        if not files:
-            return None
-        text = files[-1].read_text(encoding="utf-8", errors="replace")
-        return text.splitlines()
+        for sid in ids:
+            files = sorted(sessions_dir.glob(f"*_{sid}.jsonl"))
+            if files:
+                text = files[-1].read_text(encoding="utf-8", errors="replace")
+                return text.splitlines()
+        return None

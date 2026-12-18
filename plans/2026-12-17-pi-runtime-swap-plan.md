@@ -207,6 +207,15 @@ streaming`, `mcp/*`, `tools/translate`, `inference/*` (each deletion = its own P
 
 **Phase 2 — Fleet & gates (≈3–4 days).** `mcp.json` renderer + exposure columns;
 `octave-gate`; MCP ServersView retargeted; delete `mcp_tags` route/views.
+STATUS: `mcp.json` renderer ✅ (P2-1), `octave-gate` extension + policy
+projection ✅ (P2-2, live-verified: bash attempt blocked, reason surfaced),
+MCP ServersView retargeted to config CRUD + restart hint ✅, `mcp_tags`
+deleted ✅ (with deletion PR 2), `pi_runners` registry (table, store,
+owner-only CRUD w/ token redaction, runtime→WsTransport routing, loud
+unknown/disabled failures) ✅. Remaining: exposure columns (pi
+`exposure`/`toolExposure` per server, if we want per-agent scoping —
+evaluate after recall MCP ships), SettingsView runners UI (v1 configures
+runtime_host out-of-band).
 
 **Phase 3 — Context & skills (≈1 week).** Context-file renderer + `octave-context`
 extension (preferences/prompts); skills projection; recall MCP server + JSONL ingest;

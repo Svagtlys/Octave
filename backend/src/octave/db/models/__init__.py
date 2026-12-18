@@ -10,6 +10,7 @@ from octave.db.models.base import Base, utcnow
 from octave.db.models.core import Agent, Participant, User
 from octave.db.models.inference import InferenceConfig, ModelTagDef
 from octave.db.models.mcp import McpGlobalConfig, McpServer, McpToolTagDef
+from octave.db.models.runners import PiRunner
 from octave.db.models.sessions import Event, Session, SessionParticipant
 from octave.db.models.vault import VaultItem
 
@@ -24,6 +25,7 @@ __all__ = [
     "McpToolTagDef",
     "ModelTagDef",
     "Participant",
+    "PiRunner",
     "Session",
     "SessionParticipant",
     "User",

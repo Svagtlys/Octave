@@ -108,6 +108,12 @@ export default function McpServersView() {
         </Button>
       </div>
       {mutationError !== null && <p className={styles.errorText}>{mutationError}</p>}
+      {state === 'ready' && servers.length > 0 && (
+        <p className={styles.status}>
+          Saved config reaches each assistant when its harness (re)starts — sessions
+          idle long enough already have it.
+        </p>
+      )}
 
       {state === 'loading' && <p className={styles.status}>Loading servers…</p>}
       {state === 'error' && (

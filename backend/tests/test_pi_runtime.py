@@ -105,6 +105,9 @@ class FakeDb:
     async def execute(self, _stmt):
         return _EmptyResult()
 
+    async def scalar(self, _stmt):
+        return None  # RunnerStore.get_by_name -> unknown runner
+
 
 class FakeDbCtx:
     async def __aenter__(self):
@@ -168,7 +171,7 @@ async def test_transport_for_honors_recorded_pi_id(make_runtime) -> None:
 async def test_transport_for_unknown_runner_fails(make_runtime) -> None:
     FakeStore.host = "study-pc"
     rt = make_runtime()
-    with pytest.raises(PiRpcError, match="runner registry"):
+    with pytest.raises(PiRpcError, match="no enabled runner"):
         await rt._transport_for("sess-1")
 
 

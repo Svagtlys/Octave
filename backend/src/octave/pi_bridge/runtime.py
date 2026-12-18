@@ -36,6 +36,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
+from octave.db.runner_store import RunnerStore
 from octave.db.session_store import SessionStore
 from octave.mcp.config_store import McpConfigStore, McpServerEntry, to_server_config
 from octave.mcp.errors import McpConfigError
@@ -48,6 +49,7 @@ from .spawn_plan import build_spawn_plan
 from .supervisor import PiSupervisor, SupervisedSession
 from .translation import shape_ui_response, translate_event
 from .transport import PiTransport, SubprocessTransport
+from .ws_transport import WsTransport
 
 log = logging.getLogger(__name__)
 
@@ -168,13 +170,20 @@ class PiRuntime:
             host, pi_session_id = await store.get_pi_runtime(session_id)
             owner = await store.get_session_owner(session_id)
             fleet_rows = await McpConfigStore(db).list_rows()
+            runner = (
+                None if host == _LOCAL_HOST else await RunnerStore(db).get_by_name(host)
+            )
         if owner is None:
             raise PiRpcError(f"session {session_id!r} has no owner row")
         if host != _LOCAL_HOST:
-            raise PiRpcError(
-                f"runtime_host {host!r}: runner registry lands in Phase 2; "
-                "only 'local' spawns today"
-            )
+            # Runner routing (ADR 0005): the daemon on that PC owns pi's
+            # config and argv; one daemon serves one pi process (v1).
+            if runner is None or not runner.enabled:
+                raise PiRpcError(
+                    f"runtime_host {host!r}: no enabled runner by that name "
+                    "(register it under /api/runners)"
+                )
+            return WsTransport(runner.endpoint, token=runner.bearer_token)
         paths = self._renderer.render(owner)
         # Fleet projection (P2-1): rows -> mcp.json, refreshed every spawn
         # so an edited server is live as soon as the harness restarts.

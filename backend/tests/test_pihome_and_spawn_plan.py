@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from octave.pi_bridge.pihome import (
+    DEFAULT_TEMPLATE_FILES,
+    GATE_POLICY_NAME,
     PihomeError,
     PihomeRenderer,
 )
@@ -216,3 +218,24 @@ def test_spawn_plan_rejects_bad_ids(renderer: PihomeRenderer, bad: str) -> None:
             session_id=bad,
             base_env={},
         )
+
+
+def test_gate_policy_file_renders(tmp_path: Path) -> None:
+    """octave-gate.json rides the template (skip-if-absent like the rest)."""
+    template = tmp_path / "template"
+    template.mkdir()
+    (template / "settings.json").write_text("{}")
+    policy = {"denyTools": ["bash"]}
+    (template / GATE_POLICY_NAME).write_text(json.dumps(policy))
+    renderer = PihomeRenderer(
+        base_dir=tmp_path / "homes",
+        template_dir=template,
+        template_files=DEFAULT_TEMPLATE_FILES + (GATE_POLICY_NAME,),
+    )
+    paths = renderer.render("alice")
+    assert json.loads((paths.root / GATE_POLICY_NAME).read_text()) == policy
+
+    # and absent is fine (no gate file -> gate extension defaults)
+    (template / GATE_POLICY_NAME).unlink()
+    paths2 = renderer.render("bob")
+    assert not (paths2.root / GATE_POLICY_NAME).exists()

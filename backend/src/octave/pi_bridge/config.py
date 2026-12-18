@@ -34,6 +34,11 @@ class PiRuntimeSettings(BaseSettings):
     """Root for per-user pi homes (rendered under it, mode 0700). Must be
     set when the runtime is enabled."""
 
+    extensions_dir: str = ""
+    """Shared deployer-owned extension pack (e.g. runtime/extensions with
+    octave-gate.ts). Symlinked into each home as extensions/ for pi's
+    auto-discovery. Empty = no extension pack."""
+
     idle_timeout_s: int = 900
     """Reap a session's pi process after this long without activity."""
 

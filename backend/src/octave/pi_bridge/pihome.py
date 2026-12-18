@@ -48,6 +48,10 @@ DEFAULT_SECRET_FILES = frozenset({"auth.json"})
 #: Directory names copied verbatim from the template.
 DEFAULT_TEMPLATE_FILES = ("models.json", "local-models.json", "settings.json")
 
+GATE_POLICY_NAME = "octave-gate.json"
+"""Policy file the octave-gate extension reads from the agent dir; the
+deployer ships it in template_dir (render() skips it when absent)."""
+
 
 class PihomeError(RuntimeError):
     pass

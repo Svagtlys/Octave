@@ -206,6 +206,11 @@ class PiRuntime:
         # extension; vault skills become native SKILL.md dirs. home/skills
         # is machine-owned — the DB is the only editor.
         await self._project_context(owner)
+        # Transcript ingest (P3-4): sweep finished conversations into the
+        # vault BEFORE the model answers, so "what did we decide about X"
+        # works in a brand-new session. Budgeted + advisory: broken
+        # ingest must never block chat.
+        await self._ingest_safe(owner, paths)
         plan = build_spawn_plan(
             pi_bin=self._settings.bin,
             pihome=paths,
@@ -213,6 +218,46 @@ class PiRuntime:
             pi_session_id=pi_session_id,
         )
         return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
+
+    async def _ingest_safe(self, owner: str, paths: Any) -> None:
+        if not self._settings.ingest_enabled or self._adapter is None:
+            return
+        try:
+            from octave.ingest.worker import ingest_user_sessions
+            from octave.recall.lemonade import embed, embedding_model_name
+
+            stats = await ingest_user_sessions(
+                session_factory=self._session_factory,
+                adapter=self._adapter,
+                sessions_dir=paths.sessions,
+                user_id=owner,
+                embed=embed,
+                embedding_model=embedding_model_name(),
+                dim=self._ingest_dim(),
+                max_chunks=self._settings.ingest_max_chunks,
+            )
+            if stats.chunks or stats.error:
+                log.info(
+                    "ingest sweep user=%s: files=%d chunks=%d recent=%d err=%s",
+                    owner[:8],
+                    stats.files,
+                    stats.chunks,
+                    stats.skipped_recent,
+                    stats.error,
+                )
+        except Exception:  # noqa: BLE001 — spawn must survive ingest
+            log.exception("ingest sweep failed (advisory) for user %s", owner[:8])
+
+    def _ingest_dim(self) -> int:
+        config = getattr(self._adapter, "_DbAdapter__config", None) or getattr(
+            self._adapter, "_config", None
+        )
+        dim = getattr(config, "embedding_dim", None)
+        if not dim:
+            from octave.db.config import DatabaseSettings
+
+            dim = DatabaseSettings().to_db_config().embedding_dim
+        return int(dim)
 
     async def _project_context(self, owner: str) -> None:
         """Vault rows -> octave-context.json + skills tree in the pi home."""

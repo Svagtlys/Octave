@@ -24,6 +24,7 @@ EXPECTED_TABLES = {
     "mcp_global_config",
     "model_tag_defs",
     "pi_runners",
+    "ingest_cursors",
 }
 
 

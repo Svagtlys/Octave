@@ -35,6 +35,11 @@ class PiRuntimeSettings(BaseSettings):
     set when the runtime is enabled."""
 
     extensions_dir: str = ""
+    ingest_enabled: bool = False
+    """Embed finished pi transcripts into the vault at spawn (P3-4)."""
+
+    ingest_max_chunks: int = 80
+    """Embed budget per spawn sweep (keeps spawn delay bounded)."""
     """Shared deployer-owned extension pack (e.g. runtime/extensions with
     octave-gate.ts). Symlinked into each home as extensions/ for pi's
     auto-discovery. Empty = no extension pack."""

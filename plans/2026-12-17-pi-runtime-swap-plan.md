@@ -235,8 +235,14 @@ by an overlap regression test), the recall MCP server runs its own
 IMMEDIATE engine (DbConfig.write_immediate — single-flow process, safe),
 and commit_writes (db/locking.py) retries the rare deferred read->write
 upgrade BUSY on the two proven endpoints (session create, login). Live:
-zero concurrent-GET stalls during a turn; scissors PASS unchanged. Remaining: JSONL ingest
-worker (transcript_chunk) + settings UI for memory. Remaining: exposure columns (pi
+zero concurrent-GET stalls during a turn; scissors PASS unchanged. P3-4 JSONL ingest ✅: pure parser (pi JSONL v3; user+assistant text
+only, thinking/tool noise dropped), ingest_cursors table (byte-offset,
+crash-safe — vault+cursor commit as ONE txn; sha1(file)+seq chunk ids
+dedupe), sweeps at SPAWN budgeted (OCTAVE_PI_INGEST_ENABLED,
+_MAX_CHUNKS=80), advisory-only. EXIT GATE PASSED live (2026-12-18):
+'attic AC capacitor, March' chatted without asking to remember ->
+fresh session recalled it: 'the transcript chunks are the only
+record'. Backend 803. Phase 3 CLOSED. Remaining: exposure columns (pi
 `exposure`/`toolExposure` per server, if we want per-agent scoping —
 evaluate after recall MCP ships), SettingsView runners UI (v1 configures
 runtime_host out-of-band).

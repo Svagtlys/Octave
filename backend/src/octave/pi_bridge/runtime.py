@@ -33,9 +33,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 import sys
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.db.models import User
 from octave.db.runner_store import RunnerStore
@@ -294,18 +298,53 @@ class PiRuntime:
         # Settings → Inference steers pi's model discovery (P5): configured
         # base_url -> <home>/local-models.json. No row / no base_url:
         # leave whatever the template shipped (loud, not guessed).
-        import os
-
-        base_url = os.environ.get("OCTAVE_PI_LOCAL_MODELS_URL")
-        if not base_url:
-            from octave.db.models.inference import InferenceConfig
-
-            row = await db.get(InferenceConfig, "default")
-            base_url = row.base_url if row and row.base_url else None
+        base_url = await self._configured_base_url(db)
         if base_url:
             self._renderer.render_json(
                 owner, LOCAL_MODELS_NAME, local_models_payload(base_url)
             )
+
+    async def _configured_base_url(self, db: AsyncSession) -> str | None:
+        """Inference base_url that should steer pi's model discovery:
+        env override wins; then the saved row; None = template rules."""
+        import os
+
+        env_url = os.environ.get("OCTAVE_PI_LOCAL_MODELS_URL")
+        if env_url:
+            return env_url
+        from octave.db.models.inference import InferenceConfig
+
+        row = await db.get(InferenceConfig, "default")
+        return row.base_url if row and row.base_url else None
+
+    async def list_models(self, owner: str) -> list[dict[str, Any]]:
+        """The model catalog, answered by a THROWAWAY pi (Phase 5).
+
+        Settings' model list should show what the runtime can actually
+        run — pi knows (models.json, local-models discovery, OAuth
+        providers), so we ask pi. Never against the user's live home:
+        a second process racing a running session's home is a hazard.
+        Renders a one-off home from the template plus the current
+        ``local-models.json`` projection, asks once, deletes it.
+
+        Raises ``ModelCatalogError`` (routes map to 502).
+        """
+        from .model_catalog import list_models_via_pi
+
+        catalog_id = f"catalog-{uuid.uuid4().hex}"
+        paths = self._renderer.render(catalog_id)
+        try:
+            async with self._session_factory() as db:
+                base_url = await self._configured_base_url(db)
+            if base_url:
+                self._renderer.render_json(
+                    catalog_id, LOCAL_MODELS_NAME, local_models_payload(base_url)
+                )
+            return await list_models_via_pi(
+                self._settings.bin, paths.root, home_env=paths.env()
+            )
+        finally:
+            shutil.rmtree(paths.root, ignore_errors=True)
 
     def _fleet_payload(self, rows: Sequence[Any], *, owner: str) -> dict[str, Any]:
         """ORM rows -> McpServerEntry list, skipping (loudly) rows whose

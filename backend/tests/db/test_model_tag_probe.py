@@ -6,16 +6,28 @@ commits and never raises (spec #189 D1/D2/D4); tests commit explicitly.
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from octave.inference.config_store import InferenceConfigStore
-from octave.inference.probe import DETECTED_DEF_DESCRIPTION, probe_model_tags
-from octave.inference.tagging import ModelTagStore
-from octave.inference.types import ModelInfo
+from octave.db.inference_store import InferenceConfigStore
+from octave.db.model_tags import (
+    DETECTED_DEF_DESCRIPTION,
+    ModelTagStore,
+    probe_model_tags,
+)
+
+
+def _model_info(id: str = "m", extra: dict | None = None, **kw) -> dict:
+    """pi-catalog entry shim (Phase 5): the derivation now consumes plain
+    pi ModelInfo dicts; tests build them the old dataclass way."""
+    entry = {"id": id, **(extra or {})}
+    entry.update(kw)
+    return entry
+
+
 
 VISION: dict = {"architecture": {"modality": "image"}}
 
 
-def _model(mid: str, extra: dict | None = None) -> ModelInfo:
-    return ModelInfo(id=mid, extra=extra or {})
+def _model(mid: str, extra: dict | None = None) -> dict:
+    return _model_info(id=mid, extra=extra or {})
 
 
 async def _seed_config(session_factory) -> None:

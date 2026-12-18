@@ -4,7 +4,7 @@ Uses the shared ``session_factory`` fixture (fresh SQLite file per test,
 tests/conftest.py). The store never commits — tests commit explicitly.
 """
 
-from octave.inference.config_store import (
+from octave.db.inference_store import (
     SINGLETON_ID,
     InferenceConfigEntry,
     InferenceConfigStore,
@@ -82,24 +82,6 @@ def test_repr_redacts_api_key() -> None:
     assert "supersecret" not in repr(entry)
     assert "***" in repr(entry)
 
-
-async def test_to_adapter_config_projection(session_factory) -> None:
-    async with session_factory() as session:
-        store = InferenceConfigStore(session)
-        entry = await store.upsert(
-            adapter="openai",
-            base_url="http://ollama:11434/v1",
-            default_model="llama3.1",
-            api_key="sk-abc",
-        )
-    config = entry.to_adapter_config()
-    assert config.adapter == "openai"
-    assert config.base_url == "http://ollama:11434/v1"
-    assert config.api_key == "sk-abc"
-    assert config.default_model == "llama3.1"
-    # env-only knobs keep AdapterConfig defaults
-    assert config.timeout_seconds == 120.0
-    assert config.max_retries == 2
 
 
 async def test_singleton_id_constant() -> None:

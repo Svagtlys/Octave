@@ -4,12 +4,21 @@ Pure function — ModelInfo in, tags out. Case-insensitive keys/values;
 unrecognized or wrong-typed values are ignored, never raised on.
 """
 
-from octave.inference.capabilities import DERIVED_TAG_NAMES, derive_model_tags
-from octave.inference.types import ModelInfo
+from octave.db.model_tags import DERIVED_TAG_NAMES, derive_model_tags
 
 
-def _model(extra: dict) -> ModelInfo:
-    return ModelInfo(id="m", extra=extra)
+def _model_info(id: str = "m", extra: dict | None = None, **kw) -> dict:
+    """pi-catalog entry shim (Phase 5): the derivation now consumes plain
+    pi ModelInfo dicts; tests build them the old dataclass way."""
+    entry = {"id": id, **(extra or {})}
+    entry.update(kw)
+    return entry
+
+
+
+
+def _model(extra: dict) -> dict:
+    return _model_info(id="m", extra=extra)
 
 
 def test_vocabulary_is_the_canonical_six() -> None:
@@ -159,7 +168,7 @@ def test_wrong_typed_values_are_ignored_not_raised() -> None:
 
 
 def test_empty_extra_derives_nothing() -> None:
-    assert derive_model_tags(ModelInfo(id="m")) == frozenset()
+    assert derive_model_tags(_model_info(id="m")) == frozenset()
 
 
 # -- labels (Lemonade dialect, issue #189 follow-up) ----------------------------

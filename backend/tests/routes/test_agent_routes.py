@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from octave.auth.config import AuthSettings
 from octave.auth.passwords import DummyHasher
 from octave.db._bootstrap import create_sqlite_engine
+from octave.db.model_tags import ModelTagStore
 from octave.db.models import Agent, Base, User
-from octave.inference.tagging import ModelTagStore
 from octave.middleware import add_error_handlers
 from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router

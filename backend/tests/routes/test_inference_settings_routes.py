@@ -42,12 +42,12 @@ async def app_and_factory(tmp_path: Path):
 
 @pytest.fixture(autouse=True)
 def _stub_probe(monkeypatch) -> None:
-    """Keep existing tests network-free: the probe would call list_models()
-    on the hot-swapped real adapter. Probe-specific tests re-patch to the
-    real function per test."""
+    """Keep existing tests pi-free: the probe would otherwise spawn a
+    throwaway pi for the catalog. Probe-specific tests set
+    ``app.state.pi_model_catalog`` (the seam) and re-patch the real probe."""
 
     async def _noop(models, store):
-        from octave.inference.probe import ProbeReport
+        from octave.db.model_tags import ProbeReport
 
         return ProbeReport(ok=True, models_derived=0, defs_created=(), error=None)
 
@@ -133,7 +133,6 @@ async def test_adapters_member_can_read(app_and_factory) -> None:
 
 # -- PUT "" ---------------------------------------------------------------------
 
-from octave.inference import OpenAIAdapter  # noqa: E402  (appends, section order)
 
 
 async def test_put_requires_auth(app_and_factory) -> None:
@@ -171,7 +170,7 @@ async def test_put_saves_and_reports_db_source(app_and_factory) -> None:
                 "api_key": "sk-secret1234",
             },
         )
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["source"] == "db"
     assert body["api_key_set"] is True
@@ -196,7 +195,7 @@ async def test_put_blank_key_keeps_stored_key(app_and_factory) -> None:
             json={"adapter": "openai", "base_url": "http://b/v1"},
         )
     assert second.json()["api_key_set"] is True
-    from octave.inference.config_store import InferenceConfigStore
+    from octave.db.inference_store import InferenceConfigStore
 
     async with factory() as session:
         entry = await InferenceConfigStore(session).get()
@@ -224,7 +223,7 @@ async def test_put_clear_flag_removes_key(app_and_factory) -> None:
             },
         )
     assert cleared.json()["api_key_set"] is False
-    from octave.inference.config_store import InferenceConfigStore
+    from octave.db.inference_store import InferenceConfigStore
 
     async with factory() as session:
         entry = await InferenceConfigStore(session).get()
@@ -240,8 +239,8 @@ async def test_put_unknown_adapter_is_400(app_and_factory) -> None:
             json={"adapter": "bogus", "base_url": "http://a/v1"},
         )
     assert response.status_code == 400
-    assert "Known adapters" in response.json()["detail"]
-    from octave.inference.config_store import InferenceConfigStore
+    assert "supported" in response.json()["detail"]
+    from octave.db.inference_store import InferenceConfigStore
 
     async with factory() as session:
         assert await InferenceConfigStore(session).get() is None  # nothing written
@@ -256,60 +255,21 @@ async def test_put_malformed_url_is_422(app_and_factory) -> None:
             json={"adapter": "openai", "base_url": "not-a-url"},
         )
     assert response.status_code == 422
-
-
-async def test_put_hot_swaps_and_retires_adapter(app_and_factory) -> None:
-    app, _ = app_and_factory
-    from tests.fakes_inference import ScriptedAdapter
-
-    old = ScriptedAdapter([])
-    app.state.inference_adapter = old
-    app.state.inference_adapter_name = "fake"
-    async with await _client(app) as client:
-        await _bootstrap_owner(client)
-        response = await client.put(
-            "/api/settings/inference",
-            json={
-                "adapter": "openai",
-                "base_url": "http://ollama:11434/v1",
-                "default_model": "llama3.1",
-            },
-        )
-    assert response.status_code == 200
-    assert isinstance(app.state.inference_adapter, OpenAIAdapter)
-    assert app.state.inference_adapter_name == "openai"
-    assert app.state.inference_adapter_retired == [old]
-    # the retired adapter is NOT closed — in-flight turns must survive
-
-
 # -- GET /models ------------------------------------------------------------------
 
-from octave.inference.adapter import InferenceAdapter  # noqa: E402
-from octave.inference.config import AdapterConfig  # noqa: E402
-from octave.inference.errors import AdapterConnectionError  # noqa: E402
-from octave.inference.types import ModelInfo  # noqa: E402
+from octave.db.model_tags import ModelTagStore  # noqa: E402 (unused re-export guard)
+from octave.pi_bridge.model_catalog import ModelCatalogError  # noqa: E402
 
 
-class _ModelsAdapter(InferenceAdapter):
-    """Serves a fixed model list, or raises the given exception."""
+def _catalog_stub(models: list[dict] | Exception):
+    """app.state.pi_model_catalog seam: fixed pi catalog, or raise."""
 
-    def __init__(self, models: list[ModelInfo] | Exception) -> None:
-        super().__init__(AdapterConfig(adapter="fake", base_url="http://fake.test/v1"))
-        self._models = models
+    async def _cat() -> list[dict]:
+        if isinstance(models, Exception):
+            raise models
+        return models
 
-    async def complete(self, request):  # pragma: no cover - unused
-        raise NotImplementedError
-
-    def stream(self, request):  # pragma: no cover - unused
-        raise NotImplementedError
-
-    async def embed(self, request):  # pragma: no cover - unused
-        raise NotImplementedError
-
-    async def list_models(self) -> list[ModelInfo]:
-        if isinstance(self._models, Exception):
-            raise self._models
-        return self._models
+    return _cat
 
 
 async def test_models_requires_auth(app_and_factory) -> None:
@@ -328,8 +288,8 @@ async def test_models_member_is_403(app_and_factory) -> None:
 
 async def test_models_lists_served_models(app_and_factory) -> None:
     app, _ = app_and_factory
-    app.state.inference_adapter = _ModelsAdapter(
-        [ModelInfo(id="llama3.1", owned_by="ollama"), ModelInfo(id="qwen")]
+    app.state.pi_model_catalog = _catalog_stub(
+        [{"id": "llama3.1", "provider": "ollama"}, {"id": "qwen"}]
     )
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -347,8 +307,8 @@ async def test_models_lists_served_models(app_and_factory) -> None:
 
 async def test_models_engine_unreachable_is_502(app_and_factory) -> None:
     app, _ = app_and_factory
-    app.state.inference_adapter = _ModelsAdapter(
-        AdapterConnectionError("connection refused")
+    app.state.pi_model_catalog = _catalog_stub(
+        ModelCatalogError("connection refused")
     )
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -357,8 +317,8 @@ async def test_models_engine_unreachable_is_502(app_and_factory) -> None:
     assert "connection refused" in response.json()["detail"]
 
 
-async def test_models_without_adapter_is_503(app_and_factory) -> None:
-    app, _ = app_and_factory
+async def test_models_without_pi_runtime_is_503(app_and_factory) -> None:
+    app, _ = app_and_factory  # no pi_model_catalog seam, no pi_runtime
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         response = await client.get("/api/settings/inference/models")
@@ -367,8 +327,7 @@ async def test_models_without_adapter_is_503(app_and_factory) -> None:
 
 # -- model tags (issue #188) --------------------------------------------------
 
-from octave.inference.config_store import InferenceConfigStore  # noqa: E402
-from octave.inference.tagging import ModelTagStore  # noqa: E402
+from octave.db.inference_store import InferenceConfigStore  # noqa: E402
 
 
 async def _seed_config(factory) -> None:
@@ -652,22 +611,16 @@ async def test_tags_assign_member_is_403(app_and_factory) -> None:
 
 # --- capability probe (issue #189) -------------------------------------------
 
-from octave.inference.probe import probe_model_tags as real_probe  # noqa: E402
+from octave.db.model_tags import probe_model_tags as real_probe  # noqa: E402
 
 
 async def test_put_probes_and_reports_derivation(app_and_factory, monkeypatch) -> None:
     app, _ = app_and_factory
-    from octave.inference import default_registry
-
     monkeypatch.setattr(
         "octave.routes.settings_inference.probe_model_tags", real_probe
     )
-    monkeypatch.setattr(
-        default_registry,
-        "create",
-        lambda cfg: _ModelsAdapter(
-            [ModelInfo(id="v-model", extra={"architecture": {"modality": "image"}})]
-        ),
+    app.state.pi_model_catalog = _catalog_stub(
+        [{"id": "v-model", "architecture": {"modality": "image"}}]
     )
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -685,13 +638,7 @@ async def test_put_probes_and_reports_derivation(app_and_factory, monkeypatch) -
 
 async def test_put_probe_failure_still_saves(app_and_factory, monkeypatch) -> None:
     app, factory = app_and_factory
-    from octave.inference import default_registry
-
-    monkeypatch.setattr(
-        default_registry,
-        "create",
-        lambda cfg: _ModelsAdapter(AdapterConnectionError("refused")),
-    )
+    app.state.pi_model_catalog = _catalog_stub(ModelCatalogError("refused"))
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         response = await client.put(
@@ -712,8 +659,8 @@ async def test_models_probe_assignments_visible(app_and_factory, monkeypatch) ->
     monkeypatch.setattr(
         "octave.routes.settings_inference.probe_model_tags", real_probe
     )
-    app.state.inference_adapter = _ModelsAdapter(
-        [ModelInfo(id="llama3.1", extra={"architecture": {"modality": "image"}})]
+    app.state.pi_model_catalog = _catalog_stub(
+        [{"id": "llama3.1", "architecture": {"modality": "image"}}]
     )
     async with await _client(app) as client:
         await _bootstrap_owner(client)
@@ -736,7 +683,7 @@ async def test_models_probe_write_failure_still_lists(
         raise SQLAlchemyError("write failed")
 
     monkeypatch.setattr("octave.routes.settings_inference.probe_model_tags", _boom)
-    app.state.inference_adapter = _ModelsAdapter([ModelInfo(id="llama3.1")])
+    app.state.pi_model_catalog = _catalog_stub([{"id": "llama3.1"}])
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         response = await client.get("/api/settings/inference/models")

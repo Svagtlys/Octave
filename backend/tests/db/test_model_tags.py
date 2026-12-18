@@ -8,16 +8,16 @@ commits; tests commit explicitly.
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from octave.db.models import InferenceConfig
-from octave.inference.errors import (
-    AdapterError,
+from octave.db.model_tags import (
     ModelTagConfigMissing,
+    ModelTagError,
     ModelTagInUse,
     ModelTagInvalidName,
     ModelTagNameTaken,
+    ModelTagStore,
     ModelTagUndefined,
 )
-from octave.inference.tagging import ModelTagStore
+from octave.db.models import InferenceConfig
 
 # -- errors ----------------------------------------------------------------
 
@@ -33,7 +33,7 @@ from octave.inference.tagging import ModelTagStore
     ],
 )
 def test_tag_errors_subclass_adapter_error(exc_cls: type) -> None:
-    assert issubclass(exc_cls, AdapterError)
+    assert issubclass(exc_cls, ModelTagError)
 
 
 def test_tag_in_use_carries_model_ids() -> None:

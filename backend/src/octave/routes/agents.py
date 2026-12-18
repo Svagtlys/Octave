@@ -10,7 +10,7 @@ clears, corrupt self-heal) plus ``name``/``model_tag`` edits. DELETE is
 gated 409 when the agent serves sessions or is ``octave-default`` (spec
 D4). Edits apply from the next turn (D6): no locking, last-write-wins.
 
-Plane note: this route imports ``ModelTagStore`` (inference plane) —
+Plane note: this route imports ``ModelTagStore`` (db plane) —
 allowed; ``octave.db`` imports neither plane.
 """
 
@@ -27,9 +27,9 @@ from octave.auth.deps import get_current_user, require_owner
 from octave.db.agent_store import AgentDefinitionStore
 from octave.db.deps import get_db_session
 from octave.db.errors import AgentAssignmentsInvalidError, AgentNotFoundError
+from octave.db.model_tags import ModelTagStore
 from octave.db.models import User
 from octave.db.types import AgentAssignments, TagModelBinding
-from octave.inference.tagging import ModelTagStore
 
 DEFAULT_AGENT_ID = "octave-default"
 """Well-known id of the built-in assistant definition (agents-UI guard;

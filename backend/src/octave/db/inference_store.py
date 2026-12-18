@@ -1,34 +1,40 @@
-"""Inference config persistence — the singleton ``inference_config`` row.
+"""The ``inference_config`` singleton row + env bootstrap (Phase 5 relocation).
 
-Plane-owned store (the McpConfigStore pattern, issue #57): one
-``AsyncSession`` per instance, **never commits** — routes own transaction
-boundaries. ``api_key`` is a secret: the entry's ``__repr__`` redacts it and
-no route ever serializes it.
+Lives in the db plane now: with the pi swap, Octave no longer *drives* an
+inference adapter — this row is plain configuration the Settings UI edits
+and two consumers read (the model-catalog projection into pi homes, and
+session summaries' chat endpoint). The old ``octave/inference/`` adapter
+stack is deleted; nothing builds connections from this row except plain
+httpx call sites.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.db.models import InferenceConfig
-from octave.inference.config import AdapterConfig
 
-__all__ = ["SINGLETON_ID", "InferenceConfigEntry", "InferenceConfigStore"]
+__all__ = [
+    "SINGLETON_ID",
+    "InferenceConfigEntry",
+    "InferenceConfigStore",
+    "InferenceSettings",
+]
 
 SINGLETON_ID = "default"
-"""Fixed PK — there is exactly one inference config."""
 
 
 @dataclass(frozen=True)
 class InferenceConfigEntry:
-    """The saved inference config, ready to project into an AdapterConfig."""
+    """The saved engine config. ``api_key`` is a secret: never log it."""
 
     adapter: str
     base_url: str
-    api_key: str
-    default_model: str | None
+    api_key: str = ""
+    default_model: str | None = None
 
     def __repr__(self) -> str:
         return (
@@ -37,15 +43,25 @@ class InferenceConfigEntry:
             f"default_model={self.default_model!r})"
         )
 
-    def to_adapter_config(self) -> AdapterConfig:
-        """The single projection point. ``timeout_seconds``/``max_retries``
-        are env-only knobs and keep their ``AdapterConfig`` defaults."""
-        return AdapterConfig(
-            adapter=self.adapter,
-            base_url=self.base_url,
-            api_key=self.api_key,
-            default_model=self.default_model,
-        )
+
+class InferenceSettings(BaseSettings):
+    """Env-backed bootstrap config (``OCTAVE_INFERENCE_*`` vars / ``.env``).
+
+    Display fallback only: GET settings shows these when no DB row exists
+    (``source: "env"``). Runtime consumers prefer the DB row.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="OCTAVE_INFERENCE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    adapter: str = "openai"
+    base_url: str = "http://localhost:11434/v1"
+    api_key: str = ""
+    default_model: str | None = None
 
 
 def _to_entry(row: InferenceConfig) -> InferenceConfigEntry:

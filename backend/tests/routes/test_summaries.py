@@ -23,7 +23,6 @@ from octave.db.session_store import SessionStore
 from octave.db.sqlite_adapter import SqliteVecAdapter
 from octave.db.types import EventKind, VaultKind
 from octave.db.vault_store import VaultStore
-from octave.inference.types import CompletionResult
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
 from octave.routes.summaries import router as summaries_router
@@ -333,12 +332,6 @@ async def test_detail_returns_full_content_from_cache(app_and_factory) -> None:
 
 
 # -- refresh ------------------------------------------------------------------
-
-
-def _completion(text: str) -> CompletionResult:
-    return CompletionResult(text=text, model="scripted-1", finish_reason="stop")
-
-
 async def _seed_one_event(factory, session_id: str) -> None:
     async with factory() as session:
         await EventStore(session).append(

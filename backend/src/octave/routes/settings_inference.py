@@ -1,11 +1,24 @@
-"""Inference engine settings HTTP surface (issue #57).
+"""Inference settings HTTP surface (Phase 5: pi-backed).
 
 GET is readable by any authenticated user; writes and model fetching are
-owner-only (instance-wide infrastructure — the auth spec's "uniform feature
-access" does not extend to engine control). The stored API key never leaves
-the backend: responses carry only ``api_key_set`` — no key material, not even
-a last-4 hint.
-Routes own commits (deps compose ``get_db_session``).
+owner-only (instance-wide infrastructure — the auth spec's "uniform
+feature access" does not extend to engine control). The stored API key
+never leaves the backend: responses carry only ``api_key_set`` — no key
+material, not even a last-4 hint.
+
+What changed with the pi swap: Octave no longer *drives* an inference
+engine. This row is configuration with two read-side consumers — the
+``local-models.json`` projection into pi homes (runtime ``_project_context``)
+and session summaries' chat endpoint. ``GET /models`` is answered by a
+throwaway pi RPC process (``pi_bridge.model_catalog``): the list is what
+the runtime can actually run, including local-models discovery.
+Embedding/audio models live outside pi's catalog by construction (recall
+talks to Lemonade directly via its own env) — they intentionally no
+longer surface here.
+
+Routes own commits (deps compose ``get_db_session``). Test seam:
+``app.state.pi_model_catalog`` (async callable ``() -> list[dict]``)
+overrides the pi spawn for /models + probes.
 """
 
 from __future__ import annotations
@@ -20,28 +33,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user, require_owner
 from octave.db.deps import get_db_session
-from octave.db.models import User
-from octave.inference.adapter import InferenceAdapter
-from octave.inference.config import AdapterConfig, InferenceSettings
-from octave.inference.config_store import InferenceConfigEntry, InferenceConfigStore
-from octave.inference.errors import (
-    AdapterError,
+from octave.db.inference_store import InferenceConfigStore, InferenceSettings
+from octave.db.model_tags import (
+    MODEL_TAG_NAME_PATTERN,
     ModelTagConfigMissing,
     ModelTagInUse,
     ModelTagInvalidName,
     ModelTagNameTaken,
+    ModelTagStore,
     ModelTagUndefined,
+    probe_model_tags,
 )
-from octave.inference.probe import ProbeReport, probe_model_tags
-from octave.inference.registry import default_registry
-from octave.inference.tagging import MODEL_TAG_NAME_PATTERN, ModelTagStore
-from octave.inference.types import ModelInfo
+from octave.db.models import User
+from octave.pi_bridge.model_catalog import ModelCatalogError
 
 __all__ = ["router"]
 
 router = APIRouter(prefix="/settings/inference", tags=["settings"])
 
 logger = logging.getLogger(__name__)
+
+SUPPORTED_ADAPTERS = ["openai"]
+"""The settings dropdown. The pi runtime speaks OpenAI-compatible APIs
+(and whatever pi itself supports); this list exists so the UI control
+keeps its shape — the value lands in a config row, not in a registry."""
 
 
 class InferenceConfigResponse(BaseModel):
@@ -81,7 +96,7 @@ class InferenceConfigUpdateResponse(InferenceConfigResponse):
 
 
 def _to_response(
-    entry: InferenceConfigEntry, *, source: Literal["db", "env"]
+    entry, *, source: Literal["db", "env"]
 ) -> InferenceConfigResponse:
     return InferenceConfigResponse(
         source=source,
@@ -116,45 +131,45 @@ async def get_inference_config(
 async def list_adapters(
     user: Annotated[User, Depends(get_current_user)],
 ) -> AdapterListResponse:
-    """Registered adapter names for the dropdown (read-only, no secrets)."""
-    return AdapterListResponse(adapters=default_registry.names())
+    """Adapter names for the dropdown (read-only, no secrets)."""
+    return AdapterListResponse(adapters=SUPPORTED_ADAPTERS)
 
 
-def _swap_adapter(request: Request, config: AdapterConfig) -> InferenceAdapter:
-    """Publish a fresh adapter built from the saved config; RETIRE (never
-    close) the previous one — in-flight turns/sockets hold it and must
-    finish on their engine. ``inference_lifespan`` closes retired adapters
-    at shutdown (spec §Hot-Swap Mechanics)."""
-    new_adapter = default_registry.create(config)
-    previous = getattr(request.app.state, "inference_adapter", None)
-    request.app.state.inference_adapter = new_adapter
-    request.app.state.inference_adapter_name = config.adapter
-    if previous is not None:
-        retired = getattr(request.app.state, "inference_adapter_retired", None)
-        if retired is None:
-            retired = []
-            request.app.state.inference_adapter_retired = retired
-        retired.append(previous)
-    return new_adapter
+async def _catalog(request: Request, owner_id: str) -> list[dict]:
+    """pi's model catalog for the acting owner, via the runtime.
+
+    Test seam: ``app.state.pi_model_catalog`` (async callable) replaces
+    the spawn entirely. Raises ``ModelCatalogError`` for every failure —
+    the /models route maps it to HTTP (503 no-runtime, 502 otherwise);
+    probe call sites swallow it (best-effort, spec #189 D4).
+    """
+    custom = getattr(request.app.state, "pi_model_catalog", None)
+    if custom is not None:
+        return await custom()
+    runtime = getattr(request.app.state, "pi_runtime", None)
+    if runtime is None:
+        raise ModelCatalogError("pi runtime not enabled; cannot list models")
+    return await runtime.list_models(owner_id)
 
 
 async def _run_probe(
-    request: Request, session: AsyncSession, models: list[ModelInfo] | None = None
+    request: Request,
+    session: AsyncSession,
+    models: list[dict] | None = None,
+    *,
+    owner_id: str = "octave-settings",
 ) -> tuple[bool, int]:
     """Best-effort capability probe (spec #189 D4): returns
     ``(tags_probed, tags_derived_for)``. Never raises; partial writes are
-    rolled back. ``models``: reuse a fetched list (refresh path) or fetch
-    through the live adapter (save path)."""
-    adapter = getattr(request.app.state, "inference_adapter", None)
-    if adapter is None:
-        return False, 0
+    rolled back. ``models``: reuse a fetched catalog (refresh path) or
+    fetch a fresh one through pi (save path)."""
     try:
         if models is None:
-            models = await adapter.list_models()
-        report: ProbeReport = await probe_model_tags(models, ModelTagStore(session))
+            models = await _catalog(request, owner_id)
+        report = await probe_model_tags(models, ModelTagStore(session))
         await session.commit()
         return report.ok, report.models_derived
-    except (AdapterError, ModelTagConfigMissing, SQLAlchemyError):
+    except (ModelCatalogError, SQLAlchemyError):
         await session.rollback()
         logger.warning("capability probe failed", exc_info=True)
         return False, 0
@@ -167,15 +182,18 @@ async def put_inference_config(
     user: Annotated[User, Depends(require_owner)],
     session: AsyncSession = Depends(get_db_session),
 ) -> InferenceConfigUpdateResponse:
-    """Save the singleton config and hot-swap the live adapter.
+    """Save the singleton config row.
 
-    Adapter resolution happens BEFORE the write, so an unknown name can
-    never persist (loud 400, row untouched). The capability probe runs
-    best-effort after the save: a failed probe never blocks it (spec #189 D4)."""
-    try:
-        default_registry.resolve(body.adapter)
-    except AdapterError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    No live connection to swap anymore: pi homes pick the new base_url
+    at their next spawn (``local-models.json`` projection). The
+    capability probe runs best-effort after the save against a fresh pi
+    catalog — a failed probe never blocks the save (spec #189 D4)."""
+    if body.adapter not in SUPPORTED_ADAPTERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"unknown adapter {body.adapter!r}; "
+            f"supported: {', '.join(SUPPORTED_ADAPTERS)}",
+        )
     entry = await InferenceConfigStore(session).upsert(
         adapter=body.adapter,
         base_url=str(body.base_url),
@@ -184,8 +202,9 @@ async def put_inference_config(
         clear_api_key=body.clear_api_key,
     )
     await session.commit()
-    _swap_adapter(request, entry.to_adapter_config())
-    tags_probed, tags_derived_for = await _run_probe(request, session)
+    tags_probed, tags_derived_for = await _run_probe(
+        request, session, owner_id=user.id
+    )
     return InferenceConfigUpdateResponse(
         **_to_response(entry, source="db").model_dump(),
         tags_probed=tags_probed,
@@ -199,26 +218,26 @@ async def list_inference_models(
     user: Annotated[User, Depends(require_owner)],
     session: AsyncSession = Depends(get_db_session),
 ) -> ModelListResponse:
-    """Served models from the adapter built from the SAVED config — doubles
-    as the connection test. Unreachable engine -> 502 (AdapterError maps at
-    this boundary); no adapter on state -> 503 (summaries precedent).
+    """The model catalog as pi sees it (throwaway pi RPC; also serves as
+    the connection test — pi failing to reach its engine surfaces as
+    pi's error, mapped to 502 here).
 
-    Read-with-side-effects (spec #189 §3): the fetched list feeds the
+    Read-with-side-effects (spec #189 §3): the fetched catalog feeds the
     capability probe before responding — idempotent, owner-only."""
-    adapter = getattr(request.app.state, "inference_adapter", None)
-    if adapter is None:
-        raise HTTPException(
-            status_code=503, detail="inference adapter not configured"
-        )
     try:
-        models = await adapter.list_models()
-    except AdapterError as exc:
-        raise HTTPException(
-            status_code=502, detail=str(exc) or "engine unreachable"
-        ) from exc
-    tags_probed, tags_derived_for = await _run_probe(request, session, models)
+        models = await _catalog(request, user.id)
+    except ModelCatalogError as exc:
+        detail = str(exc)
+        code = 503 if "not enabled" in detail else 502
+        raise HTTPException(status_code=code, detail=detail) from exc
+    tags_probed, tags_derived_for = await _run_probe(
+        request, session, models, owner_id=user.id
+    )
     return ModelListResponse(
-        models=[ModelOption(id=m.id, owned_by=m.owned_by) for m in models],
+        models=[
+            ModelOption(id=str(m.get("id", "")), owned_by=m.get("provider"))
+            for m in models
+        ],
         tags_probed=tags_probed,
         tags_derived_for=tags_derived_for,
     )

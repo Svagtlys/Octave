@@ -32,13 +32,32 @@ export type HarnessState =
   | 'failed'
   | 'stopped';
 
+export type FormFieldType = 'text' | 'textarea' | 'select' | 'checkbox';
+
+export interface FormField {
+  name: string;
+  label: string;
+  type: FormFieldType;
+  options?: string[] | null;
+  required?: boolean | null;
+  placeholder?: string | null;
+}
+
+export interface FormSpec {
+  title: string;
+  description?: string | null;
+  fields: FormField[];
+  submit_label?: string | null;
+}
+
 export interface PendingDialog {
   id: string;
-  method: 'select' | 'confirm' | 'input' | 'editor';
+  method: 'select' | 'confirm' | 'input' | 'editor' | 'form';
   title?: string | null;
   message?: string | null;
   options?: string[] | null;
   timeoutMs?: number | null;
+  form?: FormSpec | null;
 }
 
 export interface PiTurnState {

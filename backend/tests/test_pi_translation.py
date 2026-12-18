@@ -205,3 +205,56 @@ def test_ui_request_dialog_descriptor() -> None:
 def test_fire_and_forget_methods_are_not_dialogs() -> None:
     assert shape_ui_request({"method": "notify"}) is None
     assert shape_ui_request({"method": "setStatus"}) is None
+
+
+def test_form_spec_input_upgrades_to_form_dialog():
+    from octave.pi_bridge.translation import shape_ui_request
+
+    spec = {
+        "title": "Coffee order",
+        "description": "for tomorrow",
+        "fields": [
+            {
+                "name": "drink",
+                "label": "Drink",
+                "type": "select",
+                "options": ["Latte", "Drip"],
+            }
+        ],
+        "submit_label": "Send",
+    }
+    ev = {
+        "type": "extension_ui_request",
+        "method": "input",
+        "id": "r1",
+        "title": "Coffee order",
+        "placeholder": json.dumps({"__octave_form__": spec}),
+    }
+    dialog = shape_ui_request(ev)
+    assert dialog is not None
+    assert dialog["method"] == "form"
+    assert dialog["form"] == spec
+    assert dialog["title"] == "Coffee order"
+
+
+def test_plain_input_not_upgraded_and_bad_json_survives():
+    from octave.pi_bridge.translation import shape_ui_request
+
+    plain = shape_ui_request(
+        {"method": "input", "title": "Name?", "placeholder": "{maybe {broken json"}
+    )
+    assert plain is not None and plain["method"] == "input"
+
+    not_form = shape_ui_request(
+        {"method": "input", "placeholder": json.dumps({"other": 1})}
+    )
+    assert not_form is not None and not_form["method"] == "input"
+
+
+def test_form_response_shapes_as_input_value():
+    from octave.pi_bridge.translation import shape_ui_response
+
+    # the runtime recorded pi's RAW method ("input") — form answers ride
+    # the input contract: one JSON string.
+    shaped = shape_ui_response("input", {"value": '{"drink":"Latte"}'})
+    assert shaped == {"value": '{"drink":"Latte"}'}

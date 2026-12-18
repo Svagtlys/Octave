@@ -1,4 +1,5 @@
 import { Badge } from '../ui';
+import { parseTabular } from '../../lib/chat/toolOutput';
 import styles from './ToolCallCard.module.css';
 
 export type ToolCallStatus = 'calling' | 'done' | 'error';
@@ -34,6 +35,7 @@ const STATUS_TONE = {
  * API exposes them (follow-up issue).
  */
 export function ToolCallCard({ name, server, status, arguments: args, output }: ToolCallCardProps) {
+  const table = status === 'calling' ? null : parseTabular(output);
   return (
     <div className={styles.card}>
       <div className={styles.header}>
@@ -50,7 +52,34 @@ export function ToolCallCard({ name, server, status, arguments: args, output }: 
       {output != null && (
         <details className={styles.disclosure}>
           <summary>Output</summary>
-          <pre className={styles.output}>{output}</pre>
+          {table ? (
+            <>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    {table.headers.map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {table.rows.map((row, i) => (
+                    <tr key={i}>
+                      {row.map((cellText, j) => (
+                        <td key={j}>{cellText}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {table.hiddenRows > 0 && (
+                <div className={styles.hiddenNote}>+{table.hiddenRows} more rows (raw JSON below)</div>
+              )}
+              {table.hiddenRows > 0 && <pre className={styles.output}>{output}</pre>}
+            </>
+          ) : (
+            <pre className={styles.output}>{output}</pre>
+          )}
         </details>
       )}
     </div>

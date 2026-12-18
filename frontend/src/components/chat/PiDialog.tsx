@@ -1,7 +1,99 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '../ui';
-import type { PendingDialog } from '../../lib/chat/piTranscript';
+import type { FormField, PendingDialog } from '../../lib/chat/piTranscript';
 import styles from './PiDialog.module.css';
+
+interface FormValues {
+  [name: string]: string | boolean;
+}
+
+function fieldsComplete(fields: FormField[], values: FormValues): boolean {
+  return fields.every((f) => {
+    if (f.type === 'checkbox') return true;
+    if (f.required === false) return true;
+    const v = values[f.name];
+    return typeof v === 'string' && v.trim().length > 0;
+  });
+}
+
+function OctaveForm({
+  dialog,
+  onAnswer,
+  onCancel,
+}: {
+  dialog: PendingDialog;
+  onAnswer: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const spec = dialog.form!;
+  const initial = useMemo<FormValues>(
+    () => Object.fromEntries(spec.fields.map((f) => [f.name, f.type === 'checkbox' ? false : ''])),
+    [spec],
+  );
+  const [values, setValues] = useState<FormValues>(initial);
+
+  const set = (name: string, v: string | boolean) => setValues((prev) => ({ ...prev, [name]: v }));
+  const ready = fieldsComplete(spec.fields, values);
+
+  return (
+    <div className={styles.form}>
+      {spec.description && <p className={styles.message}>{spec.description}</p>}
+      {spec.fields.map((f) => (
+        <label key={f.name} className={styles.fieldRow}>
+          <span className={styles.fieldLabel}>
+            {f.label}
+            {f.required !== false && f.type !== 'checkbox' ? ' *' : ''}
+          </span>
+          {f.type === 'textarea' ? (
+            <textarea
+              className={styles.textarea}
+              rows={3}
+              placeholder={f.placeholder ?? undefined}
+              value={String(values[f.name] ?? '')}
+              onChange={(e) => set(f.name, e.target.value)}
+            />
+          ) : f.type === 'select' ? (
+            <select
+              className={styles.input}
+              value={String(values[f.name] ?? '')}
+              onChange={(e) => set(f.name, e.target.value)}
+            >
+              <option value="">— choose —</option>
+              {(f.options ?? []).map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          ) : f.type === 'checkbox' ? (
+            <input
+              type="checkbox"
+              className={styles.checkbox}
+              checked={Boolean(values[f.name])}
+              onChange={(e) => set(f.name, e.target.checked)}
+            />
+          ) : (
+            <input
+              className={styles.input}
+              autoFocus={f === spec.fields[0]}
+              placeholder={f.placeholder ?? undefined}
+              value={String(values[f.name] ?? '')}
+              onChange={(e) => set(f.name, e.target.value)}
+            />
+          )}
+        </label>
+      ))}
+      <div className={styles.actions}>
+        <Button variant="secondary" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" disabled={!ready} onClick={() => onAnswer(JSON.stringify(values))}>
+          {spec.submit_label || 'Submit'}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export interface PiDialogProps {
   dialog: PendingDialog | null;
@@ -56,6 +148,10 @@ export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
               </Button>
             ))}
           </div>
+        )}
+
+        {dialog.method === 'form' && dialog.form && (
+          <OctaveForm dialog={dialog} onAnswer={(value) => onAnswer({ value })} onCancel={close} />
         )}
 
         {(dialog.method === 'input' || dialog.method === 'editor') && (

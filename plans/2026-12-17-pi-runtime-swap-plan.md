@@ -252,8 +252,15 @@ extension (preferences/prompts); skills projection; recall MCP server + JSONL in
 retire `context/archiver|brackets` and events-transcript writes (ADR; keep tables
 read-only one release, then migration to drop).
 
-**Phase 4 — Rich UI (≈3–5 days).** `show_form` interactive round-trip, table/chart
-renderers, unknown-tool fallback polish.
+**Phase 4 — Rich UI (≈3–5 days).** ✅ (2026-12-18):
+`show_form` round-trip (spec-in-placeholder `__octave_form__` envelope;
+translation upgrades the input dialog to method 'form'; web UI renders
+text/textarea/select/checkbox with required validation; one JSON value
+back through the recorded raw 'input' contract). Live gate passed:
+select+checkbox submitted, model used the values. Table renderer for
+array-of-objects tool output (row-capped 25, raw-JSON fallback +
+"+N more"). Unknown-tool fallback: card always renders name+status+
+collapsible args/output — verified.
 
 **Phase 5 — Consolidation (≈1 week).** Summaries on ingest; settings→models.json
 renderer; drop dead tables (migration); docs rewrite (ARCHITECTURE.md, GLOSSARY

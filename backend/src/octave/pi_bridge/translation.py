@@ -40,6 +40,7 @@ and ``settled``; lifecycle is tracked by the hub's own state.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -206,6 +207,26 @@ def _result_preview(result: Any) -> tuple[str, bool]:
 # -- extension UI: request -> web dialog, answer -> pi fields ---------------
 
 
+#: Octave's show_form extension smuggles its spec inside ui.input's
+#: placeholder as {"__octave_form__": {...}}; recognized here, upgraded
+#: to method "form" for the web client (docs: octave-ui-tools.ts).
+FORM_MARKER = "__octave_form__"
+
+
+def _form_spec(ev: dict[str, Any]) -> dict[str, Any] | None:
+    for key in ("placeholder", "message"):
+        raw = ev.get(key)
+        if not isinstance(raw, str) or not raw.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get(FORM_MARKER), dict):
+            return parsed[FORM_MARKER]
+    return None
+
+
 def shape_ui_request(ev: dict[str, Any]) -> dict[str, Any] | None:
     """``extension_ui_request`` -> web dialog descriptor (or None)."""
     method = ev.get("method")
@@ -214,6 +235,16 @@ def shape_ui_request(ev: dict[str, Any]) -> dict[str, Any] | None:
         # the hub handles those separately (status bar), not as dialogs.
         log.debug("extension_ui_request not a dialog: %r", method)
         return None
+    if method == "input":
+        spec = _form_spec(ev)
+        if spec is not None:
+            return {
+                "method": "form",
+                "title": spec.get("title") or ev.get("title"),
+                "message": spec.get("description"),
+                "form": spec,
+                "timeoutMs": ev.get("timeout"),
+            }
     return {
         "method": method,
         "title": ev.get("title"),

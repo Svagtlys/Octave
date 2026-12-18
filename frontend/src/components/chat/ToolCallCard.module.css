@@ -36,3 +36,32 @@
   color: var(--color-text-muted, #8a8f98);
   user-select: none;
 }
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
+
+.table th,
+.table td {
+  border: 1px solid var(--border, #333);
+  padding: 0.2rem 0.45rem;
+  text-align: left;
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table th {
+  font-weight: 600;
+  color: var(--text-secondary, #9aa);
+}
+
+.hiddenNote {
+  font-size: 0.72rem;
+  color: var(--text-secondary, #9aa);
+  margin-top: 0.2rem;
+}

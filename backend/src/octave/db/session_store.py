@@ -136,15 +136,22 @@ class SessionStore:
         return result.scalars().first()
 
     async def create_session(
-        self, *, owner_user_id: str, owner_participant_id: str, title: str | None
+        self,
+        *,
+        owner_user_id: str,
+        owner_participant_id: str,
+        title: str | None,
+        runtime_host: str | None = None,
     ) -> Session:
         """Insert the Session (status ``active``, uuid4-hex id) and the owner's
-        membership row (role ``speaker``) in one flush. Never commits."""
+        membership row (role ``speaker``) in one flush. Never commits.
+        ``runtime_host`` names a pi runner (ADR 0005); None = local."""
         row = Session(
             id=uuid.uuid4().hex,
             created_by_user_id=owner_user_id,
             status="active",
             title=title,
+            runtime_host=runtime_host,
         )
         self._session.add(row)
         self._session.add(

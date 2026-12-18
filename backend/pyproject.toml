@@ -77,6 +77,7 @@ select = ["E", "F", "I", "N", "W", "UP"]
 # plane's suffix-free tag vocabulary (McpTagInvalidName et al., issue #22).
 "src/octave/inference/errors.py" = ["N818"]
 "src/octave/db/model_tags.py" = ["N818"]
+"src/octave/pi_bridge/device_registry.py" = ["N818"]
 # Issue #36 pins BindingNotResolved verbatim: it is the neutral exception the
 # plane wrappers map to ModelBindingError / ModelBindingNotResolved, mirroring
 # the context plane's suffix-free vocabulary.

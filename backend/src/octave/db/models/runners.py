@@ -18,7 +18,29 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from octave.db.models.base import Base, UTCDateTime, utcnow
 
-__all__ = ["PiRunner"]
+__all__ = ["PairingCode", "PiRunner"]
+
+
+class PairingCode(Base):
+    """One-time device pairing code (owner-issued, short-lived).
+
+    Only the sha256 hex is stored: a code leak from the DB is useless, and
+    the plaintext lives only in the UI clipboard and the device's memory.
+    Redemption is single-use (``redeemed_at``) and expiry is enforced at
+    redeem time (15 minutes by default)."""
+
+    __tablename__ = "pairing_codes"
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utcnow
+    )
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    redeemed_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(), nullable=True
+    )
+    device_name: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class PiRunner(Base):
@@ -29,13 +51,37 @@ class PiRunner(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     """Referenced verbatim by ``sessions.runtime_host``."""
 
-    endpoint: Mapped[str] = mapped_column(Text, nullable=False)
-    """ws:// or wss:// URL of the pi-host daemon."""
+    kind: Mapped[str] = mapped_column(Text, nullable=False, default="dial")
+    """``dial``: Octave connects out to ``endpoint`` (power-user mode).
+    ``device``: the PC dials IN to ``/ws/pi-host`` and authenticates with
+    ``device_token_hash`` — the pairing flow's shape (no endpoint, no
+    shared static token, NAT-friendly)."""
 
-    bearer_token: Mapped[str] = mapped_column(Text, nullable=False)
-    """Shared secret; must match the daemon's configured token."""
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    """ws:// or wss:// URL of the pi-host daemon (dial kind only;
+    empty for dial-in devices)."""
+
+    bearer_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    """Shared secret; must match the daemon's configured token (dial kind
+    only). Secret: never logged, never serialized (the API views are the
+    redaction boundary, MCP-style)."""
+
+    device_token_hash: Mapped[str | None] = mapped_column(
+        Text, nullable=True, index=True
+    )
+    """sha256 hex of the device's long-lived token (device kind only).
+    The plaintext is shown exactly once, at pairing."""
+
+    user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """Assigned Octave user: sessions owned by this user route here, and
+    the home bundle renders this user's config."""
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(), nullable=True
+    )
+    """Last device WS activity — the UI's online/offline signal."""
 
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=utcnow

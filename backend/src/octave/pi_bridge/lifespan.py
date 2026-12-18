@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from octave.websocket.hub import get_hub
 
 from .config import PiRuntimeSettings
+from .device_registry import DeviceRegistry
 from .mcp_render import MCP_JSON_NAME
 from .pihome import (
     DEFAULT_SECRET_FILES,
@@ -58,11 +59,14 @@ async def pi_lifespan(app: FastAPI) -> AsyncIterator[None]:
         # mcp.json carries env/header secrets -> 0600 like auth.json.
         secret_files=DEFAULT_SECRET_FILES | {MCP_JSON_NAME},
     )
+    registry = DeviceRegistry()
+    app.state.pi_device_registry = registry
     runtime = PiRuntime(
         settings=settings,
         session_factory=app.state.db_session_factory,
         renderer=renderer,
         adapter=getattr(app.state, "db_adapter", None),
+        device_registry=registry,
     )
     runtime.attach_broadcast(get_hub(app).broadcast)
     app.state.pi_runtime = runtime

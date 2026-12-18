@@ -74,6 +74,15 @@ Broadcast = Callable[[str, dict[str, Any]], Awaitable[None]]
 _LOCAL_HOST = "local"
 
 
+def _json_bytes(payload: object) -> bytes:
+    """Same bytes as ``PihomeRenderer.render_json`` (indent=1 + newline)."""
+    import json
+
+    return (json.dumps(payload, indent=1, ensure_ascii=False) + "\n").encode(
+        "utf-8"
+    )
+
+
 class PiRuntime:
     """One per app. Owns the supervisor and the WS-facing command surface."""
 
@@ -85,11 +94,13 @@ class PiRuntime:
         renderer: PihomeRenderer,
         supervisor: PiSupervisor | None = None,
         adapter: Any = None,  # DbAdapter for VaultStore (list-only use here)
+        device_registry: Any = None,  # pi_bridge.device_registry.DeviceRegistry
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
         self._renderer = renderer
         self._adapter = adapter
+        self._device_registry = device_registry
         self._broadcast: Broadcast | None = None
         # (session_id, ui request id) -> pi dialog method, recorded when
         # the request streams past; the ONLY source for response shaping.
@@ -194,12 +205,26 @@ class PiRuntime:
         if owner is None:
             raise PiRpcError(f"session {session_id!r} has no owner row")
         if host != _LOCAL_HOST:
-            # Runner routing (ADR 0005): the daemon on that PC owns pi's
-            # config and argv; one daemon serves one pi process (v1).
+            # Runner routing (ADR 0005): the PC owns the pi process;
+            # one session per runner at a time (v1).
             if runner is None or not runner.enabled:
                 raise PiRpcError(
                     f"runtime_host {host!r}: no enabled runner by that name "
                     "(register it under /api/runners)"
+                )
+            if runner.kind == "device":
+                # Dial-in (pairing flow): the device runs its locally
+                # installed pi with THESE args; its own pi-home bundle
+                # (rendered by device_bundle below) provides config.
+                from .device_registry import DialInTransport
+
+                pid = pi_session_id or session_id
+                return DialInTransport(
+                    self._device_registry,
+                    runner.id,
+                    runner.name,
+                    args=["--mode", "rpc", "--session-id", pid],
+                    home=owner,
                 )
             return WsTransport(runner.endpoint, token=runner.bearer_token)
         paths = self._renderer.render(owner)
@@ -270,8 +295,11 @@ class PiRuntime:
         summaries and ingest; paths() is pure path computation)."""
         return self._renderer.paths(user_id).sessions
 
-    async def _project_context(self, owner: str) -> None:
-        """Vault rows -> octave-context.json + skills tree in the pi home."""
+    async def _projection_inputs(
+        self, owner: str
+    ) -> tuple[dict[str, Any], dict[str, str], dict[str, Any], str | None]:
+        """All DB reads the pi-home projections need, in one session:
+        (octave-context payload, skills tree, mcp.json payload, base_url)."""
         async with self._session_factory() as db:
             user_row = await db.get(User, owner)
             vault = VaultStore(self._adapter, db)
@@ -284,25 +312,50 @@ class PiRuntime:
             skills = await vault.list_items(
                 user_id=owner, kind=VaultKind.SKILL, limit=500
             )
-        self._renderer.render_json(
-            owner,
-            OCTAVE_CONTEXT_NAME,
-            octave_context_payload(
-                display_name=user_row.display_name if user_row else owner,
-                handle=user_row.username if user_row else owner,
-                preferences=prefs,
-                prompts=prompts,
-            ),
+            fleet_rows = await McpConfigStore(db).list_rows()
+            base_url = await self._configured_base_url(db)
+        context = octave_context_payload(
+            display_name=user_row.display_name if user_row else owner,
+            handle=user_row.username if user_row else owner,
+            preferences=prefs,
+            prompts=prompts,
         )
-        self._renderer.render_tree(owner, skills_tree(skills), replace_dir="skills")
+        return context, skills_tree(skills), self._fleet_payload(
+            fleet_rows, owner=owner
+        ), base_url
+
+    async def _project_context(self, owner: str) -> None:
+        """Vault rows -> octave-context.json + skills tree in the pi home."""
+        context, skills, _mcp, base_url = await self._projection_inputs(owner)
+        self._renderer.render_json(owner, OCTAVE_CONTEXT_NAME, context)
+        self._renderer.render_tree(owner, skills, replace_dir="skills")
         # Settings → Inference steers pi's model discovery (P5): configured
         # base_url -> <home>/local-models.json. No row / no base_url:
         # leave whatever the template shipped (loud, not guessed).
-        base_url = await self._configured_base_url(db)
         if base_url:
             self._renderer.render_json(
                 owner, LOCAL_MODELS_NAME, local_models_payload(base_url)
             )
+
+    async def device_bundle(self, owner: str) -> dict[str, bytes]:
+        """The pi-home bundle a dial-in device needs (pairing flow):
+        ``{relative posix path: bytes}``, byte-identical to what a local
+        spawn renders — but assembled **purely in memory**. No temp home,
+        no filesystem round trip, and the live home is never touched.
+
+        Excludes ``sessions/`` (transcripts live on the device). The
+        device materializes this with plain file writes — no symlinks, so
+        Windows needs no elevated privileges.
+        """
+        context, skills, mcp, base_url = await self._projection_inputs(owner)
+        files = self._renderer.template_bundle()
+        files[MCP_JSON_NAME] = _json_bytes(mcp)
+        files[OCTAVE_CONTEXT_NAME] = _json_bytes(context)
+        if base_url:
+            files[LOCAL_MODELS_NAME] = _json_bytes(local_models_payload(base_url))
+        for rel, text in skills.items():
+            files[rel] = text.encode("utf-8")
+        return files
 
     async def _configured_base_url(self, db: AsyncSession) -> str | None:
         """Inference base_url that should steer pi's model discovery:

@@ -138,6 +138,24 @@ class PihomeRenderer:
 
         return paths
 
+    def template_bundle(self) -> dict[str, bytes]:
+        """``{relative posix path: bytes}`` for everything this renderer
+        copies from disk: template files (incl. auth.json) and the shared
+        extensions dir, followed through symlinks. Pairs with
+        ``PiRuntime.device_bundle`` for dial-in devices (no symlinks on
+        the target machine, so extensions ship as plain files)."""
+        files: dict[str, bytes] = {}
+        for name in list(self._files) + ["auth.json"]:
+            src = self._template / name
+            if src.is_file():
+                files[name] = src.read_bytes()
+        if self._extensions is not None and self._extensions.is_dir():
+            for path in sorted(self._extensions.rglob("*")):
+                if path.is_file():
+                    rel = path.relative_to(self._extensions).as_posix()
+                    files[f"extensions/{rel}"] = path.read_bytes()
+        return files
+
     def render_json(self, user_id: str, name: str, payload: object) -> None:
         """Render a per-user generated JSON file (settings/skills/context).
 

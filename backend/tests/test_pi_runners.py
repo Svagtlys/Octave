@@ -179,6 +179,7 @@ class TestRuntimeRouting:
 
     async def test_runner_host_builds_ws_transport(self, monkeypatch) -> None:
         runner = SimpleNamespace(
+            kind="dial",
             enabled=True, endpoint="wss://study:8901", bearer_token="tok"
         )
         rt = await self._make(monkeypatch, host="study-pc", runner=runner)
@@ -191,7 +192,8 @@ class TestRuntimeRouting:
             await rt._transport_for("sess-1")
 
     async def test_disabled_runner_fails_loud(self, monkeypatch) -> None:
-        runner = SimpleNamespace(enabled=False, endpoint="wss://x", bearer_token="t")
+        runner = SimpleNamespace(
+            kind="dial",enabled=False, endpoint="wss://x", bearer_token="t")
         rt = await self._make(monkeypatch, host="pc", runner=runner)
         with pytest.raises(PiRpcError, match="no enabled runner"):
             await rt._transport_for("sess-1")

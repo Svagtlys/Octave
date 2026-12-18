@@ -173,31 +173,6 @@ describe('McpServerForm edit', () => {
     expect(api.updateMcpServer).not.toHaveBeenCalled();
   });
 
-  it('Test sends server_id and renders the result line', async () => {
-    renderForm('s1');
-    await screen.findByDisplayValue('Alpha');
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Test connection' })
-    );
-    await waitFor(() =>
-      expect(api.testMcpServer).toHaveBeenCalledWith(
-        expect.objectContaining({ server_id: 's1' })
-      )
-    );
-    expect(
-      await screen.findByText('Connection OK — 4 tools discovered')
-    ).toBeTruthy();
-  });
-
-  it('switching transport swaps the field set', async () => {
-    renderForm('s1');
-    await screen.findByDisplayValue('run');
-    await userEvent.click(screen.getByRole('combobox'));
-    await userEvent.click(await screen.findByRole('option', { name: /http/ }));
-    expect(screen.getByLabelText('URL')).toBeTruthy();
-    expect(screen.queryByLabelText('Command')).toBeNull();
-  });
-});
 
 describe('create transport preselect (#58)', () => {
   it('preselects the saved default transport in create mode', async () => {
@@ -229,4 +204,5 @@ describe('create transport preselect (#58)', () => {
     await screen.findByLabelText('Command');
     expect(screen.queryByLabelText('URL')).toBeNull();
   });
+});
 });

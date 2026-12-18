@@ -19,8 +19,6 @@ import SessionsHubView from './views/SessionsHubView';
 import AgentsView from './views/AgentsView';
 import SettingsView from './views/SettingsView';
 import McpServersView from './views/McpServersView';
-import McpServerToolsView from './views/McpServerToolsView';
-import AgentToolAvailabilityView from './views/AgentToolAvailabilityView';
 
 function NotFoundView() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -135,39 +133,11 @@ const mcpRoute = createRoute({
   component: McpServersView,
 });
 
-/** Tool explorer for one server (issue #49): tools + JSON Schema. Params read
- * via useParams (hand-written route tree, no codegen inference). */
-function McpServerToolsRoute() {
-  const { serverId } = useParams({ from: '/protected/mcp/servers/$serverId' });
-  return <McpServerToolsView serverId={serverId} />;
-}
-
-const mcpServerToolsRoute = createRoute({
-  getParentRoute: () => protectedRoute,
-  path: '/mcp/servers/$serverId',
-  staticData: { title: 'MCP Tools' },
-  component: McpServerToolsRoute,
-});
-
 const agentsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/agents',
   staticData: { title: 'Agents' },
   component: AgentsView,
-});
-
-/** Per-agent availability tier view (issue #185): what this agent's model
- * actually receives. Params read via useParams (hand-written tree). */
-function AgentToolAvailabilityRoute() {
-  const { agentId } = useParams({ from: '/protected/agents/$agentId/tools' });
-  return <AgentToolAvailabilityView agentId={agentId} />;
-}
-
-const agentToolAvailabilityRoute = createRoute({
-  getParentRoute: () => protectedRoute,
-  path: '/agents/$agentId/tools',
-  staticData: { title: 'Agent Tools' },
-  component: AgentToolAvailabilityRoute,
 });
 
 /** Inference engine settings panel (issue #57): adapter, endpoint, key,
@@ -208,9 +178,7 @@ export const routeTree = rootRoute.addChildren([
     sessionDetailRoute,
     vaultRoute,
     mcpRoute,
-    mcpServerToolsRoute,
     agentsRoute,
-    agentToolAvailabilityRoute,
     settingsRoute,
   ]),
   publicRoute.addChildren([loginRoute, setupRoute, galleryRoute]),

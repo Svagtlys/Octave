@@ -9,12 +9,10 @@ The caller's missing Participant row fails loud — never self-healed.
 
 from __future__ import annotations
 
-import json
-import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +20,6 @@ from octave.agent.registry import AgentRegistry
 from octave.auth.deps import get_current_user
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
-from octave.db.event_store import EventStore
 from octave.db.models import Session as SessionModel
 from octave.db.models import User
 from octave.db.session_store import (
@@ -30,12 +27,7 @@ from octave.db.session_store import (
     SessionStore,
     TranscriptMessageRow,
 )
-from octave.db.types import AgentAssignments, EventKind
-from octave.mcp.deps import get_tool_registry
-from octave.mcp.errors import McpConfigError, McpError, McpNotConnectedError
-from octave.mcp.registry import ToolRegistry
-from octave.tools import exposed_tool_name
-from octave.websocket.hub import get_hub
+from octave.db.types import AgentAssignments
 
 __all__ = ["router"]
 
@@ -117,9 +109,7 @@ def _preview(content: str | None) -> str | None:
     return content[: PREVIEW_MAX_CHARS - 1] + "…"
 
 
-async def _require_participant_id(
-    store: SessionStore, user: User
-) -> str:
+async def _require_participant_id(store: SessionStore, user: User) -> str:
     participant = await store.get_participant_for_user(user.id)
     if participant is None:
         raise OwnerParticipantMissingError(user.id)
@@ -342,104 +332,6 @@ def _to_message_response(row: TranscriptMessageRow) -> TranscriptMessageResponse
         exposed_tool=row.exposed_tool,
         arguments=row.arguments,
         is_error=row.is_error,
-    )
-
-
-@router.post("/{session_id}/tool-calls", status_code=201)
-async def call_session_tool(
-    session_id: str,
-    body: ToolCallRequest,
-    request: Request,
-    user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
-) -> ToolCallResponse:
-    """User-initiated tool call (issue #113): execute one tool, persist the
-    tool_call/tool_result event pair, broadcast the merged card to joined
-    sockets. Access mirrors the transcript gate (owner or live participant).
-    MCP-level tool failure is transcript content (201 + is_error), never an
-    HTTP error; connectivity/config failures are 409, transport 502."""
-    store = SessionStore(session)
-    verdict = await store.resolve_access(session_id, user.id)
-    if verdict == "missing":
-        raise HTTPException(status_code=404, detail="Session not found")
-    if verdict == "denied":
-        raise HTTPException(status_code=403, detail="Not a member of this session")
-    participant_id = await _require_participant_id(store, user)
-
-    inventories = await registry.inventory()
-    server_name = next(
-        (inv.server_name for inv in inventories if inv.server_id == body.server_id),
-        body.server_id,
-    )
-    try:
-        result = await registry.call_tool(
-            body.server_id, body.tool_name, body.arguments
-        )
-    except (McpConfigError, McpNotConnectedError) as exc:
-        raise HTTPException(
-            status_code=409, detail="server is not connected"
-        ) from exc
-    except McpError as exc:
-        raise HTTPException(
-            status_code=502, detail=f"tool execution failed: {exc}"
-        ) from exc
-
-    content = "\n".join(block.text for block in result.content)
-    call_id = f"call_{uuid.uuid4().hex}"
-    exposed = exposed_tool_name(server_name, body.tool_name)
-    events = EventStore(session)
-    call_event = await events.append(
-        session_id,
-        EventKind.TOOL_CALL,
-        author_participant_id=participant_id,
-        payload={
-            "call_id": call_id,
-            "server_id": body.server_id,
-            "tool": body.tool_name,
-            "exposed_tool": exposed,
-            "arguments": json.dumps(body.arguments),
-        },
-    )
-    result_event = await events.append(
-        session_id,
-        EventKind.TOOL_RESULT,
-        author_participant_id=participant_id,
-        payload={
-            "call_id": call_id,
-            "server_id": body.server_id,
-            "tool": body.tool_name,
-            "exposed_tool": exposed,
-            "content": content,
-            "is_error": result.is_error,
-        },
-    )
-    await session.commit()
-    await get_hub(request.app).broadcast(
-        session_id,
-        {
-            "type": "event",
-            "session_id": session_id,
-            "seq": result_event.seq,
-            "kind": str(EventKind.TOOL_RESULT),
-            "author": user.display_name,
-            "tool": body.tool_name,
-            "server_id": body.server_id,
-            "call_id": call_id,
-            "arguments": call_event.payload["arguments"],
-            "content": content,
-            "is_error": result.is_error,
-        },
-    )
-    return ToolCallResponse(
-        call_id=call_id,
-        seq=result_event.seq,
-        tool_call_seq=call_event.seq,
-        tool=body.tool_name,
-        server_id=body.server_id,
-        arguments=call_event.payload["arguments"],
-        content=content,
-        is_error=result.is_error,
     )
 
 

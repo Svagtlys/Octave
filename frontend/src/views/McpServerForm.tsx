@@ -3,19 +3,17 @@
 // never echoed — stored env/headers rows hydrate with value null ("kept").
 // Serialization contract (spec §2): blank ('') -> null (keep); removed row
 // -> key absent (delete); a NEW row with a blank value is a client error.
-// Test probes the unsaved config; in edit mode it carries server_id so kept
-// secrets merge server-side (spec §3).
+// The live test-probe went away with the in-house MCP client (ADR 0004):
+// rows save; pi dials the servers when the mcp.json renderer ships.
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Field, Input, KeyValueList, Modal, Select } from '../components/ui';
 import { ApiError } from '../lib/api/client';
 import {
   createMcpServer,
   fetchMcpServerDetail,
-  testMcpServer,
   updateMcpServer,
   type McpServerCreateInput,
-  type McpTestInput,
-  type McpTestResult,
+  type McpServerUpdateInput,
 } from '../lib/api/mcpServers';
 import { fetchMcpSettings, type McpTransport } from '../lib/api/mcpSettings';
 import styles from './McpServerForm.module.css';
@@ -92,14 +90,11 @@ export default function McpServerForm({
   const [nameError, setNameError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<McpTestResult | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setNameError(null);
     setFormError(null);
-    setTestResult(null);
     setLoadError(null);
     if (serverId === null) {
       // Seed transport from the saved global default (#58); fall back to stdio.
@@ -162,7 +157,6 @@ export default function McpServerForm({
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-    setTestResult(null);
   };
 
   const dirty = JSON.stringify(form) !== baseline;
@@ -176,7 +170,7 @@ export default function McpServerForm({
     return null;
   };
 
-  const buildInput = (): McpTestInput => ({
+  const buildInput = (): McpServerUpdateInput => ({
     name: form.name,
     enabled: form.enabled,
     transport: form.transport,
@@ -188,30 +182,6 @@ export default function McpServerForm({
         }
       : { url: form.url, headers: serializeRows(form.headers) }),
   });
-
-  const runTest = async () => {
-    const problem = validate();
-    if (problem) {
-      setFormError(problem);
-      return;
-    }
-    setTesting(true);
-    setTestResult(null);
-    setFormError(null);
-    try {
-      const input = buildInput();
-      if (serverId !== null) input.server_id = serverId;
-      setTestResult(await testMcpServer(input));
-    } catch {
-      setTestResult({
-        ok: false,
-        tool_count: null,
-        error: 'Test request failed.',
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
 
   const save = async () => {
     const problem = validate();
@@ -261,18 +231,11 @@ export default function McpServerForm({
       open={open}
       onOpenChange={onOpenChange}
       title={serverId === null ? 'Add MCP server' : 'Edit MCP server'}
-      description="The saved config is applied to the live fleet immediately."
+      description="Servers reach the assistant once the pi runtime picks up the fleet config."
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => void runTest()}
-            disabled={testing || loading || Boolean(loadError)}
-          >
-            {testing ? 'Testing…' : 'Test connection'}
           </Button>
           <Button
             onClick={() => void save()}
@@ -363,13 +326,6 @@ export default function McpServerForm({
                 }
               />
             </Field>
-          )}
-          {testResult !== null && (
-            <p role="status" className={testResult.ok ? styles.testOk : styles.testErr}>
-              {testResult.ok
-                ? `Connection OK — ${testResult.tool_count} tools discovered`
-                : `Connection failed: ${testResult.error}`}
-            </p>
           )}
           {formError && (
             <p role="alert" className={styles.error}>

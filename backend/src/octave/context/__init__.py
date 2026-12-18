@@ -17,11 +17,6 @@ from octave.context.errors import (
     SessionNotFound,
 )
 from octave.context.injection import ContextBundle, ContextInjector, InjectedItem
-from octave.context.tool_availability import (
-    ToolAvailabilityPlan,
-    ToolKey,
-    compute_tool_availability,
-)
 
 __all__ = [
     "AgentNotFound",
@@ -34,11 +29,8 @@ __all__ = [
     "ModelBindingNotResolved",
     "ParticipantNotFound",
     "SessionNotFound",
-    "ToolAvailabilityPlan",
-    "ToolKey",
     "TurnBracket",
     "bundle_tokens",
-    "compute_tool_availability",
     "estimate_tokens",
     "reconstruct_turns",
     "resolve_budget",

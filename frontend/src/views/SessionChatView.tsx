@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
-import type { TranscriptMessage, ToolCallResult } from '../lib/api/sessions';
+import type { TranscriptMessage } from '../lib/api/sessions';
 import {
   fetchSessionAgents,
   listAgents,
@@ -10,8 +10,6 @@ import {
   type AgentDefinition,
   type SessionAgent,
 } from '../lib/api/agents';
-import { fetchFleetTools } from '../lib/api/mcpTools';
-import type { FleetTool } from '../lib/api/mcpTools';
 import { useSessionSocket, type FrameSink, type SocketFrame } from '../lib/api/useSessionSocket';
 import {
   applyPiEnvelope,
@@ -23,7 +21,6 @@ import { MessageList } from '../components/chat/MessageList';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { PiDialog } from '../components/chat/PiDialog';
-import { ToolCallModal } from '../components/chat/ToolCallModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { useConversations } from '../lib/api/useConversations';
 import { Badge, Button, Select } from '../components/ui';
@@ -88,9 +85,6 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [piTurn, setPiTurn] = useState<PiTurnState>(EMPTY_PI_TURN);
   const piTurnRef = useRef<PiTurnState>(EMPTY_PI_TURN);
   const localSeqRef = useRef(LOCAL_SEQ_BASE);
-  // !tool autocomplete fleet snapshot + open modal (issue #113).
-  const [fleetTools, setFleetTools] = useState<FleetTool[]>([]);
-  const [modalTool, setModalTool] = useState<FleetTool | null>(null);
   // Agent selection (issue #187): the picker is active while the transcript
   // is empty AND the roster has no instances; once one exists the chat is
   // locked to its roster and a read-only chip names the serving agent.
@@ -169,22 +163,6 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       cancelled = true;
     };
   }, [sessionId, refreshRoster]);
-
-  // Fleet snapshot for the composer autocomplete (issue #113): one request
-  // per chat open; failure degrades to no suggestions rather than blocking.
-  useEffect(() => {
-    let cancelled = false;
-    fetchFleetTools()
-      .then((tools) => {
-        if (!cancelled) setFleetTools(tools);
-      })
-      .catch(() => {
-        if (!cancelled) setFleetTools([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Older page: prepends above the current window; the newest messages
   // stay anchored at the bottom.
@@ -358,31 +336,6 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     refreshRosterRef.current = refreshRoster;
   }, [refreshRoster]);
 
-  // POST response appends the committed card immediately; the hub echo
-  // dedupes by seq (issue #113).
-  const handleToolResult = useCallback(
-    (result: ToolCallResult) => {
-      if (messagesRef.current.some((m) => m.seq === result.seq)) return;
-      applyMessages((prev) =>
-        [
-          ...prev,
-          {
-            seq: result.seq,
-            kind: 'tool_result',
-            author: 'You',
-            content: result.content,
-            call_id: result.call_id,
-            server_id: result.server_id,
-            tool: result.tool,
-            arguments: result.arguments,
-            is_error: result.is_error,
-            timestamp: new Date().toISOString(),
-          },
-        ].sort((a, b) => a.seq - b.seq)
-      );
-    },
-    [applyMessages]
-  );
   const frameSinkRef = useRef<FrameSink | null>(null);
   useEffect(() => {
     frameSinkRef.current = handleFrame;
@@ -624,24 +577,12 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                   )}
                 </div>
               )}
-              <ChatInput
-                onSend={handleSend}
-                disabled={status !== 'open'}
-                tools={fleetTools}
-                onToolSelected={setModalTool}
-              />
+              <ChatInput onSend={handleSend} disabled={status !== 'open'} />
               {piMode && awaitingReply && (
                 <Button variant="ghost" size="sm" onClick={() => sendPiAbort()}>
                   Stop
                 </Button>
               )}
-              <ToolCallModal
-                open={modalTool !== null}
-                sessionId={sessionId}
-                tool={modalTool}
-                onClose={() => setModalTool(null)}
-                onResult={handleToolResult}
-              />
               <PiDialog
                 dialog={piTurn.dialog}
                 onAnswer={(answer) => {

@@ -1,20 +1,9 @@
-"""Tool plane: MCP -> provider schema translation (issue #78).
+"""Tool vocabulary survivors (ADR 0004): the shared error types only.
 
-Pure functions over the Octave vocabularies of octave.mcp and
-octave.inference. Neither subsystem imports the other; no SDK crosses
-this boundary (guarded by tests/tools/test_package.py).
+The MCP->provider translation layer is deleted; pi translates its own
+tool schemas. See octave.mcp for the durable fleet configuration.
 """
 
 from octave.tools.errors import ToolError, ToolNameCollisionError, ToolTranslationError
-from octave.tools.translate import exposed_tool_name, translate_tools
-from octave.tools.types import ProviderToolset, ToolRoute
 
-__all__ = [
-    "ProviderToolset",
-    "ToolError",
-    "ToolNameCollisionError",
-    "ToolRoute",
-    "ToolTranslationError",
-    "exposed_tool_name",
-    "translate_tools",
-]
+__all__ = ["ToolError", "ToolNameCollisionError", "ToolTranslationError"]

@@ -18,8 +18,6 @@ import {
   fetchMcpServerDetail,
   fetchMcpServers,
   setMcpServerEnabled,
-  syncMcpServers,
-  testMcpServer,
   updateMcpServer,
 } from './mcpServers';
 
@@ -46,23 +44,6 @@ describe('fetchMcpServers', () => {
   });
 });
 
-describe('syncMcpServers', () => {
-  it('POSTs the sync path and returns the report', async () => {
-    const report = {
-      started: ['a'],
-      stopped: [],
-      replaced: [],
-      renamed: [],
-      unchanged: ['b'],
-      skipped: [],
-      failed: [],
-    };
-    clientMocks.post.mockResolvedValue(report);
-    const res = await syncMcpServers();
-    expect(clientMocks.post).toHaveBeenCalledWith('/api/mcp/servers/sync');
-    expect(res.started).toEqual(['a']);
-  });
-});
 
 describe('CRUD client (issue #48)', () => {
   it('fetchMcpServerDetail GETs the detail path', async () => {
@@ -109,18 +90,4 @@ describe('CRUD client (issue #48)', () => {
     expect(clientMocks.deleteRequest).toHaveBeenCalledWith('/api/mcp/servers/s1');
   });
 
-  it('testMcpServer POSTs the test path', async () => {
-    clientMocks.post.mockResolvedValue({ ok: true, tool_count: 3, error: null });
-    const res = await testMcpServer({
-      transport: 'stdio',
-      command: 'c',
-      server_id: 's1',
-    });
-    expect(clientMocks.post).toHaveBeenCalledWith('/api/mcp/servers/test', {
-      transport: 'stdio',
-      command: 'c',
-      server_id: 's1',
-    });
-    expect(res.ok).toBe(true);
-  });
 });

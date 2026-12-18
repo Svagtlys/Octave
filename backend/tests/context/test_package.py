@@ -48,13 +48,17 @@ def test_public_names_are_exported() -> None:
         "ModelBindingNotResolved",
         "ParticipantNotFound",
         "SessionNotFound",
-        "ToolAvailabilityPlan",
-        "ToolKey",
         "TurnBracket",
         "bundle_tokens",
-        "compute_tool_availability",
         "estimate_tokens",
         "reconstruct_turns",
         "resolve_budget",
     ):
         assert hasattr(context_pkg, name), name
+
+
+def test_tool_availability_stays_deleted() -> None:
+    """Availability tiering served the in-house loop's tool injection
+    (ADR 0003); pi's own injection model replaces it (ADR 0004)."""
+    for name in ("ToolAvailabilityPlan", "ToolKey", "compute_tool_availability"):
+        assert not hasattr(context_pkg, name), name

@@ -1,18 +1,17 @@
-"""MCP fleet HTTP surface (issue #172).
+"""MCP fleet configuration HTTP surface — CRUD only (deletion PR 2, ADR 0004).
 
-POST /servers/sync reconciles the persisted config to the live fleet.
-Owner-only (instance-wide infra, the inference-settings precedent).
-Read-only DB access: sync applies what is already persisted; row writes
-belong to the future CRUD endpoints (#48).
+Rows are the durable fleet config; the in-house manager/registry/sync was
+deleted with the loop — pi connects to servers itself once the mcp.json
+renderer lands (Phase 2). Until then these endpoints only manage rows, so
+"connected"/tool-explorer semantics are gone: state collapses to
+``configured`` / ``disabled``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,116 +20,27 @@ from octave.db.deps import get_db_session
 from octave.db.models import McpServer, User
 from octave.mcp.config import HttpConfig, ServerConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore
-from octave.mcp.deps import get_mcp_manager, get_mcp_sync, get_tool_registry
-from octave.mcp.errors import McpConfigError, McpServerNameTaken
-from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
-from octave.mcp.probe import probe_server
-from octave.mcp.registry import ServerToolInventory, ToolRegistry
+from octave.mcp.errors import McpServerNameTaken
 from octave.mcp.secrets import SecretMergeError, merge_secret_map
-from octave.mcp.sync import FleetSynchronizer
 
 __all__ = ["router"]
 
 router = APIRouter(prefix="/mcp", tags=["mcp"])
 
 
-class SyncResponse(BaseModel):
-    started: list[str]
-    stopped: list[str]
-    replaced: list[str]
-    renamed: list[str]
-    unchanged: list[str]
-    skipped: list[str]
-    failed: list[str]
-
-
 class McpServerView(BaseModel):
     """One row of the list view. Explicit model = secret-redaction boundary:
-    env/headers/command/url are structurally incapable of leaking (ADR 0002).
-    ``last_error`` is already redacted (Octave exception messages)."""
+    env/headers/command/url are structurally incapable of leaking (ADR 0002)."""
 
     id: str
     name: str
     transport: Literal["stdio", "http"]
     enabled: bool
-    state: Literal[
-        "disabled", "stopped", "starting", "connected", "restarting", "crashed"
-    ]
-    last_error: str | None
+    state: Literal["configured", "disabled"]
 
 
 class McpServerListResponse(BaseModel):
     servers: list[McpServerView]
-
-
-def _merge_server_views(
-    rows: Sequence[McpServer], statuses: Sequence[ServerStatus]
-) -> list[McpServerView]:
-    """Config rows drive the list; the fleet supplies live state.
-
-    Derivation (spec §1, first match wins): disabled → "disabled"; enabled
-    with no fleet entry → "stopped" (not yet synced); otherwise the
-    manager's state passes through. Fleet-only ids (explicit ``configs=``
-    boots without a row) are not listed — the DB is the source of truth.
-    """
-    by_id = {s.id: s for s in statuses}
-    views: list[McpServerView] = []
-    for row in rows:
-        status = by_id.get(row.id)
-        state: Literal["disabled"] | ServerState
-        if not row.enabled:
-            state = "disabled"
-        elif status is None:
-            state = "stopped"
-        else:
-            state = status.state
-        views.append(
-            McpServerView(
-                id=row.id,
-                name=row.name,
-                transport=row.transport,  # type: ignore[arg-type]
-                enabled=row.enabled,
-                state=state,
-                last_error=status.last_error if status else None,
-            )
-        )
-    return views
-
-
-@router.get("/servers")
-async def list_servers(
-    user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    manager: Annotated[McpServerManager, Depends(get_mcp_manager)],
-) -> McpServerListResponse:
-    """Persisted rows merged with live fleet state (issue #47). Any
-    authenticated user: reading is visibility, mutation (sync) is
-    owner-only. Read-only — no commit."""
-    rows = await McpConfigStore(session).list_rows()
-    return McpServerListResponse(servers=_merge_server_views(rows, manager.status()))
-
-
-@router.post("/servers/sync")
-async def sync_servers(
-    user: Annotated[User, Depends(require_owner)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
-) -> SyncResponse:
-    """Apply persisted MCP server config to the live fleet, no restart."""
-    rows = await McpConfigStore(session).list_rows()
-    report = await sync.sync_rows(rows)
-    return SyncResponse(
-        started=list(report.started),
-        stopped=list(report.stopped),
-        replaced=list(report.replaced),
-        renamed=list(report.renamed),
-        unchanged=list(report.unchanged),
-        skipped=list(report.skipped),
-        failed=list(report.failed),
-    )
-
-
-# --- CRUD + ephemeral test (issue #48) ---
 
 
 class McpServerDetail(BaseModel):
@@ -207,21 +117,8 @@ class McpToggleBody(BaseModel):
     enabled: bool
 
 
-class McpTestBody(McpServerUpdateBody):
-    """Form config + optional server_id (edit mode: blank secrets merge
-    from the stored row before probing)."""
-
-    server_id: str | None = None
-
-
-class McpTestResponse(BaseModel):
-    ok: bool
-    tool_count: int | None
-    error: str | None
-
-
 def _merged_config(row: McpServer, body: McpServerUpdateBody) -> ServerConfig:
-    """Resolve an update/test body against the stored row into a complete
+    """Resolve an update body against the stored row into a complete
     config. Same transport: omitted plaintext keeps stored values. Changed
     transport: the new transport's plaintext fields must be provided.
     Secret maps go through merge_secret_map (SecretMergeError -> 422)."""
@@ -260,13 +157,34 @@ async def _row_or_404(session: AsyncSession, server_id: str) -> McpServer:
     return row
 
 
+@router.get("/servers")
+async def list_servers(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> McpServerListResponse:
+    """Persisted config rows. Read-only — no commit."""
+    rows = await McpConfigStore(session).list_rows()
+    return McpServerListResponse(
+        servers=[
+            McpServerView(
+                id=row.id,
+                name=row.name,
+                transport=row.transport,  # type: ignore[arg-type]
+                enabled=row.enabled,
+                state="configured" if row.enabled else "disabled",
+            )
+            for row in rows
+        ]
+    )
+
+
 @router.get("/servers/{server_id}")
 async def get_server(
     server_id: str,
     user: Annotated[User, Depends(require_owner)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> McpServerDetail:
-    """Owner-only detail for the edit form (issue #48). Read-only."""
+    """Owner-only detail for the edit form. Read-only."""
     return _detail_from_row(await _row_or_404(session, server_id))
 
 
@@ -275,9 +193,8 @@ async def create_server(
     body: McpServerCreateBody,
     user: Annotated[User, Depends(require_owner)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
-    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
 ) -> McpServerDetail:
-    """Create + immediately reconcile this server in the live fleet."""
+    """Persist one server row (reaches pi when the mcp.json renderer ships)."""
     if body.transport == "stdio":
         config: ServerConfig = StdioConfig(
             command=body.command or "",
@@ -296,15 +213,7 @@ async def create_server(
             detail=f"a server named {body.name!r} already exists",
         ) from exc
     await session.commit()
-    row = await _row_or_404(session, entry.id)
-    try:
-        await sync.apply_row(row)
-    except Exception as exc:  # noqa: BLE001 — row committed; fleet failed
-        raise HTTPException(
-            status_code=502,
-            detail="Saved, but the live fleet could not be updated",
-        ) from exc
-    return _detail_from_row(row)
+    return _detail_from_row(await _row_or_404(session, entry.id))
 
 
 @router.put("/servers/{server_id}")
@@ -313,9 +222,8 @@ async def update_server(
     body: McpServerUpdateBody,
     user: Annotated[User, Depends(require_owner)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
-    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
 ) -> McpServerDetail:
-    """Full update with per-key secret merge (spec §2), then auto-apply."""
+    """Full update with per-key secret merge (spec §2)."""
     row = await _row_or_404(session, server_id)
     config = _merged_config(row, body)
     try:
@@ -330,15 +238,7 @@ async def update_server(
     if entry is None:
         raise HTTPException(status_code=404, detail="MCP server not found")
     await session.commit()
-    row = await _row_or_404(session, server_id)
-    try:
-        await sync.apply_row(row)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=502,
-            detail="Saved, but the live fleet could not be updated",
-        ) from exc
-    return _detail_from_row(row)
+    return _detail_from_row(await _row_or_404(session, server_id))
 
 
 @router.patch("/servers/{server_id}")
@@ -347,21 +247,12 @@ async def toggle_server(
     body: McpToggleBody,
     user: Annotated[User, Depends(require_owner)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
-    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
 ) -> McpServerDetail:
-    """Enable/disable + auto-apply (disable retires from the fleet)."""
+    """Enable/disable the row."""
     if not await McpConfigStore(session).set_enabled(server_id, body.enabled):
         raise HTTPException(status_code=404, detail="MCP server not found")
     await session.commit()
-    row = await _row_or_404(session, server_id)
-    try:
-        await sync.apply_row(row)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=502,
-            detail="Saved, but the live fleet could not be updated",
-        ) from exc
-    return _detail_from_row(row)
+    return _detail_from_row(await _row_or_404(session, server_id))
 
 
 @router.delete("/servers/{server_id}", status_code=204)
@@ -369,212 +260,8 @@ async def delete_server(
     server_id: str,
     user: Annotated[User, Depends(require_owner)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
-    sync: Annotated[FleetSynchronizer, Depends(get_mcp_sync)],
 ) -> None:
-    """Remove the row + retire the fleet entry."""
+    """Remove the row."""
     if not await McpConfigStore(session).delete(server_id):
         raise HTTPException(status_code=404, detail="MCP server not found")
     await session.commit()
-    try:
-        await sync.remove_row(server_id)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=502,
-            detail="Deleted, but the live fleet could not be updated",
-        ) from exc
-
-
-@router.post("/servers/test")
-async def test_server(
-    body: McpTestBody,
-    request: Request,
-    user: Annotated[User, Depends(require_owner)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> McpTestResponse:
-    """Ephemeral connect with the (unsaved) form config — never persists,
-    never touches the fleet. With server_id, blank secret values keep the
-    stored ones (merge, spec §3)."""
-    if body.server_id is not None:
-        config = _merged_config(await _row_or_404(session, body.server_id), body)
-    elif body.transport == "http":
-        if not body.url:
-            raise HTTPException(
-                status_code=422, detail="http transport requires a non-empty url"
-            )
-        config = HttpConfig(
-            url=body.url,
-            headers={k: v for k, v in (body.headers or {}).items() if v},
-        )
-    else:
-        if not body.command:
-            raise HTTPException(
-                status_code=422,
-                detail="stdio transport requires a non-empty command",
-            )
-        config = StdioConfig(
-            command=body.command,
-            args=list(body.args or []),
-            env={k: v for k, v in (body.env or {}).items() if v},
-        )
-    manager = getattr(request.app.state, "mcp_manager", None)
-    result = await probe_server(
-        config, settings=manager.settings if manager is not None else None
-    )
-    return McpTestResponse(
-        ok=result.ok, tool_count=result.tool_count, error=result.error
-    )
-
-
-# --- Tool explorer (issue #49) ---
-
-
-class McpToolView(BaseModel):
-    """One discovered tool. ``input_schema`` is the raw JSON Schema dict,
-    forwarded untouched (Octave never interprets it)."""
-
-    name: str
-    description: str | None
-    input_schema: dict[str, Any]
-
-
-class McpServerToolsResponse(BaseModel):
-    """One server's tool inventory for the explorer page. Header fields come
-    from the row (source of truth); freshness from the registry. Config
-    material is structurally absent — this is not a detail view."""
-
-    server_id: str
-    server_name: str
-    transport: Literal["stdio", "http"]
-    enabled: bool
-    state: Literal[
-        "disabled", "stopped", "starting", "connected", "restarting", "crashed"
-    ]
-    registered: bool
-    fetched_at: datetime | None
-    last_error: str | None
-    tools: list[McpToolView]
-
-
-def _derived_state(
-    row: McpServer, inventory: ServerToolInventory | None
-) -> Literal[
-    "disabled", "stopped", "starting", "connected", "restarting", "crashed"
-]:
-    """Same derivation as _merge_server_views (spec §2.2): disabled wins, then
-    enabled-but-unregistered is 'stopped', else the live/registered state."""
-    if not row.enabled:
-        return "disabled"
-    if inventory is None:
-        return "stopped"
-    return inventory.state
-
-
-def _tools_response(
-    row: McpServer,
-    *,
-    registered: bool,
-    inventory: ServerToolInventory | None,
-) -> McpServerToolsResponse:
-    return McpServerToolsResponse(
-        server_id=row.id,
-        server_name=row.name,
-        transport=row.transport,  # type: ignore[arg-type]
-        enabled=row.enabled,
-        state=_derived_state(row, inventory),
-        registered=registered,
-        fetched_at=inventory.fetched_at if inventory else None,
-        last_error=inventory.last_error if inventory else None,
-        tools=(
-            [
-                McpToolView(
-                    name=t.name,
-                    description=t.description,
-                    input_schema=t.input_schema,
-                )
-                for t in inventory.tools
-            ]
-            if inventory is not None
-            else []
-        ),
-    )
-
-
-@router.get("/servers/{server_id}/tools")
-async def get_server_tools(
-    server_id: str,
-    user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
-) -> McpServerToolsResponse:
-    """One server's cached tool inventory (issue #49). Any authenticated user:
-    reading is visibility. Row is the 404 gate; a row the fleet hasn't
-    registered reads as ``registered: false`` with an empty tool list."""
-    row = await _row_or_404(session, server_id)
-    try:
-        inventory = await registry.inventory_for(server_id)
-    except McpConfigError:
-        return _tools_response(row, registered=False, inventory=None)
-    return _tools_response(row, registered=True, inventory=inventory)
-
-
-@router.post("/servers/{server_id}/tools/refresh")
-async def refresh_server_tools(
-    server_id: str,
-    user: Annotated[User, Depends(require_owner)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
-) -> McpServerToolsResponse:
-    """Force re-discovery for one server (issue #49). Owner-only (it spends a
-    tools/list round-trip against a live server). A server the fleet hasn't
-    registered is a 409; a discovery I/O failure is NOT an error — refresh
-    keeps last-known-good tools and records last_error, so the response is 200
-    with last_error set."""
-    row = await _row_or_404(session, server_id)
-    try:
-        await registry.refresh(server_id)
-    except McpConfigError as exc:
-        raise HTTPException(status_code=409, detail="server is not running") from exc
-    inventory = await registry.inventory_for(server_id)
-    return _tools_response(row, registered=True, inventory=inventory)
-
-
-class FleetToolView(BaseModel):
-    """One tool with its server identity for composer autocomplete (#113)."""
-
-    server_id: str
-    server_name: str
-    state: Literal[
-        "disabled", "stopped", "starting", "connected", "restarting", "crashed"
-    ]
-    name: str
-    description: str | None
-    input_schema: dict[str, Any]
-
-
-class FleetToolsResponse(BaseModel):
-    tools: list[FleetToolView]
-
-
-@router.get("/tools")
-async def list_fleet_tools(
-    user: Annotated[User, Depends(get_current_user)],
-    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
-) -> FleetToolsResponse:
-    """Fleet-wide tool snapshot for the composer's `!` autocomplete (issue
-    #113). Any authenticated user — reading is visibility, mirroring
-    GET /servers/{id}/tools. Stale inventories refresh synchronously."""
-    inventories = await registry.inventory()
-    return FleetToolsResponse(
-        tools=[
-            FleetToolView(
-                server_id=inv.server_id,
-                server_name=inv.server_name,
-                state=inv.state,
-                name=tool.name,
-                description=tool.description,
-                input_schema=tool.input_schema,
-            )
-            for inv in inventories
-            for tool in inv.tools
-        ]
-    )

@@ -123,13 +123,13 @@ describe('useSessionSocket', () => {
     act(() => ws.open());
     act(() => ws.receive(eventFrame()));
     act(() => ws.receive({ type: 'error', error: 'boom' }));
-    act(() => ws.receive({ type: 'joined', session_id: 's_1', runtime: 'legacy' }));
+    act(() => ws.receive({ type: 'joined', session_id: 's_1', runtime: 'none' }));
     act(() => ws.receive({ type: 'pong', payload: '' }));
     act(() => ws.receiveRaw('not json'));
     expect(frames).toHaveLength(3);
     expect(frames[0]).toMatchObject({ type: 'event', seq: 5 });
     expect(frames[1]).toEqual({ type: 'error', error: 'boom' });
-    expect(frames[2]).toEqual({ type: 'joined', session_id: 's_1', runtime: 'legacy' });
+    expect(frames[2]).toEqual({ type: 'joined', session_id: 's_1', runtime: 'none' });
   });
 
   it('drops event frames for a different session', () => {

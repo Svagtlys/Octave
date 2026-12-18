@@ -7,7 +7,6 @@
 // viewer moved out of this file (its endpoints stay; revival is a future
 // Sessions-tab ticket).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from '@tanstack/react-router';
 import {
   Badge,
   Button,
@@ -301,13 +300,6 @@ export default function AgentsView() {
                   <Badge tone={selected.status === 'active' ? 'ok' : 'warn'}>
                     {selected.status}
                   </Badge>
-                  <Link
-                    to="/agents/$agentId/tools"
-                    params={{ agentId: selected.id }}
-                    className={styles.viewToolsLink}
-                  >
-                    View tools
-                  </Link>
                 </div>
                 {!isOwner && (
                   <p className={styles.status}>Agent definitions are editable by the owner only.</p>

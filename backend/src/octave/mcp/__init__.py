@@ -1,14 +1,13 @@
-"""MCP client core — typed façade over the official mcp SDK.
+"""MCP configuration layer — survivors of the pi runtime swap (ADR 0004).
 
-Quarantine rule (see design spec): only ``client.py`` and ``transport.py``
-import ``mcp``. Everything re-exported here is Octave-owned; SDK types
-never cross this boundary.
+The client/manager/registry/sync machinery is DELETED: pi is the MCP
+client. What remains is the durable fleet configuration (rows + secret
+merge + global settings) that the Phase-2 mcp.json renderer will project
+into each pi home.
 """
 
-from octave.mcp.client import McpClient
 from octave.mcp.config import HttpConfig, McpSettings, ServerConfig, StdioConfig
 from octave.mcp.config_store import McpConfigStore, McpServerEntry
-from octave.mcp.deps import get_mcp_manager, get_tool_registry
 from octave.mcp.errors import (
     McpConfigError,
     McpConnectionError,
@@ -26,15 +25,6 @@ from octave.mcp.global_config_store import (
     McpGlobalConfigEntry,
     McpGlobalConfigStore,
 )
-from octave.mcp.lifespan import mcp_lifespan
-from octave.mcp.manager import McpServerManager, ServerState, ServerStatus
-from octave.mcp.registry import ServerToolInventory, ToolRegistry
-from octave.mcp.tagging import (
-    ServerTaggedInventory,
-    TaggedTool,
-    ToolTagFilter,
-    ToolTagStore,
-)
 from octave.mcp.types import (
     Notification,
     ServerInfo,
@@ -45,7 +35,6 @@ from octave.mcp.types import (
 
 __all__ = [
     "HttpConfig",
-    "McpClient",
     "McpConfigError",
     "McpConfigStore",
     "McpConnectionError",
@@ -55,7 +44,6 @@ __all__ = [
     "McpNotConnectedError",
     "McpRpcError",
     "McpServerEntry",
-    "McpServerManager",
     "McpServerNameTaken",
     "McpSettings",
     "McpTagInUse",
@@ -66,19 +54,8 @@ __all__ = [
     "Notification",
     "ServerConfig",
     "ServerInfo",
-    "ServerState",
-    "ServerStatus",
-    "ServerTaggedInventory",
-    "ServerToolInventory",
     "StdioConfig",
-    "TaggedTool",
     "ToolContent",
     "ToolInfo",
-    "ToolRegistry",
     "ToolResult",
-    "ToolTagFilter",
-    "ToolTagStore",
-    "get_mcp_manager",
-    "get_tool_registry",
-    "mcp_lifespan",
 ]

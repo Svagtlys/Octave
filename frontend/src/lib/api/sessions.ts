@@ -91,30 +91,3 @@ export async function createSession(title?: string): Promise<SessionSummary> {
 export async function deleteSession(sessionId: string): Promise<void> {
   await deleteRequest<void>(`/api/sessions/${encodeURIComponent(sessionId)}`);
 }
-
-// --- user-initiated tool calls (issue #113) ---
-
-export interface ToolCallResult {
-  call_id: string;
-  seq: number;
-  tool_call_seq: number;
-  tool: string;
-  server_id: string;
-  arguments: string;
-  content: string;
-  is_error: boolean;
-}
-
-export interface ToolCallInput {
-  server_id: string;
-  tool_name: string;
-  arguments: Record<string, unknown>;
-}
-
-/** Run one MCP tool in this session (issue #113). 201 -> the merged result. */
-export async function callSessionTool(
-  sessionId: string,
-  input: ToolCallInput
-): Promise<ToolCallResult> {
-  return post<ToolCallResult>(`/api/sessions/${encodeURIComponent(sessionId)}/tool-calls`, input);
-}

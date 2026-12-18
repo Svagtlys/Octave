@@ -1,13 +1,10 @@
-// Shared badge vocabulary for MCP connector states (issues #47/#49). Extracted
-// from McpServersView so the list and the tool explorer render identical pills.
+// Shared badge vocabulary for MCP server config states (ADR 0004). The
+// live-connector states left with the in-house client: a row is either a
+// saved, enabled config or a disabled one.
 import type { BadgeTone } from '../components/ui';
 import type { McpServerState } from './api/mcpServers';
 
 export const MCP_STATUS_META: Record<McpServerState, { label: string; tone: BadgeTone }> = {
-  connected: { label: 'Connected', tone: 'ok' },
-  starting: { label: 'Starting', tone: 'warn' },
-  restarting: { label: 'Restarting', tone: 'warn' },
-  crashed: { label: 'Crashed', tone: 'err' },
-  stopped: { label: 'Stopped', tone: 'neutral' },
+  configured: { label: 'Configured', tone: 'ok' },
   disabled: { label: 'Disabled', tone: 'neutral' },
 };

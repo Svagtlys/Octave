@@ -5,7 +5,6 @@ import {
   fetchSessions,
   createSession,
   deleteSession,
-  callSessionTool,
 } from './sessions';
 
 // Mock global fetch (same approach as client.test.ts): asserts the exact
@@ -160,28 +159,3 @@ describe('deleteSession', () => {
   });
 });
 
-describe('callSessionTool', () => {
-  it('POSTs the tool-calls path', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      text: async () =>
-        JSON.stringify({
-          call_id: 'c1',
-          seq: 9,
-          tool_call_seq: 8,
-          tool: 'echo',
-          server_id: 's1',
-          arguments: '{}',
-          content: 'ok',
-          is_error: false,
-        }),
-    });
-    const res = await callSessionTool('a b', {
-      server_id: 's1',
-      tool_name: 'echo',
-      arguments: {},
-    });
-    expect(mockFetch.mock.calls[0][0]).toContain('/api/sessions/a%20b/tool-calls');
-    expect(res.call_id).toBe('c1');
-  });
-});

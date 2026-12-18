@@ -3,11 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAgent,
   deleteAgent,
-  fetchAgentToolAvailability,
-  fetchSessionAgents,
   listAgents,
   patchAgent,
-  setSessionAgent,
 } from '../src/lib/api/agents';
 
 function stubFetch(status: number, body: unknown) {
@@ -81,73 +78,6 @@ describe('deleteAgent', () => {
   });
 });
 
-describe('fetchSessionAgents', () => {
-  it('GETs the roster endpoint and returns items', async () => {
-    const fetchMock = stubFetch(200, {
-      items: [
-        {
-          instance_id: 'i1',
-          agent_id: 'a1',
-          agent_name: 'Octave',
-          definition_status: 'active',
-          instance_status: 'idle',
-          assignments: definition.assignments,
-        },
-      ],
-    });
-    const agents = await fetchSessionAgents('s/1');
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://localhost:8000/api/sessions/s%2F1/agents'
-    );
-    expect(agents[0].agent_name).toBe('Octave');
-  });
-});
 
-describe('setSessionAgent', () => {
-  it('PATCHes the session agent binding', async () => {
-    const fetchMock = stubFetch(200, {});
-    await setSessionAgent('s1', 'a1');
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://localhost:8000/api/sessions/s1/agent');
-    expect(init.method).toBe('PATCH');
-    expect(JSON.parse(init.body)).toEqual({ agent_id: 'a1' });
-  });
 
-  it('sends null to clear the choice', async () => {
-    const fetchMock = stubFetch(200, {});
-    await setSessionAgent('s1', null);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ agent_id: null });
-  });
-});
-
-describe('fetchAgentToolAvailability', () => {
-  it('GETs the agent tool-availability path', async () => {
-    const fetchMock = stubFetch(200, {
-      agent_id: 'a_1',
-      agent_name: 'Octave',
-      agent_tags: ['coding'],
-      tools_default_searchable: false,
-      counts: { injected: 2, searchable: 1 },
-      servers: [
-        {
-          server_id: 's1',
-          server_name: 'Alpha',
-          state: 'connected',
-          tools: [
-            { name: 'edit', description: 'Edit files', tags: ['coding'], tier: 'injected' },
-          ],
-        },
-      ],
-      disconnected_servers: ['Beta'],
-    });
-    const res = await fetchAgentToolAvailability('a_1');
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://localhost:8000/api/agents/a_1/tool-availability'
-    );
-    expect(fetchMock.mock.calls[0][1].method).toBe('GET');
-    expect(res.counts.injected).toBe(2);
-    expect(res.servers[0].tools[0].tier).toBe('injected');
-    expect(res.disconnected_servers).toEqual(['Beta']);
-  });
-});
 

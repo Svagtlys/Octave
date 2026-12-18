@@ -16,7 +16,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.registry import AgentRegistry
 from octave.auth.deps import get_current_user
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
@@ -225,97 +224,6 @@ async def list_session_messages(
     items = [_to_message_response(row) for row in page]
     next_cursor = page[-1].seq if has_more else None
     return TranscriptListResponse(items=items, next_cursor=next_cursor)
-
-
-class SessionAgentResponse(BaseModel):
-    instance_id: str
-    agent_id: str
-    agent_name: str
-    definition_status: str
-    instance_status: str
-    assignments: AgentAssignments
-
-
-class SessionAgentListResponse(BaseModel):
-    items: list[SessionAgentResponse]
-
-
-@router.get("/{session_id}/agents")
-async def list_session_agents(
-    session_id: str,
-    user: Annotated[User, Depends(get_current_user)],
-    session: AsyncSession = Depends(get_db_session),
-) -> SessionAgentListResponse:
-    """The session's running-agent roster (#184): instance fields +
-    definition assignments. Membership gate mirrors
-    list_session_messages (404 unknown, 403 non-member)."""
-    store = SessionStore(session)
-    verdict = await store.resolve_access(session_id, user.id)
-    if verdict == "missing":
-        raise HTTPException(status_code=404, detail="Session not found")
-    if verdict == "denied":
-        raise HTTPException(status_code=403, detail="Not a member of this session")
-    running = await AgentRegistry(session).list_instances(session_id=session_id)
-    return SessionAgentListResponse(
-        items=[
-            SessionAgentResponse(
-                instance_id=r.instance_id,
-                agent_id=r.agent_id,
-                agent_name=r.agent_name,
-                definition_status=str(r.definition_status),
-                instance_status=str(r.instance_status),
-                assignments=r.assignments,
-            )
-            for r in running
-        ]
-    )
-
-
-class SetSessionAgentRequest(BaseModel):
-    agent_id: str | None
-
-
-@router.patch("/{session_id}/agent")
-async def set_session_agent(
-    session_id: str,
-    body: SetSessionAgentRequest,
-    user: Annotated[User, Depends(get_current_user)],
-    session: AsyncSession = Depends(get_db_session),
-) -> SessionResponse:
-    """Choose the chat's agent before its first message (issue #187).
-    Owner-only (session-level structural decision, same gate as DELETE).
-    404 unknown session; 403 non-owner; 422 unknown agent id; **409 once
-    any instance exists** — the roster lock (D2). ``null`` clears the
-    choice (back to default fallback) while still unlocked."""
-    store = SessionStore(session)
-    owner = await store.get_session_owner(session_id)
-    if owner is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if owner != user.id:
-        raise HTTPException(
-            status_code=403, detail="Only the owner can change this session's agent"
-        )
-    if await store.has_any_instance(session_id):
-        raise HTTPException(
-            status_code=409, detail="session roster is locked (agents already spawned)"
-        )
-    if body.agent_id is not None:
-        from octave.db.agent_store import AgentDefinitionStore
-
-        if await AgentDefinitionStore(session).get(body.agent_id) is None:
-            raise HTTPException(status_code=422, detail="Unknown agent")
-    await store.set_agent(session_id, body.agent_id)
-    await session.commit()
-    row = await session.get(SessionModel, session_id)
-    assert row is not None  # gate above proved existence; commit can't remove it
-    return SessionResponse(
-        id=row.id,
-        title=row.title,
-        created_at=row.created_at,
-        last_activity=row.updated_at,
-        last_message=None,
-        agent_id=row.agent_id,
-    )
 
 
 def _to_message_response(row: TranscriptMessageRow) -> TranscriptMessageResponse:

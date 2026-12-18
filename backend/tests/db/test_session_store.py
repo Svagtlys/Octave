@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from octave.db.event_store import EventStore
 from octave.db.models import (
     Agent,
-    AgentInstance,
     Event,
     Participant,
     Session,
@@ -944,9 +943,6 @@ async def test_delete_session_cascades_children(
                 session_id="s_1", participant_id="p_agent", role="speaker"
             )
         )
-        session.add(
-            AgentInstance(id="ai_1", agent_id="a_1", session_id="s_1")
-        )
         await _append(
             session, "s_1", EventKind.USER_MESSAGE, "hi", author="p_1"
         )
@@ -967,7 +963,6 @@ async def test_delete_session_cascades_children(
             (SessionParticipant, "s_1"),
             (Event, "s_1"),
             (Event, "s_child"),
-            (AgentInstance, "s_1"),
         ]:
             count = await check.scalar(
                 select(func.count()).select_from(model).where(

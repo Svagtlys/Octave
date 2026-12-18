@@ -29,7 +29,7 @@ from octave.auth.deps import get_current_user, require_owner
 from octave.db.agent_store import AgentDefinitionStore
 from octave.db.deps import get_db_session
 from octave.db.errors import AgentAssignmentsInvalidError, AgentNotFoundError
-from octave.db.models import AgentInstance, User
+from octave.db.models import User
 from octave.db.types import AgentAssignments, TagModelBinding
 from octave.inference.tagging import ModelTagStore
 
@@ -223,11 +223,6 @@ async def delete_agent(
         raise HTTPException(
             status_code=409, detail="the built-in agent cannot be deleted"
         )
-    serving = await session.scalar(
-        select(AgentInstance.id).where(AgentInstance.agent_id == agent_id).limit(1)
-    )
-    if serving is not None:
-        raise HTTPException(status_code=409, detail="agent is serving sessions")
     try:
         await AgentDefinitionStore(session).delete(agent_id)
     except AgentNotFoundError as exc:

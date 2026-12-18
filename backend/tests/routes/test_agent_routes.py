@@ -338,36 +338,6 @@ async def test_delete_octave_default_409(app_and_factory) -> None:
         assert (await client.delete("/api/agents/octave-default")).status_code == 409
 
 
-async def test_delete_serving_agent_409(app_and_factory) -> None:
-    app, factory = app_and_factory
-    from octave.agent.instances import AgentInstanceManager
-    from octave.db.models import Session
-
-    async with await _client(app) as client:
-        await _bootstrap_owner(client)
-        # The bootstrapped owner owns the session the agent serves.
-        alice = (await client.get("/api/auth/me")).json()["id"]
-        async with factory() as session:
-            session.add(
-                Agent(
-                    id="a_serving",
-                    name="Serving",
-                    assignments={},
-                    model_binding={"kind": "tag", "tag": "quick"},
-                )
-            )
-            await session.flush()
-            session.add(
-                Session(id="s_1", created_by_user_id=alice, status="active")
-            )
-            await session.flush()
-            await AgentInstanceManager(session).spawn(
-                agent_id="a_serving", session_id="s_1"
-            )
-            await session.commit()
-        assert (await client.delete("/api/agents/a_serving")).status_code == 409
-
-
 async def test_delete_removes_definition(app_and_factory) -> None:
     app, factory = app_and_factory
     await _seed_agent(factory, {})

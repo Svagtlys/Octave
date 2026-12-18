@@ -19,7 +19,6 @@ EXPECTED_TABLES = {
     "events",
     "mcp_servers",
     "vault_items",
-    "agent_instances",
     "inference_config",
     "mcp_tool_tag_defs",
     "mcp_global_config",

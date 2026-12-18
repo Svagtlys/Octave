@@ -26,8 +26,6 @@ from octave.agent.errors import (
     ToolLoopLimitError,
     TurnInProgressError,
 )
-from octave.agent.instances import AgentInstanceManager, ResolvedModel, resolve_model
-from octave.agent.registry import AgentRegistry, RunningAgent
 from octave.agent.service import DEFAULT_AGENT_ID, build_session_summarizer
 from octave.agent.summaries import (
     HeadTailDigest,
@@ -41,10 +39,8 @@ from octave.tools.errors import ToolError
 
 __all__ = [
     "AgentError",
-    "AgentInstanceManager",
     "AgentNotFoundError",
     "AgentPausedError",
-    "AgentRegistry",
     "DEFAULT_AGENT_ID",
     "DeciderChoiceError",
     "HeadTailDigest",
@@ -53,9 +49,7 @@ __all__ = [
     "InvalidTransitionError",
     "ModelBindingError",
     "NotAMemberError",
-    "ResolvedModel",
     "RoutingError",
-    "RunningAgent",
     "SessionNotFoundError",
     "SessionSummarizer",
     "SessionSummary",
@@ -69,5 +63,4 @@ __all__ = [
     "TranscriptDigest",
     "TurnInProgressError",
     "build_session_summarizer",
-    "resolve_model",
 ]

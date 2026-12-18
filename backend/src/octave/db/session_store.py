@@ -23,7 +23,6 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.db.models import (
-    AgentInstance,
     Event,
     Participant,
     Session,
@@ -288,17 +287,6 @@ class SessionStore:
             .where(Session.id == session_id)
             .values(pi_session_id=pi_session_id, updated_at=utcnow())
         )
-
-    async def has_any_instance(self, session_id: str) -> bool:
-        """Roster-lock probe (issue #187 D2): any ``agent_instance`` row for
-        the session means its roster is locked — the agent choice froze with
-        the first spawned instance."""
-        row = await self._session.scalar(
-            select(AgentInstance.id)
-            .where(AgentInstance.session_id == session_id)
-            .limit(1)
-        )
-        return row is not None
 
     async def get_session_agent_id(self, session_id: str) -> str | None:
         """The stored ``agent_id`` for the row (None when absent or unset)."""

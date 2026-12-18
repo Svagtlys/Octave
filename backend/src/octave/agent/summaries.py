@@ -18,9 +18,9 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.errors import SessionNotFoundError, SummaryError
-from octave.agent.instances import resolve_model
+from octave.agent.errors import ModelBindingError, SessionNotFoundError, SummaryError
 from octave.db.adapter import DbAdapter
+from octave.db.binding import BindingNotResolved, resolve_binding
 from octave.db.event_store import EventStore
 from octave.db.models import Event, Participant, Session, VaultItem
 from octave.db.types import EventKind, ModelBinding, VaultKind
@@ -35,6 +35,19 @@ __all__ = [
     "SummaryContext",
     "TranscriptDigest",
 ]
+
+
+
+async def resolve_model(binding, *, tag_lookup=None):  # noqa: ANN001, ANN202
+    """Resolution shim (was ``octave.agent.instances.resolve_model``, deleted
+    with the instance lifecycle): maps the db-plane error to the agent-plane
+    type. Summaries are the last consumer; retires with them (Phase 5)."""
+    from octave.db.binding import ResolvedBinding  # noqa: F401  (contract doc)
+
+    try:
+        return await resolve_binding(binding, tag_lookup=tag_lookup)
+    except BindingNotResolved as exc:
+        raise ModelBindingError(str(exc)) from exc
 
 logger = logging.getLogger(__name__)
 

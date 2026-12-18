@@ -33,13 +33,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from octave.db.session_store import SessionStore
+from octave.mcp.config_store import McpConfigStore, McpServerEntry, to_server_config
+from octave.mcp.errors import McpConfigError
 
 from .client import PiRpcClient, PiRpcError
 from .config import PiRuntimeSettings
+from .mcp_render import MCP_JSON_NAME, mcp_json_for
 from .pihome import PihomeRenderer
 from .spawn_plan import build_spawn_plan
 from .supervisor import PiSupervisor, SupervisedSession
@@ -164,6 +167,7 @@ class PiRuntime:
             store = SessionStore(db)
             host, pi_session_id = await store.get_pi_runtime(session_id)
             owner = await store.get_session_owner(session_id)
+            fleet_rows = await McpConfigStore(db).list_rows()
         if owner is None:
             raise PiRpcError(f"session {session_id!r} has no owner row")
         if host != _LOCAL_HOST:
@@ -172,6 +176,10 @@ class PiRuntime:
                 "only 'local' spawns today"
             )
         paths = self._renderer.render(owner)
+        # Fleet projection (P2-1): rows -> mcp.json, refreshed every spawn
+        # so an edited server is live as soon as the harness restarts.
+        payload = self._fleet_payload(fleet_rows)
+        self._renderer.render_json(owner, MCP_JSON_NAME, payload)
         plan = build_spawn_plan(
             pi_bin=self._settings.bin,
             pihome=paths,
@@ -179,6 +187,26 @@ class PiRuntime:
             pi_session_id=pi_session_id,
         )
         return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
+
+    @staticmethod
+    def _fleet_payload(rows: Sequence[Any]) -> dict[str, Any]:
+        """ORM rows -> McpServerEntry list, skipping (loudly) rows whose
+        config columns are corrupt; then the pure mcp.json projection."""
+        entries: list[McpServerEntry] = []
+        for row in rows:
+            try:
+                config = to_server_config(row)
+            except McpConfigError:
+                log.exception(
+                    "mcp row %s: corrupt config; skipped in projection", row.id
+                )
+                continue
+            entries.append(
+                McpServerEntry(
+                    id=row.id, name=row.name, enabled=row.enabled, config=config
+                )
+            )
+        return mcp_json_for(entries)
 
     def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
         if ev.get("type") == "extension_ui_request" and ev.get("id"):

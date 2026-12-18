@@ -91,9 +91,24 @@ class FakeStore:
         return self.owner
 
 
+class _EmptyResult:
+    def scalars(self):
+        return self
+
+    def all(self):
+        return []
+
+
+class FakeDb:
+    """Enough surface for McpConfigStore.list_rows() (fleet projection)."""
+
+    async def execute(self, _stmt):
+        return _EmptyResult()
+
+
 class FakeDbCtx:
     async def __aenter__(self):
-        return object()
+        return FakeDb()
 
     async def __aexit__(self, *args) -> bool:
         return False

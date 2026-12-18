@@ -19,14 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octave.auth.deps import get_current_user
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
-from octave.db.models import Session as SessionModel
 from octave.db.models import User
 from octave.db.session_store import (
     SessionActivityRow,
     SessionStore,
     TranscriptMessageRow,
 )
-from octave.db.types import AgentAssignments
 
 __all__ = ["router"]
 

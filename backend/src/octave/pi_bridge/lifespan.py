@@ -18,7 +18,8 @@ from fastapi import FastAPI
 from octave.websocket.hub import get_hub
 
 from .config import PiRuntimeSettings
-from .pihome import PihomeRenderer
+from .mcp_render import MCP_JSON_NAME
+from .pihome import DEFAULT_SECRET_FILES, PihomeRenderer
 from .runtime import PiRuntime
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ async def pi_lifespan(app: FastAPI) -> AsyncIterator[None]:
     renderer = PihomeRenderer(
         base_dir=Path(settings.home_root),
         template_dir=Path(settings.template_dir),
+        # mcp.json carries env/header secrets -> 0600 like auth.json.
+        secret_files=DEFAULT_SECRET_FILES | {MCP_JSON_NAME},
     )
     runtime = PiRuntime(
         settings=settings,

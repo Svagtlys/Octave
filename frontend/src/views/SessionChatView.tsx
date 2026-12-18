@@ -488,12 +488,14 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               </div>
             )}
             <div className={styles.composerArea}>
-              <ChatInput onSend={handleSend} disabled={status !== 'open'} />
-              {piMode && awaitingReply && (
-                <Button variant="ghost" size="sm" onClick={() => sendPiAbort()}>
-                  Stop
-                </Button>
-              )}
+              <div className={styles.composerRow}>
+                {piMode && awaitingReply && (
+                  <Button variant="ghost" size="sm" onClick={() => sendPiAbort()}>
+                    Stop
+                  </Button>
+                )}
+                <ChatInput onSend={handleSend} disabled={status !== 'open'} />
+              </div>
               <PiDialog
                 dialog={piTurn.dialog}
                 onAnswer={(answer) => {

@@ -49,6 +49,18 @@
   gap: var(--space-2);
 }
 
+/* Composer row: Stop sits LEFT of the input box (only while a turn runs),
+   vertically aligned with the textarea's first line. */
+.composerRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.composerRow > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .status {
   color: var(--color-text-dim);
   padding: var(--space-5) 0;

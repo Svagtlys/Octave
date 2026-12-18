@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
@@ -41,6 +42,7 @@ from octave.db.runner_store import RunnerStore
 from octave.db.session_store import SessionStore
 from octave.db.types import VaultKind
 from octave.db.vault_store import VaultStore
+from octave.mcp.config import StdioConfig
 from octave.mcp.config_store import McpConfigStore, McpServerEntry, to_server_config
 from octave.mcp.errors import McpConfigError
 
@@ -51,7 +53,7 @@ from .context_render import (
     octave_context_payload,
     skills_tree,
 )
-from .mcp_render import MCP_JSON_NAME, mcp_json_for
+from .mcp_render import MCP_JSON_NAME, mcp_json_for, safe_server_name
 from .pihome import PihomeRenderer
 from .spawn_plan import build_spawn_plan
 from .supervisor import PiSupervisor, SupervisedSession
@@ -197,7 +199,7 @@ class PiRuntime:
         paths = self._renderer.render(owner)
         # Fleet projection (P2-1): rows -> mcp.json, refreshed every spawn
         # so an edited server is live as soon as the harness restarts.
-        payload = self._fleet_payload(fleet_rows)
+        payload = self._fleet_payload(fleet_rows, owner=owner)
         self._renderer.render_json(owner, MCP_JSON_NAME, payload)
         # Standing context + skills projection (P3): identity/preferences/
         # prompts ride a diffed system-prompt section via the octave-context
@@ -238,10 +240,14 @@ class PiRuntime:
         )
         self._renderer.render_tree(owner, skills_tree(skills), replace_dir="skills")
 
-    @staticmethod
-    def _fleet_payload(rows: Sequence[Any]) -> dict[str, Any]:
+    def _fleet_payload(self, rows: Sequence[Any], *, owner: str) -> dict[str, Any]:
         """ORM rows -> McpServerEntry list, skipping (loudly) rows whose
-        config columns are corrupt; then the pure mcp.json projection."""
+        config columns are corrupt; then the pure mcp.json projection.
+
+        The built-in ``octave-recall`` server rides every fleet unless a
+        user row already claims that name (theirs wins — an intentional
+        override must survive projection).
+        """
         entries: list[McpServerEntry] = []
         for row in rows:
             try:
@@ -256,6 +262,11 @@ class PiRuntime:
                     id=row.id, name=row.name, enabled=row.enabled, config=config
                 )
             )
+        claimed = {
+            safe_server_name(e.name).replace("-", "_") for e in entries
+        }
+        if "octave_recall" not in claimed:
+            entries.append(_builtin_recall_entry(owner))
         return mcp_json_for(entries)
 
     def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
@@ -294,3 +305,24 @@ class PiRuntime:
             log.warning("pi frame dropped (no loop): %s", payload)
             return
         loop.create_task(self._broadcast(session_id, payload))
+
+
+RECALL_SERVER_NAME = "octave-recall"
+
+
+def _builtin_recall_entry(owner: str) -> McpServerEntry:
+    """The recall MCP server, spawned from OUR interpreter.
+
+    ``octave`` must be importable by sys.executable; a source checkout
+    without an editable install needs PYTHONPATH, which flows through
+    pi to its stdio children (spawn_plan inherits os.environ)."""
+    return McpServerEntry(
+        id="__builtin__:octave-recall",
+        name=RECALL_SERVER_NAME,
+        enabled=True,
+        config=StdioConfig(
+            command=sys.executable,
+            args=["-m", "octave.recall.server"],
+            env={"OCTAVE_RECALL_USER_ID": owner},
+        ),
+    )

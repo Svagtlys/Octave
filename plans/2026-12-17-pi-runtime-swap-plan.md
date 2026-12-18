@@ -217,7 +217,18 @@ projection (`octave-context.json` from identity+preference+prompt vault
 rows, injected via `octave-context` extension as a diffed prompt section —
 live-verified: seeded preference answered verbatim) and skills projection
 (vault skills → `skills/<slug>/SKILL.md`, DB-owned dir, traversal-guarded
-render_tree) ✅. Remaining: exposure columns (pi
+render_tree) ✅. P3-3 recall MCP server ✅: stdio server (recall_memory/
+remember/list_memories) registered as a BUILT-IN in every rendered
+mcp.json (user row may shadow the name; user wins), embeddings via
+Lemonade `Qwen3-Embedding-4B-GGUF-F16` (2560-dim — set
+OCTAVE_DB_EMBEDDING_DIM=2560), `note` VaultKind added. **SCISSORS TEST
+PASSED live** (2026-12-18): remember-in-A → cold recall in B answered
+verbatim, tool cards observed on the wire. Side-quest fixed: two-writer
+processes made deferred-BEGIN read→write upgrades die instantly — all
+sqlite engines now BEGIN IMMEDIATE (regression test in db/test_bootstrap;
+live: 5s lock wait resolved instead of 500). Follow-up noted: identify
+who holds write locks ~5s during turns (P3-4). Remaining: JSONL ingest
+worker (transcript_chunk) + settings UI for memory. Remaining: exposure columns (pi
 `exposure`/`toolExposure` per server, if we want per-agent scoping —
 evaluate after recall MCP ships), SettingsView runners UI (v1 configures
 runtime_host out-of-band).

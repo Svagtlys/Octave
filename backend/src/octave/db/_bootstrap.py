@@ -102,4 +102,11 @@ def attach_transaction_control(engine: AsyncEngine) -> None:
 
     @event.listens_for(engine.sync_engine, "begin")
     def _emit_explicit_begin(conn: Any) -> None:
-        conn.exec_driver_sql("BEGIN")
+        # IMMEDIATE: take the write lock at transaction START. The plain
+        # deferred BEGIN let the read->write upgrade die with an
+        # *immediate* SQLITE_BUSY (busy_timeout does not cover
+        # upgrade-vs-concurrent-writer deadlock) the moment the recall
+        # MCP server — a second writer process — committed near a
+        # session-create. Single-writer-per-statement is fine at family
+        # scale; the 5s busy_timeout covers the wait.
+        conn.exec_driver_sql("BEGIN IMMEDIATE")

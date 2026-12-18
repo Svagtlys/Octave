@@ -72,6 +72,7 @@ def test_vault_kind_revalidates_stored_text() -> None:
 
 def test_vault_kind_membership_is_exhaustive() -> None:
     assert {kind.value for kind in VaultKind} == {
+        "note",
         "skill",
         "prompt",
         "preference",

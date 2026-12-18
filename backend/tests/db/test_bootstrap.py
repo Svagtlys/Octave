@@ -116,3 +116,36 @@ async def test_concurrent_sessions_do_not_share_transactions(
     counts = await asyncio.gather(*(one() for _ in range(6)))
     assert counts == [0] * 6
     await eng.dispose()
+
+
+async def test_transactions_begin_immediate(tmp_path) -> None:
+    """Cross-process writers must not kill read->write upgrades.
+
+    The recall MCP server is a second writer against the same file; a
+    DEFERRED BEGIN makes our upgrade-to-write fail with an immediate
+    SQLITE_BUSY when it commits between our read and our write.
+    BEGIN IMMEDIATE moves the wait to transaction start, where
+    busy_timeout covers it.
+    """
+    from sqlalchemy import event, text
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'imm.db'}")
+    stmts: list[str] = []
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def _cap(conn, cur, statement, params, ctx, many):  # noqa: ANN001
+        stmts.append(statement)
+
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("CREATE TABLE t (x INTEGER)"))
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with maker() as session:
+            await session.execute(text("SELECT x FROM t"))  # read first...
+            await session.execute(text("INSERT INTO t VALUES (1)"))  # ...then write
+            await session.commit()
+    finally:
+        await engine.dispose()
+    assert "BEGIN IMMEDIATE" in stmts
+    assert "BEGIN" not in [s for s in stmts if s != "BEGIN IMMEDIATE"]

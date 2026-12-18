@@ -58,6 +58,7 @@ class VaultKind(StrEnum):
     the context vault data model design spec.
     """
 
+    NOTE = "note"
     SKILL = "skill"
     PROMPT = "prompt"
     PREFERENCE = "preference"

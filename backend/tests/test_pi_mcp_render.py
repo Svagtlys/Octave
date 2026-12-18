@@ -228,4 +228,35 @@ class TestRuntimeProjection:
         )
         await rt._transport_for("sess-1")
         servers = renderer.rendered_json[MCP_JSON_NAME]["mcpServers"]
-        assert set(servers) == {"Good"}
+        # builtin recall rides every fleet; only the corrupt row is dropped
+        assert set(servers) == {"Good", "octave-recall"}
+
+    async def test_builtin_recall_entry_shape(self, make_runtime_for_mcp) -> None:
+        rt, renderer = make_runtime_for_mcp(rows=[])
+        await rt._transport_for("sess-1")
+        entry = renderer.rendered_json[MCP_JSON_NAME]["mcpServers"]["octave-recall"]
+        assert entry["enabled"] is True
+        assert entry["args"] == ["-m", "octave.recall.server"]
+        assert entry["command"].endswith("python")
+        assert entry["env"] == {"OCTAVE_RECALL_USER_ID": "alice"}
+
+    async def test_user_row_wins_name_collision(self, make_runtime_for_mcp) -> None:
+        rt, renderer = make_runtime_for_mcp(
+            rows=[
+                SimpleNamespace(
+                    id="m9",
+                    name="octave_recall",  # -/_ identity collision
+                    enabled=True,
+                    transport="stdio",
+                    command="/opt/their/recall",
+                    args=[],
+                    env={},
+                    url=None,
+                    headers=None,
+                )
+            ]
+        )
+        await rt._transport_for("sess-1")
+        servers = renderer.rendered_json[MCP_JSON_NAME]["mcpServers"]
+        assert set(servers) == {"octave_recall"}  # builtin skipped
+        assert servers["octave_recall"]["command"] == "/opt/their/recall"

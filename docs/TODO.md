@@ -1,5 +1,12 @@
 # Octave — Development Todo List
 
+> **Partly historical (2026-12-18):** several sections here predate the pi
+> runtime swap ([ADR 0004](adr/0004-agent-runtime-delegation-to-pi.md)) —
+> items they deleted (agent loop, message routing, multi-agent workflows,
+> the in-house inference adapter) are marked done-by-replacement in the
+> ADR, not here. The living roadmap is the **Roadmap** section of
+> [README.md](../README.md).
+
 ## Project Foundation
 
 - [ ] 1. Initialize Python backend project structure (virtual env, dependencies, FastAPI/Flask server)

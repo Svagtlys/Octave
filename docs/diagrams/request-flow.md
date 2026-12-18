@@ -1,5 +1,11 @@
 # User Request Flow Diagram
 
+> **Stale (2026-12-18):** drawn before the pi runtime swap (ADR 0004).
+> The agent loop, MCP client, and inference adapters shown here now live
+> inside pi; the pi-owned flow is described in
+> [ARCHITECTURE.md](../ARCHITECTURE.md). Kept as a historical reference.
+
+
 ## End-to-End Request Lifecycle
 
 Illustrates how a user message travels through Octave from input to response, including context assembly, inference, and MCP tool execution.

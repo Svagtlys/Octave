@@ -171,33 +171,57 @@ Alembic CLI commands run from `backend/` (`uv run alembic upgrade head`).
 Migrations are auto-applied on app startup via `octave.db.lifespan.db_lifespan`
 unless `OCTAVE_DB_AUTO_MIGRATE=false`.
 
-#### Inference Adapter
+#### Inference configuration (`OCTAVE_INFERENCE_*`)
 
-The inference layer (`octave.inference`) reads `OCTAVE_INFERENCE_*` variables,
-via `InferenceSettings` in `backend/src/octave/inference/config.py`:
+Since the pi swap (ADR 0004) Octave does not drive a chat engine itself;
+`octave.db.inference_store.InferenceSettings` reads these as the env
+fallback for the Settings → Inference row (display + summarization + the
+`local-models.json` projection into pi homes):
 
 | Variable | Default | Description |
 |---|---|---|
-| `OCTAVE_INFERENCE_ADAPTER` | `openai` | Registered adapter name, or a `module.path:ClassName` import string for a third-party adapter package |
-| `OCTAVE_INFERENCE_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible engine endpoint (Ollama, vLLM, llama.cpp server, LM Studio, …) |
+| `OCTAVE_INFERENCE_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible engine endpoint (Lemonade, Ollama, vLLM, llama.cpp server, …) |
 | `OCTAVE_INFERENCE_API_KEY` | *(empty)* | Bearer token; optional for local engines. Secret — never logged (redacted `***`) |
-| `OCTAVE_INFERENCE_DEFAULT_MODEL` | *(unset)* | Model used when a request doesn't specify one |
-| `OCTAVE_INFERENCE_TIMEOUT_SECONDS` | `120.0` | Per-request timeout |
-| `OCTAVE_INFERENCE_MAX_RETRIES` | `2` | SDK-level retries on transient failures |
+| `OCTAVE_INFERENCE_DEFAULT_MODEL` | *(unset)* | Default model label shown in Settings |
+| `OCTAVE_INFERENCE_SUMMARY_MODEL` | `Qwen3-4B-Instruct-2507-GGUF` | Model used for session summaries |
 
-**HTTPS engines behind an internal CA:** if the engine uses a certificate from
-a private CA, httpx (certifi bundle) will fail the handshake with a generic
-connection error even though `curl` succeeds. Point it at the system trust
-store:
+**HTTPS engines behind a self-signed/internal CA:** httpx (certifi) fails
+the handshake even when `curl` succeeds. Either point httpx at the system
+trust store (`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` — adds to
+certifi rather than replacing it) or leave
+`OCTAVE_EMBED_VERIFY_TLS` unset (recall's Lemonade client skips
+verification by design on LAN; set `=1` to opt in).
 
-```env
-SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+#### Pi runtime (`OCTAVE_PI_*`)
+
+The agent runtime is a pinned `pi --mode rpc` subprocess per active
+session. The new path is feature-flagged:
+
+| Variable | Default | Description |
+|---|---|---|
+| `OCTAVE_PI_RUNTIME_ENABLED` | `0` | `1` routes chat through pi. With the flag off, prompts answer a config-error frame (the legacy loop is deleted) |
+| `OCTAVE_PI_BIN` | *(unset)* | Path to the pi binary (e.g. `~/.pi/agent/bin/pi`) |
+| `OCTAVE_PI_HOME_ROOT` | *(unset; required when enabled)* | Root for per-user pi homes (rendered from the template) |
+| `OCTAVE_PI_TEMPLATE_DIR` | *(unset)* | Template directory (`models.json`, `local-models.json`, `settings.json`, optional `auth.json`, `octave-gate.json`) |
+| `OCTAVE_PI_EXTENSIONS_DIR` | *(unset)* | Shared extensions dir symlinked into every home (`octave-gate.ts`, `octave-context.ts`, `octave-ui-tools.ts`) |
+| `OCTAVE_PI_LOCAL_MODELS_URL` | *(unset)* | Overrides the inference row when rendering each home's `local-models.json` |
+| `OCTAVE_PI_INGEST_ENABLED` | `1` with runtime | Budgeted transcript→vault ingest sweep at spawn (advisory only) |
+| `OCTAVE_PI_INGEST_BUDGET` | `80` | Max finished transcript files swept per spawn pass |
+| `OCTAVE_PI_IDLE_TTL_SECONDS` | — | Supervisor idle-reap window |
+
+A working local invocation (from `backend/`):
+
+```bash
+PYTHONPATH="$PWD/src" \
+OCTAVE_PI_RUNTIME_ENABLED=1 OCTAVE_PI_INGEST_ENABLED=1 \
+OCTAVE_PI_BIN=~/.pi/agent/bin/pi \
+OCTAVE_PI_TEMPLATE_DIR=~/octave-dev/pi-template \
+OCTAVE_PI_HOME_ROOT=~/octave-dev/pihomes \
+OCTAVE_PI_EXTENSIONS_DIR=../runtime/extensions \
+uvicorn octave.app:app --port 8000
 ```
 
-This *adds* to certifi's bundle rather than replacing it, so public HTTPS
-endpoints keep working. Verify any setup with `backend/scripts/smoke_inference.py`.
-
-#### MCP Server Supervision
+#### MCP Server Supervision#### MCP Server Supervision
 
 The MCP layer (`octave.mcp`) reads `OCTAVE_MCP_*` variables via
 `McpSettings` in `backend/src/octave/mcp/config.py`:

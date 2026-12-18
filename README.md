@@ -8,50 +8,89 @@
 
 ## What is Octave?
 
-Octave is a **local-first agent harness** that acts as a proactive personal assistant. It is the glue layer that orchestrates pluggable [MCP (Model Context Protocol)](https://modelcontextprotocol.io) servers and inference engines, making autonomous decisions while delegating all execution to connected MCP servers.
+Octave is a **local-first personal assistant**. The coding-agent industry
+solved *repo context*; Octave is about **life context** — identity, curated
+memory, and your personal data sources. The test that drives the design:
+
+> *"Where did I put the scissors?"*
+
+A coding harness can't answer that. Answering it needs three things no
+repo-shaped tool provides:
+
+1. **Identity injection** — the assistant knows who you are, how you like
+   things done, and which standing instructions apply (the vault's
+   preferences/prompts, rendered into every session).
+2. **Curated object memory** — a recall store you write to *and* that
+   quietly learns from your conversations (transcript ingest), queried
+   semantically across sessions.
+3. **A personal data plane** — your actual data sources (homelab, docs,
+   mail, whatever you connect) exposed as MCP tools.
+
+Octave does **not** reimplement an agent runtime. The loop, provider
+management, MCP client, skills discovery, compaction, and transcript
+persistence are delegated to [pi](https://github.com/badlogic/pi-mono)
+(`@earendil-works/pi-coding-agent`, version-pinned), one subprocess per
+active session. Octave is the product shell: auth, session index, standing
+context, memory, the web UI. ([ADR 0004](docs/adr/0004-agent-runtime-delegation-to-pi.md))
 
 **Core principles:**
 
-- **Local-first** — all data stays on-prem. No mandatory external API calls beyond your own configured inference engine.
-- **Swappable components** — no built-in scheduler, file watcher, or vector DB. Everything is a pluggable adapter or an MCP server.
-- **User-owned knowledge** — your knowledge base lives outside Octave, managed by your chosen MCP servers.
+- **Local-first** — all data stays on-prem. The only network calls are to
+  inference/embedding endpoints you configure (e.g. a box running
+  [Lemonade](https://github.com/lemonade-sdk/lemonade)).
+- **Delegation over reimplementation** — commodity runtime problems go to
+  a pinned, conformance-tested runtime; Octave's code lives in the
+  life-context layer.
+- **Config as the interface** — Octave steers pi by rendering per-user pi
+  homes (`models.json`, `mcp.json`, skills, context, gate policy), not by
+  patching it.
+- **User-owned knowledge** — memory is vault items in your SQLite file,
+  exportable and inspectable; nothing lives only inside a model.
 
 ## Architecture at a Glance
 
-Octave pairs a **React frontend** with a **Python / FastAPI backend** structured around four pluggable subsystems, all backed by a single vector-capable local database (SQLite + vec0 today, pgvector pluggable later):
+React frontend + FastAPI shell, one pi subprocess per active session, one
+vector-capable local database (SQLite + vec0):
 
 | Component | Role |
 |-----------|------|
-| **Inference Engine Connector** | Pluggable LLM adapters (OpenAI-compatible REST), prompt assembly, streaming, embeddings, model tagging |
-| **MCP Connector** | MCP client (JSON-RPC 2.0) over stdio and Streamable HTTP, server lifecycle management, tool discovery and execution |
-| **Context Manager** | Vector-indexed context vault of skills, prompts, and preferences; context injection and relevance scoring |
-| **Agent Manager** | Agent lifecycles, message routing, result collection, and inter-agent sharing |
+| **`octave.pi_bridge`** | pi lifecycle (spawn/idle-reap/crash-revive), per-user pi-home renderer, RPC JSONL client, event→UI translation, model catalog via throwaway pi |
+| **`octave.recall`** | Built-in MCP server: `remember` / `recall_memory` / `list_memories` over vault notes, embedded via your local embedding model |
+| **`octave.ingest`** | Crash-safe transcript ingest — finished pi sessions become searchable `transcript_chunk` vault items ("you never asked me to remember, but the transcripts are the record") |
+| **`octave.db` + `octave.auth`** | Thin session index, vault, config rows; argon2id multi-user auth scoping *views* (single trust domain) |
+| **Frontend** | Streaming transcript with tool cards/thinking blocks, `show_form` dialogs, vault browser, MCP fleet config, settings |
 
-Full details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), with diagrams in [`docs/diagrams/`](docs/diagrams/).
+Full details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the swap
+decision and reversal map in [`docs/adr/`](docs/adr/).
 
 ## Roadmap
 
-Octave is pre-1.0. Progress is tracked in [`docs/TODO.md`](docs/TODO.md) and [GitHub issues](https://github.com/Svagtlys/Octave/issues). The current state:
+Octave is pre-1.0. Progress is tracked in [`docs/TODO.md`](docs/TODO.md)
+and [GitHub issues](https://github.com/Svagtlys/Octave/issues). Current
+state (branch `pi-runtime`):
 
 **Done**
-- Project scaffold — Python backend (FastAPI) + React frontend (Vite), Docker-based dev environment
-- Backend–frontend communication layer (REST + WebSocket)
-- Vector-capable database layer (`octave.db`) — adapter seam, Alembic migrations, sessions/events transcript schema
-- Inference adapter interface + OpenAI-dialect adapter with conformance test suite
-- MCP client core (JSON-RPC 2.0) with stdio transport and subprocess lifecycle handling
-- MCP server lifecycle manager — per-server supervisors, auto-restart with backoff, crash-loop detection, health probes
+- Full pi-runtime migration: agent loop, MCP fleet, standing context,
+  skills projection, session index, rich UI parity (Phase 1 gate +
+  deletions + Phase 4 rich UI)
+- Recall MCP server + object memory (the scissors test passes end-to-end)
+- Transcript ingest → memory without being asked
+- Session summaries rebuilt on pi transcripts
+- Model catalog + capability tags served by pi; Settings drives pi's model
+  discovery (`local-models.json` projection)
+- Split-runtime transport seam (`SubprocessTransport` / `WsTransport` +
+  PiHost) with a `pi_runners` registry
+- Multi-user auth, tool-call gate extension, form round-trips, table
+  rendering for structured tool output
 
-**Next**
-- MCP tool discovery, caching, and execution engine; configuration persistence
-- End-to-end chat flow: user message → context assembly → inference → MCP tool calls → streamed response
-- Context vault data model and vector storage layer
-- Core UI: application shell, chat interface, MCP connector view
+**Next (Phase 5 tail)**
+- Multi-PC integration pass: reverse-SSH tunnel runbook + real
+  second-machine verification of `WsTransport` → PiHost
 
 **Later (toward 1.0.0)**
-- Context injection engine, relevance scoring, and token budgeting
-- Agent manager — lifecycles, registry, message routing, result sharing
-- Skill/prompt/preference linking, tagging, and templating
-- HTTP/SSE transport config UI, pgvector adapter, multi-agent workflows
+- Charts for structured tool output (needs an output schema to honor)
+- Runners settings UI
+- pgvector adapter; per-user OS-level isolation if a real use case appears
 
 ## Development
 
@@ -59,4 +98,5 @@ See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for setup instructions.
 
 ## License
 
-[AGPL-3.0-only](LICENSE)
+[AGPL-3.0-only](LICENSE) — compatible with the MIT-licensed pi runtime it
+embeds.

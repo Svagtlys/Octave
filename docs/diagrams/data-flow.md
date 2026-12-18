@@ -1,5 +1,11 @@
 # Data Flow Diagram
 
+> **Stale (2026-12-18):** drawn before the pi runtime swap (ADR 0004).
+> The agent loop, MCP client, and inference adapters shown here now live
+> inside pi; the pi-owned flow is described in
+> [ARCHITECTURE.md](../ARCHITECTURE.md). Kept as a historical reference.
+
+
 ## Context and Agent Data Paths
 
 Shows how data moves between components for context management, agent state, and tool metadata.

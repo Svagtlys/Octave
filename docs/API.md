@@ -40,7 +40,8 @@ neither owner nor current participant, `422` invalid params.
 
 Hard delete an owned session (issue #160). Owner-only — a current
 participant may read but not destroy. Child rows (`session_participants`,
-`events`, `agent_instances`, child sessions) are removed by FK cascade.
+child sessions) are removed by FK cascade; the session's pi transcript JSONL
+under its pi home is removed alongside it.
 `204` empty body on success. Errors: `401` unauthenticated, `404` unknown
 session (repeat delete included), `403` caller is not the owner.
 

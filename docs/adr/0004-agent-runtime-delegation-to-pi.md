@@ -1,3 +1,13 @@
+**Status: SHIPPED (2026-12-18, branch `pi-runtime`, Phase 5 complete).**
+All reversals below are landed: the loop, MCP client, context package, agent
+instances, and (Phase 5) the entire inference stack are deleted from the
+codebase; the pi runtime, recall server, transcript ingest, and rich-UI
+transport are live behind `OCTAVE_PI_RUNTIME_ENABLED=1`. One amendment
+during shipping: model discovery (`GET /settings/inference/models`) is
+served by a throwaway pi RPC process (`pi_bridge/model_catalog`) rather
+than an Octave-rendered catalog query — the list is what pi can actually
+run.
+
 # Delegation of the agent runtime to pi (reverses the in-house harness decisions #8, #93/#98/#100, #79, #27)
 
 Octave's founding posture was a from-scratch harness: our own inference adapter

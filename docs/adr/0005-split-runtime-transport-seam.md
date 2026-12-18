@@ -1,5 +1,10 @@
 # Split runtime: pi in-container or on the user's own PC (transport seam)
 
+**Status: IMPLEMENTED (2026-12-18, Phase 2).** `PiTransport` protocol with
+`SubprocessTransport` (default) and `WsTransport` → `PiHost`
+(`pi_bridge/host.py`); `pi_runners` registry routes each user to a runner.
+The multi-PC hardware integration pass (reverse-SSH tunnel runbook, real
+second-machine verification) is parked, not skipped.
 The swap plan assumed Octave spawns pi next to itself. New requirement: the
 Octave shell should be deployable on a server (reachable web UI), while the
 pi harness runs **either** (a) sandboxed inside the Octave container, **or**

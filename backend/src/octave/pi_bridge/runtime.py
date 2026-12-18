@@ -109,9 +109,7 @@ class PiRuntime:
         client = await self._live_client(session_id)
         await client.request("abort", timeout=30.0)
 
-    async def set_model(
-        self, session_id: str, provider: str, model_id: str
-    ) -> None:
+    async def set_model(self, session_id: str, provider: str, model_id: str) -> None:
         client = await self._live_client(session_id)
         await client.request("set_model", provider=provider, modelId=model_id)
 
@@ -146,9 +144,8 @@ class PiRuntime:
             await self.supervisor.get_or_spawn(session_id)
         except PiRpcError:
             if (
-                (status := self.supervisor.status(session_id)) is not None
-                and status.liveness.value == "crashed"
-            ):
+                status := self.supervisor.status(session_id)
+            ) is not None and status.liveness.value == "crashed":
                 await self.supervisor.respawn(session_id)
             else:
                 raise
@@ -181,15 +178,11 @@ class PiRuntime:
             session_id=session_id,
             pi_session_id=pi_session_id,
         )
-        return SubprocessTransport(
-            list(plan.argv), env=plan.env, cwd=str(plan.cwd)
-        )
+        return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
 
     def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
         if ev.get("type") == "extension_ui_request" and ev.get("id"):
-            self._pending_ui[(session_id, str(ev["id"]))] = str(
-                ev.get("method", "")
-            )
+            self._pending_ui[(session_id, str(ev["id"]))] = str(ev.get("method", ""))
         envelope = translate_event(ev)
         if envelope is None:
             return

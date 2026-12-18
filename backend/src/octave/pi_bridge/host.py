@@ -98,9 +98,7 @@ class PiHost:
             limit=64 * 1024 * 1024,
         )
         log.info("session pi spawned pid=%s", proc.pid)
-        await self._send(
-            ws, {"type": "_host_ready", "pid": proc.pid}
-        )
+        await self._send(ws, {"type": "_host_ready", "pid": proc.pid})
         pumps = [
             asyncio.create_task(self._pump_ws_to_stdin(ws, proc)),
             asyncio.create_task(self._pump_stdout(ws, proc)),

@@ -70,9 +70,7 @@ class PiRpcClient:
         on_event: EventCallback = lambda ev: None,
     ) -> PiRpcClient:
         """Sandbox mode: pi as a local child process (ADR 0005)."""
-        return cls(
-            SubprocessTransport(cmd, env=env, cwd=cwd), on_event=on_event
-        )
+        return cls(SubprocessTransport(cmd, env=env, cwd=cwd), on_event=on_event)
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -81,9 +79,7 @@ class PiRpcClient:
         if self._started:
             raise PiRpcError("client already started")
         self._started = True
-        self._transport.set_callbacks(
-            on_line=self._on_line, on_exit=self._on_exit
-        )
+        self._transport.set_callbacks(on_line=self._on_line, on_exit=self._on_exit)
         await self._transport.start()
         try:
             return await self.request("get_state", timeout=ready_timeout)
@@ -150,9 +146,7 @@ class PiRpcClient:
         data = await self.request("prompt", timeout=timeout, message=message)
         return (data or {}).get("disposition", "?")
 
-    async def send_extension_ui_response(
-        self, request_id: str, **fields: Any
-    ) -> None:
+    async def send_extension_ui_response(self, request_id: str, **fields: Any) -> None:
         """Reply to an ``extension_ui_request`` by its id.
 
         Field shape is per-method and must be produced by the caller's

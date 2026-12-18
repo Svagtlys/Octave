@@ -27,7 +27,9 @@ const STATUS_TONE = {
 
 /**
  * Live tool-activity card (issue #45): name, status, streaming arguments,
- * and eventual output. Provisional state — ephemeral by design (spec
+ * and eventual output. Args/output are carried always but COLLAPSED by
+ * default (swap P1-8 product decision) — expand is a local disclosure,
+ * instant and offline. Provisional state — ephemeral by design (spec
  * Decision 4); committed tool events survive reload once the transcript
  * API exposes them (follow-up issue).
  */
@@ -39,8 +41,18 @@ export function ToolCallCard({ name, server, status, arguments: args, output }: 
         {server && <Badge tone="neutral">{server}</Badge>}
         <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>
       </div>
-      {args && <pre className={styles.args}>{args}</pre>}
-      {output != null && <pre className={styles.output}>{output}</pre>}
+      {args && (
+        <details className={styles.disclosure}>
+          <summary>Arguments</summary>
+          <pre className={styles.args}>{args}</pre>
+        </details>
+      )}
+      {output != null && (
+        <details className={styles.disclosure}>
+          <summary>Output</summary>
+          <pre className={styles.output}>{output}</pre>
+        </details>
+      )}
     </div>
   );
 }

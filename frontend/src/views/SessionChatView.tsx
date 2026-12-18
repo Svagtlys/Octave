@@ -13,9 +13,16 @@ import {
 import { fetchFleetTools } from '../lib/api/mcpTools';
 import type { FleetTool } from '../lib/api/mcpTools';
 import { useSessionSocket, type FrameSink, type SocketFrame } from '../lib/api/useSessionSocket';
+import {
+  applyPiEnvelope,
+  EMPTY_PI_TURN,
+  type PiEnvelope,
+  type PiTurnState,
+} from '../lib/chat/piTranscript';
 import { MessageList } from '../components/chat/MessageList';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
+import { PiDialog } from '../components/chat/PiDialog';
 import { ToolCallModal } from '../components/chat/ToolCallModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { useConversations } from '../lib/api/useConversations';
@@ -42,6 +49,11 @@ interface ProvisionalState {
 }
 
 const EMPTY_PROVISIONAL: ProvisionalState = { thinking: '', text: '', cards: [] };
+
+// Locally-committed pi transcript rows sort after every server seq; the
+// Phase-3 ingest hook backfills authoritative rows (then a reload replaces
+// these with server truth).
+const LOCAL_SEQ_BASE = 1_000_000_000;
 
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -70,6 +82,12 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [prepending, setPrepending] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [provisional, setProvisional] = useState<ProvisionalState>(EMPTY_PROVISIONAL);
+  // pi runtime dialect (swap P1-8): runtime mode learned from the joined
+  // ack; ephemeral turn state lives in the pure reducer's PiTurnState.
+  const [piMode, setPiMode] = useState(false);
+  const [piTurn, setPiTurn] = useState<PiTurnState>(EMPTY_PI_TURN);
+  const piTurnRef = useRef<PiTurnState>(EMPTY_PI_TURN);
+  const localSeqRef = useRef(LOCAL_SEQ_BASE);
   // !tool autocomplete fleet snapshot + open modal (issue #113).
   const [fleetTools, setFleetTools] = useState<FleetTool[]>([]);
   const [modalTool, setModalTool] = useState<FleetTool | null>(null);
@@ -120,6 +138,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     setPrevCursor(null);
     setAwaitingReply(false);
     setProvisional(EMPTY_PROVISIONAL);
+    piTurnRef.current = EMPTY_PI_TURN;
+    setPiTurn(EMPTY_PI_TURN);
+    localSeqRef.current = LOCAL_SEQ_BASE;
     hasOpenedRef.current = false;
     loadLatest();
   }, [loadLatest]);
@@ -189,6 +210,53 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // frame, so re-renders never re-open the socket.
   const handleFrame = useCallback(
     (frame: SocketFrame) => {
+      if (frame.type === 'joined') {
+        setPiMode(frame.runtime === 'pi');
+        return;
+      }
+      if (frame.type === 'pi_status') {
+        piTurnRef.current = {
+          ...piTurnRef.current,
+          harness: (frame.state as PiTurnState['harness']) ?? 'idle',
+          crashInfo: frame.crash_info ?? null,
+        };
+        setPiTurn(piTurnRef.current);
+        if (frame.state === 'crashed' || frame.state === 'failed') {
+          setAwaitingReply(false);
+        }
+        return;
+      }
+      if (frame.type === 'pi_event') {
+        const env = frame.event as unknown as PiEnvelope;
+        if (env.t === 'settled') {
+          // Commit the streamed text as a local transcript row (no server
+          // echo exists in pi mode until the Phase-3 ingest hook).
+          const text = piTurnRef.current.text;
+          piTurnRef.current = { ...piTurnRef.current, thinking: '', text: '', dialog: null };
+          setPiTurn(piTurnRef.current);
+          setAwaitingReply(false);
+          if (text.trim()) {
+            const seq = ++localSeqRef.current;
+            applyMessages((prev) => [
+              ...prev,
+              {
+                seq,
+                kind: 'assistant_message',
+                author: 'Agent',
+                content: text,
+                timestamp: new Date().toISOString(),
+              },
+            ]);
+          }
+          return;
+        }
+        if (env.t === 'ui_request') {
+          setAwaitingReply(false); // the run is blocked on the user anyway
+        }
+        piTurnRef.current = applyPiEnvelope(piTurnRef.current, env);
+        setPiTurn(piTurnRef.current);
+        return;
+      }
       if (frame.type === 'error') {
         setError(frame.error || 'The agent run failed.');
         setAwaitingReply(false);
@@ -320,7 +388,10 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     frameSinkRef.current = handleFrame;
   }, [handleFrame]);
 
-  const { status, sendUserMessage } = useSessionSocket(sessionId, frameSinkRef);
+  const { status, sendUserMessage, sendPiAbort, respondPiUi } = useSessionSocket(
+    sessionId,
+    frameSinkRef
+  );
 
   // Reconnect resync (Decision 7): a non-open -> open transition after the
   // first open re-fetches the newest page to recover events missed offline.
@@ -353,9 +424,26 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       setError(null);
       sendUserMessage(text);
       setProvisional(EMPTY_PROVISIONAL);
+      piTurnRef.current = { ...EMPTY_PI_TURN, harness: piTurnRef.current.harness };
+      setPiTurn(piTurnRef.current);
       setAwaitingReply(true);
+      if (piMode) {
+        // No server echo in pi mode: render the user's row immediately
+        // (Phase-3 ingest replaces the transcript source later).
+        const seq = ++localSeqRef.current;
+        applyMessages((prev) => [
+          ...prev,
+          {
+            seq,
+            kind: 'user_message',
+            author: 'You',
+            content: text,
+            timestamp: new Date().toISOString(),
+          },
+        ]);
+      }
     },
-    [sendUserMessage]
+    [sendUserMessage, piMode, applyMessages]
   );
 
   // Conversation-history panel (issue #46): the list survives the
@@ -451,24 +539,52 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 {error}
               </p>
             )}
+            {piMode && piTurn.harness === 'crashed' && (
+              <p className={styles.inlineError} role="alert">
+                Harness offline — send a message to resume.
+                {piTurn.crashInfo ? ` (${piTurn.crashInfo})` : ''}
+              </p>
+            )}
+            {piMode && piTurn.harness === 'spawning' && (
+              <p className={styles.status} role="status">
+                Starting harness…
+              </p>
+            )}
+            {piMode && piTurn.retryNote && (
+              <p className={styles.status} role="status">
+                {piTurn.retryNote}
+              </p>
+            )}
+            {piMode && piTurn.compactionNote && (
+              <p className={styles.status} role="status">
+                {piTurn.compactionNote}
+              </p>
+            )}
             <MessageList messages={messages} />
-            {awaitingReply && !provisional.thinking && !provisional.text && (
+            {awaitingReply &&
+              !provisional.thinking &&
+              !provisional.text &&
+              !piTurn.thinking &&
+              !piTurn.text && (
               <p className={styles.thinking} role="status">
                 Agent is thinking…
               </p>
             )}
-            {(provisional.thinking || provisional.text) && (
+            {(provisional.thinking || provisional.text || piTurn.thinking || piTurn.text) && (
               <div className={styles.streaming} role="status" aria-live="polite">
-                {provisional.thinking && (
-                  <details className={styles.thinkingBlock} open={!provisional.text}>
+                {(provisional.thinking || piTurn.thinking) && (
+                  <details
+                    className={styles.thinkingBlock}
+                    open={!provisional.text && !piTurn.text}
+                  >
                     <summary>Thinking…</summary>
-                    <div className={styles.thinkingContent}>{provisional.thinking}</div>
+                    <div className={styles.thinkingContent}>{provisional.thinking || piTurn.thinking}</div>
                   </details>
                 )}
-                <div className={styles.streamingText}>{provisional.text}</div>
+                <div className={styles.streamingText}>{provisional.text || piTurn.text}</div>
               </div>
             )}
-            {provisional.cards.length > 0 && (
+            {(provisional.cards.length > 0 || piTurn.cards.length > 0) && (
               <div className={styles.toolCards}>
                 {provisional.cards.map((card) => (
                   <ToolCallCard
@@ -477,6 +593,15 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                     status={card.done ? (card.is_error ? 'error' : 'done') : 'calling'}
                     arguments={card.arguments}
                     output={card.content}
+                  />
+                ))}
+                {piTurn.cards.map((card) => (
+                  <ToolCallCard
+                    key={`pi-${card.callId}`}
+                    name={card.name}
+                    status={card.done ? (card.isError ? 'error' : 'done') : 'calling'}
+                    arguments={card.args}
+                    output={card.done || card.output ? card.output + (card.outputTruncated ? '\n…truncated' : '') : null}
                   />
                 ))}
               </div>
@@ -505,12 +630,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 tools={fleetTools}
                 onToolSelected={setModalTool}
               />
+              {piMode && awaitingReply && (
+                <Button variant="ghost" size="sm" onClick={() => sendPiAbort()}>
+                  Stop
+                </Button>
+              )}
               <ToolCallModal
                 open={modalTool !== null}
                 sessionId={sessionId}
                 tool={modalTool}
                 onClose={() => setModalTool(null)}
                 onResult={handleToolResult}
+              />
+              <PiDialog
+                dialog={piTurn.dialog}
+                onAnswer={(answer) => {
+                  if (piTurn.dialog) void respondPiUi(piTurn.dialog.id, answer);
+                }}
               />
               {status !== 'open' && (
                 <p className={styles.disconnected} role="status">

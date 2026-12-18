@@ -117,18 +117,19 @@ describe('useSessionSocket', () => {
     expect(ws.sent).toEqual([]);
   });
 
-  it('surfaces event and error frames to the sink; ignores joined/pong/malformed', () => {
+  it('surfaces event, error, and joined frames; ignores pong/malformed', () => {
     const { frames } = setup();
     const ws = FakeWebSocket.instances[0];
     act(() => ws.open());
     act(() => ws.receive(eventFrame()));
     act(() => ws.receive({ type: 'error', error: 'boom' }));
-    act(() => ws.receive({ type: 'joined', session_id: 's_1' }));
+    act(() => ws.receive({ type: 'joined', session_id: 's_1', runtime: 'legacy' }));
     act(() => ws.receive({ type: 'pong', payload: '' }));
     act(() => ws.receiveRaw('not json'));
-    expect(frames).toHaveLength(2);
+    expect(frames).toHaveLength(3);
     expect(frames[0]).toMatchObject({ type: 'event', seq: 5 });
     expect(frames[1]).toEqual({ type: 'error', error: 'boom' });
+    expect(frames[2]).toEqual({ type: 'joined', session_id: 's_1', runtime: 'legacy' });
   });
 
   it('drops event frames for a different session', () => {
@@ -165,6 +166,40 @@ describe('useSessionSocket', () => {
     expect(frames).toHaveLength(0);
     act(() => ws2.receive(eventFrame({ session_id: 's_2' })));
     expect(frames).toHaveLength(1);
+  });
+
+  it('surfaces pi_event, pi_status, and joined(runtime) frames', () => {
+    const { frames } = setup();
+    const ws = FakeWebSocket.instances[0];
+    act(() => ws.open());
+    act(() =>
+      ws.receive({ type: 'joined', session_id: 's_1', runtime: 'pi' })
+    );
+    act(() =>
+      ws.receive({ type: 'pi_event', session_id: 's_1', event: { t: 'delta', data: 'hi' } })
+    );
+    act(() =>
+      ws.receive({ type: 'pi_status', session_id: 's_1', state: 'crashed', crash_info: 'exit=1' })
+    );
+    act(() => ws.receive({ type: 'pi_event', session_id: 'other', event: { t: 'delta' } }));
+    expect(frames.map((f) => f.type)).toEqual(['joined', 'pi_event', 'pi_status']);
+  });
+
+  it('pi command senders emit the P1-7 frame names', () => {
+    const { socket } = setup();
+    const ws = FakeWebSocket.instances[0];
+    act(() => ws.open());
+    act(() => socket().sendPiSteer('left'));
+    act(() => socket().sendPiFollowUp('after'));
+    act(() => socket().sendPiAbort());
+    act(() => socket().respondPiUi('u1', { confirmed: true }));
+    expect(ws.sent.map((m) => JSON.parse(m))).toEqual([
+      { type: 'join', session_id: 's_1' },
+      { type: 'pi_steer', session_id: 's_1', content: 'left' },
+      { type: 'pi_follow_up', session_id: 's_1', content: 'after' },
+      { type: 'pi_abort', session_id: 's_1' },
+      { type: 'pi_ui_response', session_id: 's_1', request_id: 'u1', confirmed: true },
+    ]);
   });
 
   it('surfaces stream_* frames to the sink', () => {

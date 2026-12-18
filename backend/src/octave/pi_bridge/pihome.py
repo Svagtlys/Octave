@@ -142,9 +142,9 @@ class PihomeRenderer:
         if not paths.root.is_dir():
             raise PihomeError(f"home not rendered for user {user_id!r}")
         _safe_filename(name)
-        data = (
-            json.dumps(payload, indent=1, ensure_ascii=False) + "\n"
-        ).encode("utf-8")
+        data = (json.dumps(payload, indent=1, ensure_ascii=False) + "\n").encode(
+            "utf-8"
+        )
         self._write_atomic(paths.root / name, data, secret=name in self._secrets)
 
     # -- internals -----------------------------------------------------------

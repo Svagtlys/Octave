@@ -51,9 +51,7 @@ class WsTransport:
         self._exited = False
         self._closing = False
 
-    def set_callbacks(
-        self, *, on_line: LineCallback, on_exit: ExitCallback
-    ) -> None:
+    def set_callbacks(self, *, on_line: LineCallback, on_exit: ExitCallback) -> None:
         self._on_line = on_line
         self._on_exit = on_exit
 
@@ -90,11 +88,7 @@ class WsTransport:
 
     @property
     def alive(self) -> bool:
-        return (
-            self._ws is not None
-            and not self._exited
-            and not self._closing
-        )
+        return self._ws is not None and not self._exited and not self._closing
 
     @property
     def pid(self) -> int | None:
@@ -129,9 +123,7 @@ class WsTransport:
             self._on_exit(None)
 
     def _is_control(self, text: str) -> bool:
-        return text.startswith('{"type":"_host_') or text.startswith(
-            '{"type": "_host_'
-        )
+        return text.startswith('{"type":"_host_') or text.startswith('{"type": "_host_')
 
     def _handle_control(self, text: str) -> None:
         try:

@@ -334,8 +334,17 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     return
                 hub.join(session_id, websocket)
                 joined.add(session_id)
+                # runtime declaration (P1-8): the client learns which
+                # dialect its transcript arrives in, at join time.
+                pi_mode = getattr(websocket.app.state, "pi_runtime", None) is not None
                 await websocket.send_text(
-                    json.dumps({"type": "joined", "session_id": session_id})
+                    json.dumps(
+                        {
+                            "type": "joined",
+                            "session_id": session_id,
+                            "runtime": "pi" if pi_mode else "legacy",
+                        }
+                    )
                 )
                 continue
             if message.get("type") == "user_message":

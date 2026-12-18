@@ -84,9 +84,7 @@ class SubprocessTransport:
         self._tasks: list[asyncio.Task[None]] = []
         self._closing = False
 
-    def set_callbacks(
-        self, *, on_line: LineCallback, on_exit: ExitCallback
-    ) -> None:
+    def set_callbacks(self, *, on_line: LineCallback, on_exit: ExitCallback) -> None:
         self._on_line = on_line
         self._on_exit = on_exit
 

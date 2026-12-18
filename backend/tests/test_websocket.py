@@ -131,7 +131,7 @@ def test_join_own_session_ok(ws_client: TestClient) -> None:
     with ws_client.websocket_connect("/ws", headers=_cookie(token)) as ws:
         ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
         response = json.loads(ws.receive_text())
-    assert response == {"type": "joined", "session_id": "s_alice"}
+    assert response == {"type": "joined", "session_id": "s_alice", "runtime": "legacy"}
 
 
 def test_join_foreign_session_closes_4403(ws_client: TestClient) -> None:

@@ -1,6 +1,11 @@
 # Octave → pi runtime swap — plan
 
-**Status: APPROVED 2026-12-17 — Phase 0 spike passed, ADR 0004 recorded.**
+**Status: COMPLETE 2026-12-18 — Phases 0–5 shipped on `pi-runtime`.**
+Phase 5: summaries rebuilt on pi transcripts (live-verified), model catalog
+served by pi (throwaway RPC, ~350 ms), `octave/inference/` deleted, docs
+rewritten. Remaining parked items (multi-PC WsTransport integration pass,
+runners settings UI, charts) are in the README roadmap.
+Original approval: APPROVED 2026-12-17 — Phase 0 spike passed, ADR 0004 recorded.**
 History fallback: tag `pre-pi` + branch `archive/pre-pi` (`origin/develop` @
 221f842); conversion runs on branch `pi-runtime` (worktree `../Octave-pi`).
 
@@ -262,9 +267,13 @@ array-of-objects tool output (row-capped 25, raw-JSON fallback +
 "+N more"). Unknown-tool fallback: card always renders name+status+
 collapsible args/output — verified.
 
-**Phase 5 — Consolidation (≈1 week).** Summaries on ingest; settings→models.json
-renderer; drop dead tables (migration); docs rewrite (ARCHITECTURE.md, GLOSSARY
-"vault" → standing-config + recall + skill-files split); README positioning change.
+**Phase 5 — Consolidation. ✅ SHIPPED 2026-12-18.** Summaries rebuilt on the
+pi transcript + direct chat endpoint (old summarizer shim and the whole
+`octave/agent/` package deleted); Settings→Inference renders each pi home's
+`local-models.json`, model listing + capability probe answered by pi
+(`pi_bridge/model_catalog`); `octave/inference/` deleted end to end; smoke
+scripts for the dead stack removed; ARCHITECTURE.md + README + DEVELOPMENT.md
+rewritten, ADR-0004 → shipped, diagrams bannered.
 
 Total: **~4–5 weeks of focused effort**, with a working app at every phase boundary
 (old path deleted only after new path passes its gate).

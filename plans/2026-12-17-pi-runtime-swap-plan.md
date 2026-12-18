@@ -268,10 +268,23 @@ Phase 2 gains the `pi_runners` registry table; remote pi-home config sync
 deliberately deferred (v1 daemon uses fixed local config).
 9–12. **Deletion PRs (after parity gate, each refs ADR 0004):** 9) drop
    `agent/{loop,executor,mcp_executor,turn_runner,composition,streaming,
-   meta_tools,router,decider}`; 10) drop `octave/mcp/` + `tools/translate`;
-   11) drop `octave/inference/` (settings routes → models.json renderer, keep
-   embeddings stub for later ingest); 12) drop `agent_instances` runtime rows +
-   `context/{archiver,brackets}` (transcript writes off, D1-b cutover).
+   meta_tools,router,decider}` ✅ (`7dbe097`, also excised the legacy WS chat
+   path — no runtime configured now answers prompts with a config error);
+   10) drop `octave/mcp/` runtime + `tools/translate` ✅ (`a5d49a2`, kept the
+   config plane — `config*`, `secrets`, `global_config_store` — which the
+   Phase-2 mcp.json renderer projects; routes slimmed to row CRUD);
+   11) ~~drop `octave/inference/`~~ **deferred to Phase 5**: the summarizer
+   (live feature) and the inference settings UI still consume it; deleting it
+   now would force the Phase-5 models.json renderer to ship early. Scope
+   change recorded here per ADR 0004's "human reviews architectural changes";
+   12) drop `agent_instances` runtime rows + `context/{archiver,brackets}`
+   ✅ (`a359b7b`, widened to the whole orphaned `octave/context/` package +
+   registry/roster endpoints + migration `f3b9a2c6d4e8` dropping the table;
+   transcript writes are off — pi owns the JSONL, D1-b satisfied).
+
+   **Phase 1 gate: PASSED 2026-12-17** — backend 764 · frontend 230 · lint/
+   typecheck clean · live E2E (real app + real pi + Lemonade, browser-shaped
+   WS handshake, streamed thinking/delta/settled) green after all deletions.
 
 Phase 2–5 units get their own breakdowns when their gate approaches.
 

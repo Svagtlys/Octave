@@ -40,6 +40,11 @@ async def _ctx() -> dict[str, Any]:
         if not owner:
             raise RuntimeError("OCTAVE_RECALL_USER_ID is not set")
         config = DatabaseSettings().to_db_config()
+        from dataclasses import replace as _replace
+
+        # Dedicated writer process: IMMEDIATE everywhere (single flow per
+        # request, no self-deadlock possible; see DbConfig.write_immediate).
+        config = _replace(config, write_immediate=True)
         adapter = default_registry.create(config)
         engine: AsyncEngine = adapter.make_engine()
         _CTX.update(

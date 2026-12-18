@@ -32,6 +32,7 @@ from octave.auth.errors import AuthError, http_status_of
 from octave.auth.service import AuthService
 from octave.auth.store import AuthStore
 from octave.db.deps import get_db_session
+from octave.db.locking import commit_writes
 from octave.db.models import User
 from octave.db.types import UserRole, UserStatus
 
@@ -151,14 +152,19 @@ async def login(
     maps the AuthError) and feed the advisory rate limiter."""
     _check_rate_limit(request, body.username)
     try:
-        token = await service.login(body.username, body.password)
+
+        async def _login_and_commit() -> str:
+            token = await service.login(body.username, body.password)
+            await session.commit()
+            return token
+
+        token = await commit_writes(session, _login_and_commit)
     except AuthError as exc:
         _failures[_key(request, body.username)].append(time.monotonic())
         # One message for every credential failure shape — never reveal which.
         raise HTTPException(
             status_code=http_status_of(exc), detail="Invalid credentials"
         ) from exc
-    await session.commit()
     _failures.pop(_key(request, body.username), None)
     _set_session_cookie(response, token, request)
     return {"ok": True}

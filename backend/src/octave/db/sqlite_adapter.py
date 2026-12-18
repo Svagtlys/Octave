@@ -42,7 +42,12 @@ class SqliteVecAdapter(DbAdapter):
     """SQLite engine + vec0 vector index."""
 
     def make_engine(self) -> AsyncEngine:
-        return create_sqlite_engine(self._config.url)
+        return create_sqlite_engine(
+            self._config.url,
+            begin_immediate=bool(
+                getattr(self._config, "write_immediate", False)
+            ),
+        )
 
     def make_session_factory(
         self, engine: AsyncEngine

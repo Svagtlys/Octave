@@ -28,6 +28,12 @@ class DbConfig:
     embedding_dim: int
     """Width of the vector index this deployment expects."""
 
+    write_immediate: bool = False
+    """True for dedicated writer processes (recall MCP server): every
+    transaction starts BEGIN IMMEDIATE so writes never die on a
+    read->write upgrade. The API backend must keep this False — see
+    tests/db/test_bootstrap overlap regression."""
+
     @property
     def sync_url(self) -> str:
         """Sync mirror of ``url`` for Alembic, which drives a sync engine.

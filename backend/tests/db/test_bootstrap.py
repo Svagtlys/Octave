@@ -118,22 +118,29 @@ async def test_concurrent_sessions_do_not_share_transactions(
     await eng.dispose()
 
 
-async def test_transactions_begin_immediate(tmp_path) -> None:
-    """Cross-process writers must not kill read->write upgrades.
 
-    The recall MCP server is a second writer against the same file; a
-    DEFERRED BEGIN makes our upgrade-to-write fail with an immediate
-    SQLITE_BUSY when it commits between our read and our write.
-    BEGIN IMMEDIATE moves the wait to transaction start, where
-    busy_timeout covers it.
+
+async def test_overlapping_sessions_do_not_self_deadlock(tmp_path) -> None:
+    """BEGIN must stay DEFERRED — IMMEDIATE turns reads into writers.
+
+    With IMMEDIATE, a request that holds two sessions (identity read +
+    sliding-window touch, observed in production as the 2026-12-18 UI
+    freeze) deadlocks against itself: the reader holds the write lock,
+    the writer waits the full 5s busy_timeout, chained per request =
+    30s perceived latency. This test keeps that impossible: a read
+    transaction open on one connection must never block a write on
+    another.
     """
-    from sqlalchemy import event, text
+    import time
+
+    from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'imm.db'}")
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'overlap.db'}")
     stmts: list[str] = []
+    from sqlalchemy import event as _event
 
-    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    @_event.listens_for(engine.sync_engine, "before_cursor_execute")
     def _cap(conn, cur, statement, params, ctx, many):  # noqa: ANN001
         stmts.append(statement)
 
@@ -141,11 +148,13 @@ async def test_transactions_begin_immediate(tmp_path) -> None:
         async with engine.begin() as conn:
             await conn.execute(text("CREATE TABLE t (x INTEGER)"))
         maker = async_sessionmaker(engine, expire_on_commit=False)
-        async with maker() as session:
-            await session.execute(text("SELECT x FROM t"))  # read first...
-            await session.execute(text("INSERT INTO t VALUES (1)"))  # ...then write
-            await session.commit()
+        async with maker() as reader:
+            await reader.execute(text("SELECT x FROM t"))  # open read txn
+            t0 = time.perf_counter()
+            async with maker() as writer:
+                await writer.execute(text("INSERT INTO t VALUES (1)"))
+                await writer.commit()
+            assert time.perf_counter() - t0 < 1.0  # no lock wait
     finally:
         await engine.dispose()
-    assert "BEGIN IMMEDIATE" in stmts
-    assert "BEGIN" not in [s for s in stmts if s != "BEGIN IMMEDIATE"]
+    assert "BEGIN IMMEDIATE" not in stmts

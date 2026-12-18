@@ -48,7 +48,9 @@ def make_async_creator(url: URL) -> Callable[[], Awaitable[Any]]:
     return _connect
 
 
-def create_sqlite_engine(url: URL | str) -> AsyncEngine:
+def create_sqlite_engine(
+    url: URL | str, *, begin_immediate: bool = False
+) -> AsyncEngine:
     """The single choke point for SQLite engine creation (issue #27).
 
     Bundles the async creator (vec0 + PRAGMAs) with explicit transaction
@@ -74,11 +76,13 @@ def create_sqlite_engine(url: URL | str) -> AsyncEngine:
         async_creator=make_async_creator(url),
         poolclass=StaticPool if in_memory else NullPool,
     )
-    attach_transaction_control(engine)
+    attach_transaction_control(engine, immediate=begin_immediate)
     return engine
 
 
-def attach_transaction_control(engine: AsyncEngine) -> None:
+def attach_transaction_control(
+    engine: AsyncEngine, *, immediate: bool = False
+) -> None:
     """Give SQLite connections explicit transaction control (issue #27).
 
     Under pysqlite's default ``isolation_level=""``, ``SAVEPOINT`` opens an
@@ -94,19 +98,45 @@ def attach_transaction_control(engine: AsyncEngine) -> None:
     to their savepoint, and release without committing.
 
     Call exactly once per engine, immediately after ``create_async_engine``.
+
+    ``immediate=True`` (BEGIN IMMEDIATE) is ONLY for single-flow writer
+    processes (the recall MCP server): never upgrade-for-write, and never
+    two concurrent sessions in one request. See the deadlocked-UI comment
+    below before reaching for it anywhere else.
     """
 
     @event.listens_for(engine.sync_engine, "connect")
     def _disable_implicit_begin(dbapi_conn: Any, _conn_record: Any) -> None:
         dbapi_conn.isolation_level = None
 
+    import os as _os
+
+    if _os.environ.get("OCTAVE_DB_DEBUG_TXN") == "1":
+
+        @event.listens_for(engine.sync_engine, "commit")
+        def _dbg_commit(conn):  # noqa: ANN001
+            logger.warning("TXN-END commit")
+
+        @event.listens_for(engine.sync_engine, "rollback")
+        def _dbg_rollback(conn):  # noqa: ANN001
+            logger.warning("TXN-END rollback")
+
     @event.listens_for(engine.sync_engine, "begin")
     def _emit_explicit_begin(conn: Any) -> None:
-        # IMMEDIATE: take the write lock at transaction START. The plain
-        # deferred BEGIN let the read->write upgrade die with an
-        # *immediate* SQLITE_BUSY (busy_timeout does not cover
-        # upgrade-vs-concurrent-writer deadlock) the moment the recall
-        # MCP server — a second writer process — committed near a
-        # session-create. Single-writer-per-statement is fine at family
-        # scale; the 5s busy_timeout covers the wait.
-        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        if _os.environ.get("OCTAVE_DB_DEBUG_TXN") == "1":
+            import traceback
+
+            frames = [
+                f.strip().splitlines()[0]
+                for f in traceback.format_stack()
+                if "/octave/" in f or "\\octave\\" in f
+            ]
+            logger.warning("TXN-BEGIN :: %s", " <- ".join(frames[-4:]))
+        # DEFERRED (sqlite default) — and it must stay that way: IMMEDIATE
+        # turns every read connection into a writer, and any request that
+        # overlaps two sessions (identity read + sliding-window touch)
+        # self-deadlocks against itself: 5s busy_timeout per waiter,
+        # chained = a frozen UI. The cross-process write contention that
+        # motivated IMMEDIATE is solved where the writes actually happen
+        # (recall server's own IMMEDIATE engine + locked-retry helper).
+        conn.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")

@@ -226,8 +226,16 @@ PASSED live** (2026-12-18): remember-in-A → cold recall in B answered
 verbatim, tool cards observed on the wire. Side-quest fixed: two-writer
 processes made deferred-BEGIN read→write upgrades die instantly — all
 sqlite engines now BEGIN IMMEDIATE (regression test in db/test_bootstrap;
-live: 5s lock wait resolved instead of 500). Follow-up noted: identify
-who holds write locks ~5s during turns (P3-4). Remaining: JSONL ingest
+live: 5s lock wait resolved instead of 500). POSTMORTEM SAME DAY: that
+BEGIN IMMEDIATE was itself a regression — with reads also taking the
+write lock, any request overlapping two sessions (identity + sliding
+touch) self-deadlocked: 5s busy_timeout chained across requests = the
+30s-frozen-UI report. Final posture: backend engines DEFERRED (guarded
+by an overlap regression test), the recall MCP server runs its own
+IMMEDIATE engine (DbConfig.write_immediate — single-flow process, safe),
+and commit_writes (db/locking.py) retries the rare deferred read->write
+upgrade BUSY on the two proven endpoints (session create, login). Live:
+zero concurrent-GET stalls during a turn; scissors PASS unchanged. Remaining: JSONL ingest
 worker (transcript_chunk) + settings UI for memory. Remaining: exposure columns (pi
 `exposure`/`toolExposure` per server, if we want per-agent scoping —
 evaluate after recall MCP ships), SettingsView runners UI (v1 configures

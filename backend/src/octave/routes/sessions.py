@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from octave.auth.deps import get_current_user
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
+from octave.db.locking import commit_writes
 from octave.db.models import User
 from octave.db.session_store import (
     SessionActivityRow,
@@ -123,12 +124,17 @@ async def create_session(
     as a speaker member. 201; fresh session: last_activity = created_at."""
     store = SessionStore(session)
     participant_id = await _require_participant_id(store, user)
-    row = await store.create_session(
-        owner_user_id=user.id,
-        owner_participant_id=participant_id,
-        title=body.title,
+    # plain values only: rollback inside commit_writes expires ORM state,
+    # and a lazy attribute load would detonate in the retry's greenlet.
+    owner_id, part_id, title = user.id, participant_id, body.title
+    row = await commit_writes(
+        session,
+        lambda: store.create_session(
+            owner_user_id=owner_id,
+            owner_participant_id=part_id,
+            title=title,
+        ),
     )
-    await session.commit()
     return SessionResponse(
         id=row.id,
         title=row.title,

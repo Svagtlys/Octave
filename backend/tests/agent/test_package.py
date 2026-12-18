@@ -1,4 +1,8 @@
-"""Public API surface and SDK-quarantine posture of the agent package."""
+"""Public API surface and SDK-quarantine posture of the agent package.
+
+Post-swap (ADR 0004) the package exports the survivors only: errors,
+registry, instances, summaries/service, types.
+"""
 
 import ast
 from pathlib import Path
@@ -26,49 +30,25 @@ def test_no_sdk_imports() -> None:
 
 
 def test_public_names_are_exported() -> None:
-    for name in (
-        "AgentError",
-        "AgentInstanceManager",
-        "AgentNotFoundError",
-        "AgentPausedError",
-        "AgentRegistry",
-        "Candidate",
-        "DeciderChoiceError",
-        "Decision",
-        "DecisionState",
-        "DefaultTurnRunner",
-        "HeadTailDigest",
-        "InstanceExistsError",
-        "InstanceNotFoundError",
-        "InvalidTransitionError",
-        "LlmTurnDecider",
-        "McpToolExecutor",
-        "MessageRouter",
-        "ModelBindingError",
-        "NotAMemberError",
-        "ResolvedModel",
-        "RouteOutcome",
-        "RoutingError",
-        "RunningAgent",
-        "SessionNotFoundError",
-        "SessionSummarizer",
-        "SessionSummary",
-        "StopReason",
-        "SummaryContext",
-        "SummaryError",
-        "TerminalSessionError",
-        "ToolError",
-        "ToolExecutor",
-        "ToolLoop",
-        "ToolLoopLimitError",
-        "ToolOutcome",
-        "ToolTurn",
-        "TranscriptDigest",
-        "TurnDecider",
-        "TurnInProgressError",
-        "TurnRecord",
-        "TurnRunner",
-        "build_message_router",
-        "resolve_model",
-    ):
+    """``__all__`` and the attributes stay in lockstep (drift guard)."""
+    for name in agent_pkg.__all__:
         assert hasattr(agent_pkg, name), name
+
+
+def test_loop_symbols_stay_deleted() -> None:
+    """The in-house loop is gone (ADR 0004): if any of these return, a
+    deletion was reverted without re-opening the ADR."""
+    for name in (
+        "ToolLoop",
+        "MessageRouter",
+        "LlmTurnDecider",
+        "DefaultTurnRunner",
+        "ToolExecutor",
+        "McpToolExecutor",
+        "build_message_router",
+        "StopReason",
+        "TurnRecord",
+        "Candidate",
+        "Decision",
+    ):
+        assert not hasattr(agent_pkg, name), name

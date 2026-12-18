@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_valid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.composition import DEFAULT_AGENT_ID
+from octave.agent.service import DEFAULT_AGENT_ID
 from octave.auth.deps import get_current_user, require_owner
 from octave.context import compute_tool_availability
 from octave.db.agent_store import AgentDefinitionStore

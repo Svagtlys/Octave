@@ -16,8 +16,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.composition import build_session_summarizer
 from octave.agent.errors import SessionNotFoundError, SummaryError
+from octave.agent.service import build_session_summarizer
 from octave.agent.summaries import SessionSummary
 from octave.auth.deps import get_current_user
 from octave.db.adapter import DbAdapter

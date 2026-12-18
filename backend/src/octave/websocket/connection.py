@@ -1,4 +1,10 @@
-"""WebSocket endpoint: authenticated echo/join hub.
+"""WebSocket endpoint: authed hub routing chat to the pi runtime (ADR 0004).
+
+Chat frames (user_message/pi_*) reach the supervised pi process behind
+``app.state.pi_runtime``; the legacy in-house loop path was deleted with
+the parity gate. Without a configured runtime the endpoint still serves
+identity/join/pong but prompts answer with a config error.
+
 
 Identity (issue #122): browsers attach same-origin cookies to the WS
 upgrade, so the handshake resolves the ``octave_session`` cookie via the
@@ -22,23 +28,18 @@ import json
 from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, WebSocket
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.composition import build_message_router, ensure_default_agent
-from octave.agent.instances import AgentInstanceManager
-from octave.agent.router import StopReason
 from octave.auth.config import AuthSettings
 from octave.auth.deps import SESSION_COOKIE
 from octave.auth.passwords import Argon2Hasher
 from octave.auth.service import AuthService
 from octave.auth.sliding import slide_session
 from octave.auth.store import AuthStore
-from octave.db.event_store import EventStore
-from octave.db.models import Event, Participant, Session, SessionParticipant
+from octave.db.models import Participant, Session, SessionParticipant
 from octave.db.models.base import utcnow
-from octave.db.session_store import SessionStore
-from octave.websocket.hub import SessionHub, get_hub
+from octave.websocket.hub import get_hub
 
 router = APIRouter()
 
@@ -103,193 +104,6 @@ async def _may_join(user_id: str, session_id: str, websocket: WebSocket) -> bool
         return participant is not None
 
 
-async def _max_seq(db: AsyncSession, session_id: str) -> int:
-    row = await db.execute(
-        select(func.coalesce(func.max(Event.seq), 0)).where(
-            Event.session_id == session_id
-        )
-    )
-    return int(row.scalar_one())
-
-
-async def _labels(db: AsyncSession) -> dict[str, str]:
-    rows = await db.execute(select(Participant.id, Participant.label))
-    return {pid: label for pid, label in rows.all()}
-
-
-class _HubStreamSink:
-    """Per-frame ephemeral fan-out (issue #45): every delta broadcasts a
-    stream_* frame to the session's joined sockets. Best-effort parity —
-    SessionHub.broadcast evicts dead sockets itself, never fails the turn."""
-
-    def __init__(self, hub: SessionHub, session_id: str) -> None:
-        self._hub = hub
-        self._session_id = session_id
-
-    async def _send(self, payload: dict[str, object]) -> None:
-        await self._hub.broadcast(self._session_id, payload)
-
-    async def on_thinking_delta(self, *, round_index: int, text: str) -> None:
-        await self._send(
-            {
-                "type": "stream_thinking",
-                "session_id": self._session_id,
-                "round": round_index,
-                "delta": text,
-            }
-        )
-
-    async def on_text_delta(self, *, round_index: int, text: str) -> None:
-        await self._send(
-            {
-                "type": "stream_text",
-                "session_id": self._session_id,
-                "round": round_index,
-                "delta": text,
-            }
-        )
-
-    async def on_tool_call_start(
-        self, *, round_index: int, index: int, call_id: str, name: str
-    ) -> None:
-        await self._send(
-            {
-                "type": "stream_tool_start",
-                "session_id": self._session_id,
-                "round": round_index,
-                "index": index,
-                "call_id": call_id,
-                "name": name,
-            }
-        )
-
-    async def on_tool_args_delta(
-        self, *, round_index: int, index: int, arguments: str
-    ) -> None:
-        await self._send(
-            {
-                "type": "stream_tool_args",
-                "session_id": self._session_id,
-                "round": round_index,
-                "index": index,
-                "arguments": arguments,
-            }
-        )
-
-    async def on_tool_result(
-        self,
-        *,
-        round_index: int,
-        call_id: str,
-        name: str,
-        content: str,
-        is_error: bool,
-    ) -> None:
-        await self._send(
-            {
-                "type": "stream_tool_result",
-                "session_id": self._session_id,
-                "round": round_index,
-                "call_id": call_id,
-                "name": name,
-                "content": content,
-                "is_error": is_error,
-            }
-        )
-
-
-async def _handle_user_message(
-    websocket: WebSocket, user_id: str, session_id: str, content: str
-) -> None:
-    """Legacy in-house loop path (kept until the parity gate retires it).
-    One frame = one caller-owned transaction: deliver, commit, then
-    broadcast everything the turn appended."""
-    app = websocket.app
-    adapter = getattr(app.state, "inference_adapter", None)
-    registry = getattr(app.state, "mcp_registry", None)
-    if adapter is None or registry is None:
-        await websocket.send_text(
-            json.dumps({"type": "error", "error": "request pipeline not configured"})
-        )
-        return
-    factory = app.state.db_session_factory
-    hub = get_hub(app)
-    async with factory() as db:
-        participant = await SessionStore(db).get_participant_for_user(user_id)
-        if participant is None:
-            await websocket.send_text(
-                json.dumps({"type": "error", "error": "no participant identity"})
-            )
-            return
-        pre_max = await _max_seq(db, session_id)
-        sink = _HubStreamSink(hub, session_id)
-        try:
-            # Roster doctrine (issue #187): a session that already has any
-            # agent instance owns its own roster — spawn nothing further.
-            # Otherwise honor the chat's chosen agent (sessions.agent_id);
-            # when unset, the built-in Octave agent follows the live engine
-            # config so chat works out of the box (fallback, spec D4).
-            session_row = await db.get(Session, session_id)
-            if (
-                session_row is not None
-                and session_row.agent_id is not None
-                and not await SessionStore(db).has_any_instance(session_id)
-            ):
-                # Spawn's own gates (paused definition, invalid binding)
-                # surface as loud turn errors via the except below.
-                await AgentInstanceManager(db).spawn(
-                    agent_id=session_row.agent_id, session_id=session_id
-                )
-            elif session_row is None or session_row.agent_id is None:
-                adapter_config = getattr(adapter, "config", None)
-                await ensure_default_agent(
-                    db,
-                    adapter_name=str(
-                        getattr(app.state, "inference_adapter_name", None)
-                        or getattr(adapter_config, "adapter", "")
-                    ),
-                    model=getattr(adapter_config, "default_model", None),
-                    session_id=session_id,
-                )
-            router = build_message_router(
-                db,
-                adapter=adapter,
-                tool_registry=registry,
-                adapter_name=getattr(app.state, "inference_adapter_name", None),
-                stream_sink=sink,
-            )
-            outcome = await router.deliver(
-                session_id, author_participant_id=participant.id, content=content
-            )
-            await db.commit()
-        except Exception as exc:  # noqa: BLE001 — frame failures never kill the socket
-            await db.rollback()
-            await websocket.send_text(json.dumps({"type": "error", "error": str(exc)}))
-            return
-        new_events = await EventStore(db).read(session_id, after_seq=pre_max)
-        labels = await _labels(db)
-    for event in new_events:
-        await hub.broadcast(
-            session_id,
-            {
-                "type": "event",
-                "session_id": session_id,
-                "seq": event.seq,
-                "kind": event.kind,
-                "author": (
-                    labels.get(event.author_participant_id)
-                    if event.author_participant_id
-                    else None
-                ),
-                "content": event.payload.get("content"),
-            },
-        )
-    if outcome.stop_reason == StopReason.ERROR:
-        await websocket.send_text(
-            json.dumps({"type": "error", "error": outcome.error or "turn failed"})
-        )
-
-
 # pi runtime command frames -> PiRuntime method (P1-7). Membership is
 # gated per frame exactly like user_message; response deltas/tools/status
 # arrive via the hub broadcast sink, not the requesting socket.
@@ -342,7 +156,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         {
                             "type": "joined",
                             "session_id": session_id,
-                            "runtime": "pi" if pi_mode else "legacy",
+                            "runtime": "pi" if pi_mode else "none",
                         }
                     )
                 )
@@ -354,17 +168,25 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     await websocket.close(code=4403)
                     return
                 runtime = getattr(websocket.app.state, "pi_runtime", None)
-                if runtime is not None:
-                    # Pi runtime mode (OCTAVE_PI_RUNTIME=1): fire-and-forget
-                    # prompt; everything else streams via pi_event frames.
+                if runtime is None:
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "error",
+                                "error": "agent runtime not configured "
+                                "(set OCTAVE_PI_RUNTIME_ENABLED=1)",
+                            }
+                        )
+                    )
+                else:
+                    # Fire-and-forget prompt; the answer streams back to
+                    # every joined socket as pi_event frames (P1-6/7).
                     try:
                         await runtime.prompt(session_id, content)
                     except Exception as exc:  # noqa: BLE001
                         await websocket.send_text(
                             json.dumps({"type": "error", "error": str(exc)})
                         )
-                else:
-                    await _handle_user_message(websocket, user_id, session_id, content)
                 continue
             if message.get("type") in _PI_COMMANDS or message.get("type") in (
                 "pi_set_model",

@@ -14,23 +14,62 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.errors import SessionNotFoundError, SummaryError
-from octave.agent.service import build_session_summarizer
-from octave.agent.summaries import SessionSummary
 from octave.auth.deps import get_current_user
 from octave.db.adapter import DbAdapter
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
 from octave.db.models import User, VaultItem
+from octave.db.models.inference import InferenceConfig
 from octave.db.session_store import SessionStore
 from octave.db.types import VaultKind
 from octave.db.vault_store import VaultStore
+from octave.summarize import ChatError, TranscriptSummarizer
+from octave.summarize.service import SessionSummary, _default_chat
+
+
+async def _summary_llm_config(session):
+    """(base_url, api_key, model) from the singleton inference row, or
+    None when inference was never configured."""
+    import os
+
+    row = (
+        await session.execute(
+            select(InferenceConfig).where(InferenceConfig.id == "default")
+        )
+    ).scalar_one_or_none()
+    if row is None or not row.base_url:
+        return None
+    model = os.environ.get(_SUMMARY_MODEL_ENV) or row.default_model
+    if not model:
+        model = _SUMMARY_MODEL_DEFAULT
+    return row.base_url, row.api_key, model
+
+
+def _summarizer(request: Request, session) -> TranscriptSummarizer:  # noqa: ANN001
+    runtime = getattr(request.app.state, "pi_runtime", None)
+    dir_for_user = (
+        runtime.home_sessions_dir
+        if runtime is not None
+        else (lambda _uid: None)
+    )
+    return TranscriptSummarizer(
+        session,
+        db_adapter=_db_adapter(request),
+        sessions_dir_for_user=dir_for_user,
+        # Test seam (and a future one for a different summary endpoint).
+        chat=getattr(request.app.state, "summarize_chat", _default_chat),
+        llm_config_resolver=_summary_llm_config,
+    )
 
 __all__ = ["router"]
 
 router = APIRouter(prefix="/session-summaries", tags=["summaries"])
+
+_SUMMARY_MODEL_ENV = "OCTAVE_INFERENCE_SUMMARY_MODEL"
+_SUMMARY_MODEL_DEFAULT = "Qwen3-4B-Instruct-2507-GGUF"
 
 PREVIEW_MAX_CHARS = 140
 """Same route-boundary truncation as GET /api/sessions."""
@@ -207,10 +246,7 @@ async def get_session_summary(
     """Cached summary only via ``peek`` — never calls the adapter, so the
     route answers even with inference unconfigured."""
     await _access_gate(session, session_id, user)
-    summarizer = build_session_summarizer(
-        session, db_adapter=_db_adapter(request)
-    )
-    summary = await summarizer.peek(session_id)
+    summary = await _summarizer(request, session).peek(session_id)
     return SessionSummaryDetailResponse(
         session_id=session_id,
         summary=_detail(summary) if summary is not None else None,
@@ -229,22 +265,15 @@ async def refresh_session_summary(
     error). Upstream generation failure → 502; inference unconfigured →
     503 (Octave boots fine without it — list/detail still answer)."""
     await _access_gate(session, session_id, user)
-    adapter = getattr(request.app.state, "inference_adapter", None)
-    if adapter is None:
+    if await _summary_llm_config(session) is None:
         raise HTTPException(
-            status_code=503, detail="Inference adapter not configured"
+            status_code=503, detail="Inference not configured (Settings → Inference)"
         )
-    summarizer = build_session_summarizer(
-        session,
-        db_adapter=_db_adapter(request),
-        adapter=adapter,
-        adapter_name=getattr(request.app.state, "inference_adapter_name", None),
-    )
     try:
-        summary = await summarizer.collect(session_id, force=True)
-    except SessionNotFoundError as exc:  # defensive; the gate covers it
-        raise HTTPException(status_code=404, detail="Session not found") from exc
-    except SummaryError as exc:
+        summary = await _summarizer(request, session).collect(
+            session_id, force=True
+        )
+    except ChatError as exc:
         raise HTTPException(
             status_code=502, detail=f"Summary generation failed: {exc}"
         ) from exc

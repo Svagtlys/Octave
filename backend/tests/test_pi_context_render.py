@@ -188,3 +188,50 @@ class TestRuntimeProjection:
         skill_md = home / "skills/garage-notes/SKILL.md"
         assert skill_md.exists()
         assert "Where things are in the garage" in skill_md.read_text()
+
+
+class TestLocalModelsProjection:
+    def test_payload_strips_v1(self):
+        from octave.pi_bridge.context_render import local_models_payload
+
+        assert local_models_payload("https://lemonade.internal/api/v1/") == {
+            "url": "https://lemonade.internal/api"
+        }
+        assert local_models_payload("http://box:1234") == {"url": "http://box:1234"}
+
+    async def test_spawn_renders_local_models_from_inference_row(
+        self, real_env
+    ) -> None:
+        factory, renderer, adapter = real_env
+        from octave.db.models.inference import InferenceConfig
+
+        async with factory() as db:
+            db.add(
+                InferenceConfig(
+                    id="default",
+                    adapter="openai",
+                    base_url="http://rig.local:13305/v1",
+                    api_key="",
+                )
+            )
+            await db.commit()
+
+        from octave.pi_bridge.config import PiRuntimeSettings
+        from octave.pi_bridge.runtime import PiRuntime
+        from tests.test_pi_runtime import FakeSupervisor
+
+        rt = PiRuntime(
+            settings=PiRuntimeSettings(runtime_enabled=True, bin="pi"),
+            session_factory=factory,
+            renderer=renderer,
+            supervisor=FakeSupervisor(),
+            adapter=adapter,
+        )
+        renderer.render("alice")
+        await rt._project_context("alice")
+        import json
+
+        doc = json.loads(
+            (renderer.paths("alice").root / "local-models.json").read_text()
+        )
+        assert doc == {"url": "http://rig.local:13305"}

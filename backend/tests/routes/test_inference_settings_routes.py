@@ -260,7 +260,7 @@ async def test_put_malformed_url_is_422(app_and_factory) -> None:
 
 async def test_put_hot_swaps_and_retires_adapter(app_and_factory) -> None:
     app, _ = app_and_factory
-    from tests.agent.fakes import ScriptedAdapter
+    from tests.fakes_inference import ScriptedAdapter
 
     old = ScriptedAdapter([])
     app.state.inference_adapter = old

@@ -49,7 +49,9 @@ from octave.mcp.errors import McpConfigError
 from .client import PiRpcClient, PiRpcError
 from .config import PiRuntimeSettings
 from .context_render import (
+    LOCAL_MODELS_NAME,
     OCTAVE_CONTEXT_NAME,
+    local_models_payload,
     octave_context_payload,
     skills_tree,
 )
@@ -259,6 +261,11 @@ class PiRuntime:
             dim = DatabaseSettings().to_db_config().embedding_dim
         return int(dim)
 
+    def home_sessions_dir(self, user_id: str):  # -> Path
+        """Sessions dir of one user's pi home (transcript source for
+        summaries and ingest; paths() is pure path computation)."""
+        return self._renderer.paths(user_id).sessions
+
     async def _project_context(self, owner: str) -> None:
         """Vault rows -> octave-context.json + skills tree in the pi home."""
         async with self._session_factory() as db:
@@ -284,6 +291,21 @@ class PiRuntime:
             ),
         )
         self._renderer.render_tree(owner, skills_tree(skills), replace_dir="skills")
+        # Settings → Inference steers pi's model discovery (P5): configured
+        # base_url -> <home>/local-models.json. No row / no base_url:
+        # leave whatever the template shipped (loud, not guessed).
+        import os
+
+        base_url = os.environ.get("OCTAVE_PI_LOCAL_MODELS_URL")
+        if not base_url:
+            from octave.db.models.inference import InferenceConfig
+
+            row = await db.get(InferenceConfig, "default")
+            base_url = row.base_url if row and row.base_url else None
+        if base_url:
+            self._renderer.render_json(
+                owner, LOCAL_MODELS_NAME, local_models_payload(base_url)
+            )
 
     def _fleet_payload(self, rows: Sequence[Any], *, owner: str) -> dict[str, Any]:
         """ORM rows -> McpServerEntry list, skipping (loudly) rows whose

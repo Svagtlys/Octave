@@ -1,8 +1,12 @@
-"""Scripted adapter + recording executor for loop tests."""
+"""Scripted inference adapter (shared by inference-settings tests).
+
+Lives with the old agent-loop fakes' remaining consumer after the pi
+swap deleted the loop itself (Phase 5); the stream-queue behavior is
+kept whole — some settings tests exercise it via the adapter contract.
+"""
 
 from collections.abc import AsyncIterator
 
-from octave.agent.types import ToolOutcome
 from octave.inference.adapter import InferenceAdapter
 from octave.inference.config import AdapterConfig
 from octave.inference.types import (
@@ -12,7 +16,6 @@ from octave.inference.types import (
     EmbeddingRequest,
     EmbeddingResult,
     ModelInfo,
-    ToolCall,
     ToolCallDelta,
 )
 
@@ -73,31 +76,3 @@ class ScriptedAdapter(InferenceAdapter):
         return []
 
 
-def tool_call(call_id: str, name: str, arguments: str = "{}") -> ToolCall:
-    return ToolCall(id=call_id, name=name, arguments=arguments)
-
-
-def tool_result(*calls: ToolCall) -> CompletionResult:
-    return CompletionResult(
-        text="", model="fake", finish_reason="tool_calls", tool_calls=list(calls)
-    )
-
-
-def final_result(text: str = "final") -> CompletionResult:
-    return CompletionResult(text=text, model="fake", finish_reason="stop")
-
-
-class RecordingExecutor:
-    """Returns queued outcomes per call (in order); records invocations."""
-
-    def __init__(self, outcomes: list[ToolOutcome] | None = None) -> None:
-        self._outcomes = list(outcomes) if outcomes is not None else []
-        self.calls: list[tuple[str, str, dict]] = []
-
-    async def call(
-        self, server_id: str, tool_name: str, arguments: dict
-    ) -> ToolOutcome:
-        self.calls.append((server_id, tool_name, arguments))
-        if self._outcomes:
-            return self._outcomes.pop(0)
-        return ToolOutcome(content="ok")

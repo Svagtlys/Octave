@@ -5,6 +5,7 @@ upsert/list touch the vec0 mirror, so app.state.db_adapter is a real
 SqliteVecAdapter over the same engine as the session factory.
 """
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from octave.auth.passwords import DummyHasher
 from octave.db.config import DbConfig
 from octave.db.event_store import EventStore
 from octave.db.models import Base, Session, VaultItem
+from octave.db.models.inference import InferenceConfig
 from octave.db.session_store import SessionStore
 from octave.db.sqlite_adapter import SqliteVecAdapter
 from octave.db.types import EventKind, VaultKind
@@ -25,7 +27,7 @@ from octave.inference.types import CompletionResult
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
 from octave.routes.summaries import router as summaries_router
-from tests.agent.fakes import ScriptedAdapter
+from octave.summarize import ChatError
 
 
 def _dt(day: int) -> datetime:
@@ -75,14 +77,24 @@ async def _alice_id(client: AsyncClient) -> str:
 
 
 async def _create_session(
-    factory, session_id: str, owner: str, *, join: bool = True
+    factory,
+    session_id: str,
+    owner: str,
+    *,
+    join: bool = True,
+    pi_session_id: str | None = None,
 ) -> None:
     """Seed a session; with ``join`` the owner's participant is a member so
     list_sessions (membership-filtered) can see it."""
     from octave.db.models import SessionParticipant
 
     async with factory() as session:
-        row = Session(id=session_id, created_by_user_id=owner, status="active")
+        row = Session(
+            id=session_id,
+            created_by_user_id=owner,
+            status="active",
+            pi_session_id=pi_session_id,
+        )
         session.add(row)
         if join:
             participant = await SessionStore(session).get_participant_for_user(owner)
@@ -342,88 +354,205 @@ async def test_refresh_requires_auth(app_and_factory) -> None:
         assert response.status_code == 401
 
 
+
+
+# --- transcript-era refresh plumbing (Phase 5) -----------------------------
+
+async def _set_inference(factory, *, model: str = "scripted-1") -> None:
+    async with factory() as session:
+        session.add(
+            InferenceConfig(
+                id="default",
+                adapter="openai",
+                base_url="http://fake.test/v1",
+                api_key="",
+                default_model=model,
+            )
+        )
+        await session.commit()
+
+
+def _stub_runtime(tmp_path: Path):
+    from octave.pi_bridge.pihome import PihomeRenderer
+
+    template = tmp_path / "tpl"
+    template.mkdir(exist_ok=True)
+    (template / "settings.json").write_text("{}")
+    renderer = PihomeRenderer(
+        base_dir=tmp_path / "homes", template_dir=template, template_files=()
+    )
+
+    class _R:
+        def home_sessions_dir(self, user_id: str):
+            return renderer.paths(user_id).sessions
+
+    return _R()
+
+
+def _seed_pi_transcript(home_root: Path, user_id: str, pi_sid: str) -> None:
+    d = home_root / user_id / "sessions"
+    d.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"type": "session", "id": pi_sid, "version": 3},
+        {
+            "type": "message",
+            "timestamp": "2026-12-18T10:00:00.000Z",
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Hey — confirm the plan for the hallway "
+                        "repaint this weekend?",
+                    }
+                ],
+            },
+        },
+        {
+            "type": "message",
+            "timestamp": "2026-12-18T10:00:05.000Z",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Yes: Saturday morning prep, paint Sunday, "
+                        "two coats of the eggshell we picked.",
+                    }
+                ],
+            },
+        },
+    ]
+    (d / f"2026-12-18T10-00-00-000Z_{pi_sid}.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows)
+    )
+
+
+def _scripted_chat(outputs: list[tuple[str, bool]]):
+    """outputs: (text, raise_error) pairs consumed in order."""
+    calls: list[str] = []
+
+    async def chat(base_url, api_key, model, prompt):
+        calls.append(prompt)
+        text, err = outputs[len(calls) - 1]
+        if err:
+            raise ChatError(text)
+        return text, model
+
+    return chat, calls
+
+
+
 async def test_refresh_happy_path_persists_and_returns_detail(
-    app_and_factory,
+    app_and_factory, tmp_path
 ) -> None:
     app, factory = app_and_factory
-    app.state.inference_adapter = ScriptedAdapter(
-        [_completion("Title: Greeting\nAlice greeted; Echo replied.")]
+    home = tmp_path / "homes"
+    app.state.pi_runtime = _stub_runtime(tmp_path)
+    chat, calls = _scripted_chat(
+        [
+            (
+                '{"title": "Hallway repaint", "summary": "Settled the '
+                'repaint schedule: prep Saturday, paint Sunday."}',
+                False,
+            )
+        ]
     )
-    app.state.inference_adapter_name = "fake"
+    app.state.summarize_chat = chat
     async with await _client(app) as client:
         await _bootstrap(client)
         alice = await _alice_id(client)
-        await _create_session(factory, "s_1", owner=alice)
-        await _seed_one_event(factory, "s_1")
+        await _create_session(factory, "s_1", owner=alice, pi_session_id="pisid1")
+        _seed_pi_transcript(home, alice, "pisid1")
+        await _set_inference(factory)
         response = await client.post("/api/session-summaries/s_1/refresh")
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     body = response.json()
-    assert body["summary"]["title"] == "Greeting"
-    assert body["summary"]["content"] == "Alice greeted; Echo replied."
+    assert body["summary"]["title"] == "Hallway repaint"
+    assert "repaint schedule" in body["summary"]["content"]
     assert body["summary"]["model_name"] == "scripted-1"
-    # Committed: a fresh session sees the vault item.
+    assert len(calls) == 1 and "hallway repaint" in calls[0].lower()
     async with factory() as session:
         item = await VaultStore(app.state.db_adapter, session).get(
             "session_summary:s_1"
         )
-    assert item is not None and item.name == "Greeting"
+    assert item is not None and item.name == "Hallway repaint"
 
 
-async def test_refresh_force_regenerates_over_fresh_cache(app_and_factory) -> None:
+async def test_refresh_force_regenerates_over_fresh_cache(
+    app_and_factory, tmp_path
+) -> None:
     app, factory = app_and_factory
-    scripted = ScriptedAdapter(
-        [_completion("Title: One\nfirst."), _completion("Title: Two\nsecond.")]
+    home = tmp_path / "homes"
+    app.state.pi_runtime = _stub_runtime(tmp_path)
+    chat, _ = _scripted_chat(
+        [
+            ('{"title": "One", "summary": "first summary body."}', False),
+            ('{"title": "Two", "summary": "second summary body."}', False),
+        ]
     )
-    app.state.inference_adapter = scripted
-    app.state.inference_adapter_name = "fake"
+    app.state.summarize_chat = chat
     async with await _client(app) as client:
         await _bootstrap(client)
         alice = await _alice_id(client)
-        await _create_session(factory, "s_1", owner=alice)
-        await _seed_one_event(factory, "s_1")
+        await _create_session(factory, "s_1", owner=alice, pi_session_id="pisid1")
+        _seed_pi_transcript(home, alice, "pisid1")
+        await _set_inference(factory)
         first = await client.post("/api/session-summaries/s_1/refresh")
         second = await client.post("/api/session-summaries/s_1/refresh")
     assert first.json()["summary"]["title"] == "One"
     assert second.json()["summary"]["title"] == "Two"  # force=True, cache bypassed
 
 
-async def test_refresh_empty_transcript_returns_null(app_and_factory) -> None:
+async def test_refresh_empty_transcript_returns_null(
+    app_and_factory, tmp_path
+) -> None:
     app, factory = app_and_factory
-    scripted = ScriptedAdapter([])  # queue empty: any call would AssertionError
-    app.state.inference_adapter = scripted
-    app.state.inference_adapter_name = "fake"
+    app.state.pi_runtime = _stub_runtime(tmp_path)
+    chat, calls = _scripted_chat([])  # any call -> IndexError, i.e. fail fast
+    app.state.summarize_chat = chat
     async with await _client(app) as client:
         await _bootstrap(client)
         alice = await _alice_id(client)
+        # no pi_session_id: legacy row, nothing to read
         await _create_session(factory, "s_1", owner=alice)
+        await _set_inference(factory)
         response = await client.post("/api/session-summaries/s_1/refresh")
     assert response.status_code == 200
     assert response.json() == {"session_id": "s_1", "summary": None}
+    assert calls == []  # never called the LLM
 
 
-async def test_refresh_summary_error_maps_to_502(app_and_factory) -> None:
+async def test_refresh_summary_error_maps_to_502(
+    app_and_factory, tmp_path
+) -> None:
     app, factory = app_and_factory
-    # empty content -> SummaryError
-    app.state.inference_adapter = ScriptedAdapter([_completion("")])
-    app.state.inference_adapter_name = "fake"
+    home = tmp_path / "homes"
+    app.state.pi_runtime = _stub_runtime(tmp_path)
+    app.state.summarize_chat = _scripted_chat([("upstream exploded", True)])[0]
     async with await _client(app) as client:
         await _bootstrap(client)
         alice = await _alice_id(client)
-        await _create_session(factory, "s_1", owner=alice)
-        await _seed_one_event(factory, "s_1")
+        await _create_session(factory, "s_1", owner=alice, pi_session_id="pisid1")
+        _seed_pi_transcript(home, alice, "pisid1")
+        await _set_inference(factory)
         response = await client.post("/api/session-summaries/s_1/refresh")
     assert response.status_code == 502
+    assert "upstream exploded" in response.text
 
 
-async def test_refresh_without_inference_adapter_is_503(app_and_factory) -> None:
+async def test_refresh_without_inference_config_is_503(
+    app_and_factory, tmp_path
+) -> None:
     app, factory = app_and_factory
+    app.state.pi_runtime = _stub_runtime(tmp_path)
     async with await _client(app) as client:
         await _bootstrap(client)
         alice = await _alice_id(client)
-        await _create_session(factory, "s_1", owner=alice)
+        await _create_session(factory, "s_1", owner=alice, pi_session_id="pisid1")
+        _seed_pi_transcript(tmp_path / "homes", alice, "pisid1")
         response = await client.post("/api/session-summaries/s_1/refresh")
     assert response.status_code == 503
-
 
 async def test_refresh_gate_precedes_adapter_check(app_and_factory) -> None:
     """Unknown session with no inference configured: 404 (gate first),

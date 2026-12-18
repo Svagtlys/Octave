@@ -20,7 +20,9 @@ from collections.abc import Mapping
 from typing import Any
 
 __all__ = [
+    "LOCAL_MODELS_NAME",
     "OCTAVE_CONTEXT_NAME",
+    "local_models_payload",
     "octave_context_payload",
     "skill_markdown",
     "skill_slug",
@@ -111,3 +113,20 @@ def skills_tree(rows: SequenceLike) -> dict[str, str]:
         meta = getattr(row, "meta", None) or {}
         tree[f"skills/{slug}/SKILL.md"] = skill_markdown(row.name, row.content, meta)
     return tree
+
+
+LOCAL_MODELS_NAME = "local-models.json"
+
+
+def local_models_payload(base_url: str) -> dict[str, str]:
+    """``local-models.json`` for pi (docs/settings.md).
+
+    Octave settings store the OPENAI-COMPATIBLE base (``…/api/v1``);
+    pi's local-models discovery wants the server root — strip a trailing
+    ``/v1``. Anything else passes through untouched (garbage in, loud pi
+    error out — we do not guess hosts).
+    """
+    url = base_url.rstrip("/")
+    if url.endswith("/v1"):
+        url = url[: -len("/v1")]
+    return {"url": url}

@@ -23,7 +23,6 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from octave.agent.service import DEFAULT_AGENT_ID
 from octave.auth.deps import get_current_user, require_owner
 from octave.db.agent_store import AgentDefinitionStore
 from octave.db.deps import get_db_session
@@ -32,7 +31,11 @@ from octave.db.models import User
 from octave.db.types import AgentAssignments, TagModelBinding
 from octave.inference.tagging import ModelTagStore
 
-__all__ = ["router"]
+DEFAULT_AGENT_ID = "octave-default"
+"""Well-known id of the built-in assistant definition (agents-UI guard;
+the runtime no longer spawns it — moved here with the agent-loop
+deletion, Phase 5)."""
+
 
 # Relocated from octave.mcp.tagging (deleted, ADR 0004): the regex is the
 # *definition* of a valid model tag — enforced on agent create/patch.

@@ -87,12 +87,22 @@ class DeviceStore:
 
         device_token = secrets.token_urlsafe(32)
         runner = await self._create_device_runner(
-            device_name=device_name, device_token_hash=_hash(device_token)
+            device_name=device_name,
+            device_token_hash=_hash(device_token),
+            # The code was minted by a logged-in owner, so we know who
+            # this machine belongs to — claiming it at birth keeps the
+            # chat "Runs on" picker populated without a manual step.
+            # Re-assign (or unassign) later via PUT /assign.
+            user_id=row.created_by,
         )
         return runner, device_token
 
     async def _create_device_runner(
-        self, *, device_name: str, device_token_hash: str
+        self,
+        *,
+        device_name: str,
+        device_token_hash: str,
+        user_id: str | None = None,
     ) -> PiRunner:
         base = slugify_device_name(device_name)
         name = base
@@ -111,6 +121,7 @@ class DeviceStore:
             endpoint="",
             bearer_token="",
             device_token_hash=device_token_hash,
+            user_id=user_id,
             enabled=True,
         )
         self._session.add(runner)

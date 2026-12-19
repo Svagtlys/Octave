@@ -192,6 +192,8 @@ async def test_pair_flow_http(app_and_factory) -> None:
         assert device["ws_path"] == "/ws/pi-host"
         assert len(device["device_token"]) >= 32
 
+
+
         again = await client.post(
             "/api/devices/pair", json={"code": body["code"], "device_name": "x"}
         )
@@ -205,7 +207,13 @@ async def test_pair_flow_http(app_and_factory) -> None:
         assert "token_hash" not in listed.text
         assert views[0]["online"] is False
 
-        # unassigned bundle -> 409
+        # Paired devices are claimed by the code's minter, so the
+        # unassigned-409 path needs an explicit un-claim first.
+        owner_id = (await client.get("/api/auth/me")).json()["id"]
+        unclaimed = await client.put(
+            f"/api/devices/{views[0]['id']}/assign", json={"user_id": None}
+        )
+        assert unclaimed.status_code == 200
         bundle = await client.get(
             "/api/devices/bundle",
             headers={"Authorization": f"Bearer {device['device_token']}"},
@@ -213,7 +221,6 @@ async def test_pair_flow_http(app_and_factory) -> None:
         assert bundle.status_code == 409
 
         # assign to owner -> bundle renders via the runtime
-        owner_id = (await client.get("/api/auth/me")).json()["id"]
         assign = await client.put(
             f"/api/devices/{views[0]['id']}/assign", json={"user_id": owner_id}
         )
@@ -396,3 +403,21 @@ async def test_pair_code_binaries_are_relative(
         fetched = await client.get(b["url"])
         assert fetched.status_code == 200
         assert b"echo hi" in fetched.content
+
+
+async def test_paired_device_inherits_code_owner(app_and_factory) -> None:
+    """A code minted by a logged-in owner claims the device for that user
+    at redeem time — the chat "Runs on" picker must list it without a
+    manual assign step (the bug that hid the picker on a paired+online
+    device)."""
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        owner_id = await _bootstrap_owner(client)
+        minted = (await client.post("/api/devices/pair-codes")).json()
+        paired = await client.post(
+            "/api/devices/pair",
+            json={"code": minted["code"], "device_name": "Claimed PC"},
+        )
+        assert paired.status_code == 201
+        devices = (await client.get("/api/devices")).json()["devices"]
+        assert [d["user_id"] for d in devices] == [owner_id]

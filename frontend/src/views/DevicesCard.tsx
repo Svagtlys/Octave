@@ -130,7 +130,8 @@ export default function DevicesCard() {
         {pair && (
           <div className={styles.pairBox}>
             <p className={styles.hint}>
-              On the device (Node.js 22+ — nothing else): paste this once.
+              On the device (Node.js 22+ — nothing else): paste this once. Or use a
+              standalone build below, which needs no Node at all.
             </p>
             <div className={styles.cmdRow}>
               <code className={styles.cmd}>{pair.pair_command}</code>
@@ -139,14 +140,24 @@ export default function DevicesCard() {
               </Button>
             </div>
             {pair.binaries.length > 0 && (
-              <p className={styles.binRow}>
-                <span className={styles.binRowLabel}>No Node on that machine? Standalone builds:</span>
+              <>
+                <p className={styles.binRowIntro}>No Node on that machine? Standalone builds:</p>
+                <div className={styles.binGrid}>
                 {pair.binaries.map((b) => (
-                  <a key={b.name} className={styles.downloadLink} href={b.url} download>
-                    {b.label}
-                  </a>
+                  <div key={b.name} className={styles.binCard}>
+                    <a className={styles.downloadLink} href={b.url} download>
+                      <span className={styles.binName}>{b.label}</span>
+                      {b.size_label && <span className={styles.binSize}>{b.size_label}</span>}
+                    </a>
+                    {b.run_hint && (
+                      <code className={styles.binHint} title={b.run_hint}>
+                        {b.run_hint}
+                      </code>
+                    )}
+                  </div>
                 ))}
-              </p>
+                </div>
+              </>
             )}
             <p className={styles.hint}>
               No pi yet?{' '}

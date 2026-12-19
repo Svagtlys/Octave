@@ -20,6 +20,10 @@ export interface HostBinary {
   name: string;
   label: string;
   url: string;
+  /** "114 MB" — absent if the server could not stat the file. */
+  size_label?: string;
+  /** How to make it runnable after download (chmod note on Unix). */
+  run_hint?: string;
 }
 
 export interface PairCodeResponse {

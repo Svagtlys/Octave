@@ -46,7 +46,9 @@ beforeEach(() => {
       {
         name: 'octave-pi-host-linux-x64',
         label: 'Linux (64-bit)',
-        url: 'https://octave.local/api/devices/host-bin/octave-pi-host-linux-x64',
+        url: '/api/devices/host-bin/octave-pi-host-linux-x64',
+        size_label: '97 MB',
+        run_hint: 'Run: chmod +x octave-pi-host-linux-x64',
       },
     ],
     pi_download_url: 'https://pi.dev/download',
@@ -73,6 +75,15 @@ describe('DevicesCard', () => {
     await waitFor(() =>
       screen.getByText(/curl -fsSL .*host\.mjs.* --code ABCD-1234/),
     );
+    // Standalone build card: file identity + the chmod step. A Linux
+    // download has no extension and no execute bit, so the file manager
+    // and the shell both call it "unknown" until it is made runnable.
+    expect(screen.getByText('Linux (64-bit)')).toBeTruthy();
+    expect(screen.getByText('97 MB')).toBeTruthy();
+    expect(screen.getByText(/chmod \+x octave-pi-host-linux-x64/)).toBeTruthy();
+    const download = screen.getByRole('link', { name: /Linux/ });
+    expect(download.getAttribute('href')).toBe('/api/devices/host-bin/octave-pi-host-linux-x64');
+    expect(download.hasAttribute('download')).toBe(true);
     expect(api.mintPairCode).toHaveBeenCalledTimes(1);
   });
 

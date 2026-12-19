@@ -390,7 +390,10 @@ async def test_pair_code_binaries_are_relative(
         assert [b["url"] for b in body["binaries"]] == [
             "/api/devices/host-bin/octave-pi-host-linux-x64",
         ]
+        b = body["binaries"][0]
+        assert b["size_label"].endswith("MB")
+        assert "chmod +x" in b["run_hint"]
         # ...and the link works fetched relative to the app origin.
-        fetched = await client.get(body["binaries"][0]["url"])
+        fetched = await client.get(b["url"])
         assert fetched.status_code == 200
         assert b"echo hi" in fetched.content

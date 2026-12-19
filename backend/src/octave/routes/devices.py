@@ -38,6 +38,7 @@ from octave.db.models import User
 from octave.pi_bridge.device_registry import DeviceConnection, DeviceRegistry
 from octave.routes.hostdist import (
     BINARIES,
+    RUN_HINTS,
     assemble_host_mjs,
     available_binaries,
     dist_dir,
@@ -114,6 +115,7 @@ async def create_pair_code(
             # Absolute URLs built from request.base_url break whenever a
             # proxy rewrites the Host header.
             "url": f"/api/devices/host-bin/{name}",
+            **binary_meta(name),
         }
         for name, label in available_binaries().items()
     ]
@@ -331,6 +333,24 @@ PI_RELEASE_URL = "https://github.com/badlogic/pi-mono/releases/latest"
 
 
 # -- host runtime downloads (public: the pairing code is the secret) -----------
+
+
+def binary_meta(name: str) -> dict[str, str]:
+    """Size + run instructions for one built binary (pairing UI text).
+
+    A Linux/macOS download arrives with no extension and no execute bit,
+    so the file manager calls it "unknown" and the shell says "Permission
+    denied" — the UI has to say what it is and how to make it runnable."""
+    dist = dist_dir()
+    meta: dict[str, str] = {"run_hint": RUN_HINTS.get(name, "")}
+    if dist is not None:
+        try:
+            size = (dist / name).stat().st_size
+        except OSError:
+            return meta
+        meta["size_bytes"] = str(size)
+        meta["size_label"] = f"{size / (1024 * 1024):.0f} MB"
+    return meta
 
 
 @router.get("/devices/host.mjs")

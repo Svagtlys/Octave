@@ -11,9 +11,21 @@ import {
   fetchDevices,
   mintPairCode,
   type Device,
+  type HostBinary,
   type PairCodeResponse,
 } from '../lib/api/devices';
 import styles from './DevicesCard.module.css';
+
+/** Full runnable pipeline for one downloaded build, from the folder it
+ * landed in. The origin is the browser's own (never the backend's guess
+ * at request.base_url), so it survives the dev proxy and LAN names.
+ * Chained through `run` — the daemon blocks there, which is the point. */
+function hostRunCommand(origin: string, code: string, b: HostBinary): string {
+  const exe = b.name.endsWith('.exe');
+  const invoke = exe ? `${b.name}.exe` : `./${b.name}`;
+  const chmod = exe ? '' : `chmod +x ${invoke} && `;
+  return `${chmod}${invoke} pair ${origin} --code ${code} && ${invoke} run`;
+}
 
 function seenLabel(iso: string | null): string {
   if (!iso) return 'never';
@@ -32,6 +44,7 @@ export default function DevicesCard() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pair, setPair] = useState<PairCodeResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedBin, setCopiedBin] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -66,6 +79,7 @@ export default function DevicesCard() {
     try {
       setPair(await mintPairCode());
       setCopied(false);
+      setCopiedBin(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
@@ -78,6 +92,16 @@ export default function DevicesCard() {
       setCopied(true);
     } catch {
       /* clipboard denied (http): the text is visible for manual copy */
+    }
+  };
+
+  const onCopyBin = async (b: HostBinary) => {
+    if (!pair) return;
+    try {
+      await navigator.clipboard.writeText(hostRunCommand(window.location.origin, pair.code, b));
+      setCopiedBin(b.name);
+    } catch {
+      /* clipboard denied (http): the command is visible for manual copy */
     }
   };
 
@@ -149,11 +173,18 @@ export default function DevicesCard() {
                       <span className={styles.binName}>{b.label}</span>
                       {b.size_label && <span className={styles.binSize}>{b.size_label}</span>}
                     </a>
-                    {b.run_hint && (
-                      <code className={styles.binHint} title={b.run_hint}>
-                        {b.run_hint}
+                    <div className={styles.binCmdRow}>
+                      <code className={styles.binCmd}>
+                        {hostRunCommand(window.location.origin, pair.code, b)}
                       </code>
-                    )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void onCopyBin(b)}
+                      >
+                        {copiedBin === b.name ? 'Copied' : 'Copy'}
+                      </Button>
+                    </div>
                   </div>
                 ))}
                 </div>

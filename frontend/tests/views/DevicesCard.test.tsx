@@ -48,7 +48,6 @@ beforeEach(() => {
         label: 'Linux (64-bit)',
         url: '/api/devices/host-bin/octave-pi-host-linux-x64',
         size_label: '97 MB',
-        run_hint: 'Run: chmod +x octave-pi-host-linux-x64',
       },
     ],
     pi_download_url: 'https://pi.dev/download',
@@ -80,7 +79,14 @@ describe('DevicesCard', () => {
     // and the shell both call it "unknown" until it is made runnable.
     expect(screen.getByText('Linux (64-bit)')).toBeTruthy();
     expect(screen.getByText('97 MB')).toBeTruthy();
-    expect(screen.getByText(/chmod \+x octave-pi-host-linux-x64/)).toBeTruthy();
+    // Full pipeline: chmod (execute bit does not survive download) -> pair
+    // on the browser's own origin -> run. The pairing UI must hand over the
+    // whole line, not just the chmod step.
+    expect(
+      screen.getByText(
+        /chmod \+x \.\/octave-pi-host-linux-x64 && \.\/octave-pi-host-linux-x64 pair \S+ --code ABCD-1234 && \.\/octave-pi-host-linux-x64 run/,
+      ),
+    ).toBeTruthy();
     const download = screen.getByRole('link', { name: /Linux/ });
     expect(download.getAttribute('href')).toBe('/api/devices/host-bin/octave-pi-host-linux-x64');
     expect(download.hasAttribute('download')).toBe(true);

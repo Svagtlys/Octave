@@ -171,6 +171,23 @@
   box-shadow: var(--focus-ring);
 }
 
+/* The full runnable pipeline shown under each build: wrap-friendly mono
+   text + its own copy button, so the card is copy → paste → done. */
+.binCmdRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.binCmd {
+  flex: 1 1 auto;
+  color: var(--color-text-dim, #888);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 /* Links that live inside a .hint sentence (the pi install note). */
 .hintLink {
   color: var(--color-accent, #8b7cf6);

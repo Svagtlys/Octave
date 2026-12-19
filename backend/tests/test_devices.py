@@ -392,7 +392,6 @@ async def test_pair_code_binaries_are_relative(
         ]
         b = body["binaries"][0]
         assert b["size_label"].endswith("MB")
-        assert "chmod +x" in b["run_hint"]
         # ...and the link works fetched relative to the app origin.
         fetched = await client.get(b["url"])
         assert fetched.status_code == 200

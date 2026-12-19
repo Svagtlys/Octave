@@ -22,7 +22,6 @@ from pathlib import Path
 
 __all__ = [
     "BINARIES",
-    "RUN_HINTS",
     "assemble_host_mjs",
     "available_binaries",
     "dist_dir",
@@ -36,16 +35,6 @@ BINARIES = {
     "octave-pi-host-darwin-arm64": "macOS (Apple Silicon)",
 }
 
-#: filename -> shell needed to make the download runnable, shown in the
-#: pairing UI. Windows runs the .exe as-is; Unix needs the execute bit,
-#: which no download preserves — without it the terminal answers
-#: "Permission denied" and the file looks like it is "nothing".
-RUN_HINTS = {
-    "octave-pi-host-windows-x64.exe": "Double-click, or run in cmd: "
-    "octave-pi-host-windows-x64.exe pair <server> --code <code>",
-    "octave-pi-host-linux-x64": "Run: chmod +x octave-pi-host-linux-x64",
-    "octave-pi-host-darwin-arm64": "Run: chmod +x octave-pi-host-darwin-arm64",
-}
 
 _UNZIP_EXPORT = re.compile(r"^export ", re.MULTILINE)
 # Module-level imports move to the front of the assembled file (ESM

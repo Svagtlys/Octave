@@ -38,7 +38,6 @@ from octave.db.models import User
 from octave.pi_bridge.device_registry import DeviceConnection, DeviceRegistry
 from octave.routes.hostdist import (
     BINARIES,
-    RUN_HINTS,
     assemble_host_mjs,
     available_binaries,
     dist_dir,
@@ -336,13 +335,13 @@ PI_RELEASE_URL = "https://github.com/badlogic/pi-mono/releases/latest"
 
 
 def binary_meta(name: str) -> dict[str, str]:
-    """Size + run instructions for one built binary (pairing UI text).
+    """Size of one built binary, for the pairing UI's download cards.
 
-    A Linux/macOS download arrives with no extension and no execute bit,
-    so the file manager calls it "unknown" and the shell says "Permission
-    denied" — the UI has to say what it is and how to make it runnable."""
+    Run instructions are NOT here: the UI composes them from the real
+    browser origin + code (chmod -> pair -> run), which beats any
+    server-side guess at how the app is being reached."""
     dist = dist_dir()
-    meta: dict[str, str] = {"run_hint": RUN_HINTS.get(name, "")}
+    meta: dict[str, str] = {}
     if dist is not None:
         try:
             size = (dist / name).stat().st_size

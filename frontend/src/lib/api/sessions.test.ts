@@ -23,7 +23,7 @@ describe('fetchLatestMessages', () => {
   it('requests the newest page via end=true', async () => {
     await fetchLatestMessages('s_1');
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:8000/api/sessions/s_1/messages?end=true',
+      '/api/sessions/s_1/messages?end=true',
       expect.objectContaining({ method: 'GET', credentials: 'include' })
     );
   });
@@ -61,7 +61,7 @@ describe('fetchOlderMessages', () => {
   it('requests the page below before_seq', async () => {
     await fetchOlderMessages('s_1', 42);
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:8000/api/sessions/s_1/messages?before_seq=42',
+      '/api/sessions/s_1/messages?before_seq=42',
       expect.objectContaining({ method: 'GET', credentials: 'include' })
     );
   });
@@ -92,7 +92,7 @@ describe('fetchSessions', () => {
     mockFetch.mockResolvedValueOnce({ ok: true, text: async () => sessionsPage });
     const page = await fetchSessions();
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:8000/api/sessions?limit=50&offset=0',
+      '/api/sessions?limit=50&offset=0',
       expect.objectContaining({ method: 'GET', credentials: 'include' })
     );
     expect(page.items[0].id).toBe('s_1');
@@ -121,7 +121,7 @@ describe('createSession', () => {
     });
     const created = await createSession();
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:8000/api/sessions',
+      '/api/sessions',
       expect.objectContaining({
         method: 'POST',
         credentials: 'include',
@@ -143,7 +143,7 @@ describe('deleteSession', () => {
     mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '' });
     await deleteSession('a b/c');
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:8000/api/sessions/a%20b%2Fc',
+      '/api/sessions/a%20b%2Fc',
       expect.objectContaining({ method: 'DELETE', credentials: 'include' })
     );
   });

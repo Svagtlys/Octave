@@ -1,0 +1,7 @@
+{
+  "hideThinkingBlock": true,
+  "httpIdleTimeoutMs": 3600000,
+  "packages": [
+    "npm:pi-local-models"
+  ]
+}

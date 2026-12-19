@@ -54,6 +54,7 @@ async def pi_lifespan(app: FastAPI) -> AsyncIterator[None]:
         shared_extensions_dir=(
             Path(settings.extensions_dir) if settings.extensions_dir else None
         ),
+        shared_npm_dir=Path(settings.npm_dir) if settings.npm_dir else None,
         # octave-gate.json: policy the gate extension reads at session start.
         template_files=DEFAULT_TEMPLATE_FILES + (GATE_POLICY_NAME,),
         # mcp.json carries env/header secrets -> 0600 like auth.json.

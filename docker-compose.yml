@@ -1,27 +1,34 @@
-services:
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 5s
+# Octave — production-style single-service deployment (backend/Dockerfile).
+# The UI is served by the backend itself at http://<host>:${OCTAVE_PORT}.
+#
+#   cp .env.example .env   # optional; sensible defaults are baked in
+#   docker compose up -d --build
+#
+# All state lives in the named volumes below; back them up as a unit:
+#   docker run --rm -v octave-data:/data -v $(pwd):/backup alpine \
+#     tar czf /backup/octave-data.tar.gz -C /data .
+#
+# Dev mode is unaffected: run backend + vite as before (docs/DEVELOPMENT.md).
 
-  frontend:
+services:
+  octave:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
-      - "5173:5173"
-    depends_on:
-      backend:
-        condition: service_healthy
-    environment:
-      VITE_API_URL: "http://localhost:8000"
+      - "${OCTAVE_PORT:-8000}:8000"
     volumes:
-      - ./frontend/src:/app/src
+      # /data/db (sqlite), /data/pihomes (per-user pi homes the server
+      # spawns into), /data/pi-template (rendered template). Named so
+      # they inherit the image's non-root ownership on first create.
+      - octave-data:/data
+    environment:
+      # Anything the image bakes can be overridden here, e.g.:
+      # OCTAVE_PI_DEFAULT_MODEL: local-model/Qwen3-8B
+      # OCTAVE_EMBED_BASE_URL: https://lemonade.internal/api/v1
+      # OCTAVE_PUBLIC_URL: https://octave.example   (if ever split-origin)
+      {}
+    restart: unless-stopped
+
+volumes:
+  octave-data:

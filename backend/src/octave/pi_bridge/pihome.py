@@ -195,6 +195,23 @@ class PihomeRenderer:
         target.parent.mkdir(parents=True, exist_ok=True)
         self._write_atomic(target, text.encode("utf-8"), secret=False)
 
+    def render_agent_file(self, user_id: str, name: str, data: bytes) -> None:
+        """Mirror a generated config to ``<home>/.pi/agent/<name>``.
+
+        Some pi extensions (pi-local-models) read ``{cwd}/.pi/agent/``
+        and ignore ``PI_CODING_AGENT_DIR``. ``_safe_rel`` rightly rejects
+        dot-prefixed parts for arbitrary callers, so the prefix is fixed
+        here and only the filename is validated (same rule as
+        ``render_json``). One purpose-built door, not an open policy.
+        """
+        paths = self.paths(user_id)
+        if not paths.root.is_dir():
+            raise PihomeError(f"home not rendered for user {user_id!r}")
+        _safe_filename(name)
+        target = paths.root / ".pi" / "agent" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self._write_atomic(target, data, secret=False)
+
     def remove_file(self, user_id: str, rel: str) -> None:
         """Delete a generated file if present (a cleared prompt must not
         leave a stale SYSTEM.md shadowing pi's default forever)."""

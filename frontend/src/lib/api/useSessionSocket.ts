@@ -138,7 +138,12 @@ export interface UseSessionSocket {
 }
 
 function getWsUrl(): string {
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+  const apiUrl = import.meta.env.VITE_API_URL ?? '';
+  if (!apiUrl) {
+    // Same-origin: derive from the page (works behind any host/TLS).
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    return `${proto}://${window.location.host}/ws`;
+  }
   const wsProtocol = apiUrl.startsWith('https') ? 'wss' : 'ws';
   const host = apiUrl.replace(/^https?:\/\//, '');
   return `${wsProtocol}://${host}/ws`;

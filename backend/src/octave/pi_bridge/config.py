@@ -35,6 +35,12 @@ class PiRuntimeSettings(BaseSettings):
     set when the runtime is enabled."""
 
     extensions_dir: str = ""
+    npm_dir: str = ""
+    """Shared deployer-owned npm package dir (manifest + lock + built
+    node_modules for the extension pack). Symlinked into each home as
+    npm/ so pi finds extension dependencies INSTANTLY — install-at-boot
+    races model registration and kills the first fresh-home spawn."""
+
     ingest_enabled: bool = False
     """Embed finished pi transcripts into the vault at spawn (P3-4)."""
 

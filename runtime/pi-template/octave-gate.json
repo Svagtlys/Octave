@@ -1,0 +1,17 @@
+{
+  "$schema": "./octave-gate.schema.md",
+  "_comment": "Copy-paste-safe baseline: dangerous interpreters off, secrets never written. No path jail by default (allowRoots empty); add one for multi-tenant or exposed deployments.",
+  "denyTools": ["bash"],
+  "pathGuard": {
+    "writeTools": ["write", "edit"],
+    "allowRoots": [],
+    "denyBasenames": [
+      ".env",
+      ".env.local",
+      "id_rsa",
+      "id_ed25519",
+      "credentials.json",
+      ".octave-credentials"
+    ]
+  }
+}

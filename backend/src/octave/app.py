@@ -11,6 +11,7 @@ from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router
 from octave.routes.devices import router as devices_router
 from octave.routes.devices import ws_router as pi_host_ws_router
+from octave.routes.frontend import mount_frontend
 from octave.routes.health import router as health_router
 from octave.routes.mcp_servers import router as mcp_servers_router
 from octave.routes.runners import router as runners_router
@@ -68,3 +69,11 @@ app.include_router(summaries_router, prefix="/api")
 app.include_router(devices_router, prefix="/api")
 app.include_router(ws_router)
 app.include_router(pi_host_ws_router)
+
+
+# -- frontend (production container build) --------------------------------------
+# When OCTAVE_STATIC_DIR points at a built SPA (frontend/dist), the UI is
+# served from the same origin as the API: one port, no CORS, same-origin WS,
+# and pair-time URLs work from any host. Unset (dev) => no-op; dev keeps the
+# vite proxy. See octave.routes.frontend.
+mount_frontend(app)

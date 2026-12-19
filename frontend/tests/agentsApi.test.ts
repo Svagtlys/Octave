@@ -39,7 +39,7 @@ describe('listAgents', () => {
   it('GETs the definitions endpoint and returns items', async () => {
     const fetchMock = stubFetch(200, { items: [definition] });
     const agents = await listAgents();
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/api/agents');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/agents');
     expect(agents[0].name).toBe('Coder');
     expect(agents[0].model_binding).toEqual({ kind: 'tag', tag: 'quick' });
   });
@@ -50,7 +50,7 @@ describe('createAgent', () => {
     const fetchMock = stubFetch(201, definition);
     const created = await createAgent({ name: 'Coder', model_tags: ['quick'] });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://localhost:8000/api/agents');
+    expect(url).toBe('/api/agents');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ name: 'Coder', model_tags: ['quick'] });
     expect(created.id).toBe('a1');
@@ -62,7 +62,7 @@ describe('patchAgent', () => {
     const fetchMock = stubFetch(200, { ...definition, name: 'New' });
     const updated = await patchAgent('a1', { name: 'New', tags: ['x'] });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://localhost:8000/api/agents/a1');
+    expect(url).toBe('/api/agents/a1');
     expect(init.method).toBe('PATCH');
     expect(JSON.parse(init.body)).toEqual({ name: 'New', tags: ['x'] });
     expect(updated.name).toBe('New');
@@ -73,7 +73,7 @@ describe('deleteAgent', () => {
   it('DELETEs the definition path', async () => {
     const fetchMock = stubFetch(204, '');
     await deleteAgent('a/1');
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/api/agents/a%2F1');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/agents/a%2F1');
     expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
   });
 });

@@ -8,7 +8,10 @@ export class ApiError extends Error {
   }
 }
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Empty default = same-origin: in the container build the UI is served
+// BY the backend, and dev keeps working via the vite /api proxy. Set
+// VITE_API_URL only for a split-origin deployment.
+const BASE_URL = import.meta.env.VITE_API_URL ?? '';
 
 // 401 interceptor: auth state clears app-wide when the session dies
 // mid-request (expiry, server-side logout). useAuth registers the hook;

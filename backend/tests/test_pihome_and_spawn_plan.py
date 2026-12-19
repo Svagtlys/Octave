@@ -146,6 +146,25 @@ def test_render_json_rejects_unsafe_names(renderer: PihomeRenderer) -> None:
             renderer.render_json("user-a", bad, {})
 
 
+def test_render_agent_file_mirrors_under_pi_agent(renderer: PihomeRenderer) -> None:
+    """pi-local-models reads {cwd}/.pi/agent/local-models.json and ignores
+    PI_CODING_AGENT_DIR — the renderer needs a fixed-prefix mirror path."""
+    paths = renderer.render("user-a")
+    renderer.render_agent_file("user-a", "local-models.json", b'{"url": "x"}\n')
+    mirrored = paths.root / ".pi" / "agent" / "local-models.json"
+    assert mirrored.read_bytes() == b'{"url": "x"}\n'
+    # refresh overwrites, not appends
+    renderer.render_agent_file("user-a", "local-models.json", b'{"url": "y"}\n')
+    assert mirrored.read_bytes() == b'{"url": "y"}\n'
+
+
+def test_render_agent_file_still_validates_name(renderer: PihomeRenderer) -> None:
+    renderer.render("user-a")
+    for bad in ("../escape.json", "a/b.json", ".hidden.json", "nope.txt"):
+        with pytest.raises(PihomeError):
+            renderer.render_agent_file("user-a", bad, b"{}")
+
+
 def test_missing_template_file_is_skipped(tmp_path: Path) -> None:
     t = tmp_path / "template"
     t.mkdir()

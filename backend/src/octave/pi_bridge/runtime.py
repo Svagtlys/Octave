@@ -401,6 +401,13 @@ class PiRuntime:
             self._renderer.render_json(
                 owner, LOCAL_MODELS_NAME, local_models_payload(base_url)
             )
+            # The pi-local-models extension ignores PI_CODING_AGENT_DIR:
+            # it reads {cwd}/.pi/agent/local-models.json. Mirror the
+            # payload there too (same bytes as the root copy), so every
+            # runtime form — local home and device bundle — agrees.
+            self._renderer.render_agent_file(
+                owner, LOCAL_MODELS_NAME, _json_bytes(local_models_payload(base_url))
+            )
 
     async def device_bundle(
         self, owner: str, *, server_url: str = "", device_token: str = ""

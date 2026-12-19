@@ -54,7 +54,7 @@ describe('API client', () => {
     }
   });
 
-  it('uses BASE_URL from env', async () => {
+  it('defaults to same-origin (container build serves the UI itself)', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       text: async () => '',
@@ -62,7 +62,7 @@ describe('API client', () => {
 
     await get('/api/health');
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:8000/api/health',
+      '/api/health',
       expect.objectContaining({ method: 'GET' })
     );
   });

@@ -3,7 +3,7 @@
 // Chat opens at the newest page (`end=true`) and walks backward via
 // `before_seq`; both render items oldest-first within the page and carry
 // `prev_cursor` (null = no older messages remain).
-import { get, post, deleteRequest } from './client';
+import { deleteRequest, get, patch, post } from './client';
 
 export interface TranscriptMessage {
   seq: number;
@@ -63,6 +63,8 @@ export interface SessionSummary {
   last_message: string | null;
   /** The chat's chosen agent (issue #187); null = default fallback. */
   agent_id?: string | null;
+  /** Runner name this chat runs on; null/absent = this server. */
+  runtime_host?: string | null;
 }
 
 export interface SessionListPage {
@@ -90,4 +92,16 @@ export async function createSession(title?: string): Promise<SessionSummary> {
  */
 export async function deleteSession(sessionId: string): Promise<void> {
   await deleteRequest<void>(`/api/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+/** Pin an UNUSED chat to a runner (null = this server). 409 once the
+ * session has spoken or is running — the picker only shows while unused. */
+export async function setSessionRuntimeHost(
+  sessionId: string,
+  runtimeHost: string | null,
+): Promise<void> {
+  await patch<unknown>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/runtime-host`,
+    { runtime_host: runtimeHost },
+  );
 }

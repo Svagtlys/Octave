@@ -21,6 +21,20 @@ vi.mock('../../src/lib/api/sessions', () => ({
   createSession: vi.fn(),
   deleteSession: vi.fn(),
   callSessionTool: vi.fn(),
+  setSessionRuntimeHost: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../../src/lib/api/devices', () => ({
+  fetchDevices: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../../src/lib/auth/useAuth', () => ({
+  useAuth: () => ({
+    user: null,
+    status: 'loading',
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
 }));
 
 // The composer's !tool autocomplete needs the fleet snapshot (issue #113).

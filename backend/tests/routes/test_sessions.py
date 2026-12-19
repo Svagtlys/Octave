@@ -664,3 +664,74 @@ async def test_delete_repeat_404(app_and_factory) -> None:
         response = await client.delete(f"/api/sessions/{session_id}")
         assert response.status_code == 404
         assert "Session not found" in response.json()["detail"]
+
+
+# -- runtime_host (device picker backend, Phase 6a) ---------------------------
+
+
+async def test_create_auto_host_is_none_without_devices(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        response = await client.post("/api/sessions", json={"title": "auto"})
+        assert response.status_code == 201
+        assert response.json()["runtime_host"] is None
+
+
+async def test_create_explicit_host_pins(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        r = await client.post(
+            "/api/sessions", json={"title": "pinned", "runtime_host": "laptop"}
+        )
+        assert r.status_code == 201
+        assert r.json()["runtime_host"] == "laptop"
+        # "server" is the explicit-local sentinel: stored as None
+        r2 = await client.post(
+            "/api/sessions", json={"title": "local", "runtime_host": "server"}
+        )
+        assert r2.json()["runtime_host"] is None
+    async with factory() as session:
+        row = await session.get(Session, r.json()["id"])
+        assert row.runtime_host == "laptop"
+        row2 = await session.get(Session, r2.json()["id"])
+        assert row2.runtime_host == "local"
+
+
+async def test_patch_runtime_host_unused_session(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = (await client.post("/api/sessions", json={"title": "mover"})).json()["id"]
+        r = await client.patch(f"/api/sessions/{sid}/runtime-host", json={"runtime_host": "deck"})
+        assert r.status_code == 200
+        assert r.json()["runtime_host"] == "deck"
+        r = await client.patch(f"/api/sessions/{sid}/runtime-host", json={"runtime_host": None})
+        assert r.json()["runtime_host"] is None
+
+
+async def test_patch_runtime_host_404_and_409_used(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        r = await client.patch(
+            "/api/sessions/deadbeef/runtime-host", json={"runtime_host": "deck"}
+        )
+        assert r.status_code == 404
+        sid = (await client.post("/api/sessions", json={"title": "used"})).json()["id"]
+        # Seed one event directly: the session has "spoken" on its host.
+        async with factory() as db:
+            participants = (await db.scalars(select(Participant))).all()
+            author = next(p for p in participants if p.user_id is not None)
+            await EventStore(db).append(
+                session_id=sid,
+                kind=EventKind.USER_MESSAGE,
+                author_participant_id=author.id,
+                payload={"content": "hi"},
+            )
+            await db.commit()
+        r = await client.patch(
+            f"/api/sessions/{sid}/runtime-host", json={"runtime_host": "deck"}
+        )
+        assert r.status_code == 409

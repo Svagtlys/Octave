@@ -62,6 +62,10 @@ class SessionActivityRow:
     last_message: str | None
     agent_id: str | None = None
     """The chat's chosen agent (issue #187); None = unset (default fallback)."""
+    runtime_host: str | None = None
+    """Named pi runner this session runs on (ADR 0005 / pairing); None =
+    this server. Surfaced so the chat UI can show and (while unused)
+    choose where the session runs."""
 
 
 @dataclass(frozen=True)
@@ -201,6 +205,7 @@ class SessionStore:
                 last_activity,
                 last_message_payload,
                 Session.agent_id,
+                Session.runtime_host,
             )
             .where(Session.id.in_(membership))
             .order_by(last_activity.desc(), Session.id.desc())
@@ -227,6 +232,7 @@ class SessionStore:
                     last_activity=row.last_activity,
                     last_message=content,
                     agent_id=row.agent_id,
+                    runtime_host=row.runtime_host,
                 )
             )
         return items, int(total or 0)

@@ -12,15 +12,16 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user
 from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
 from octave.db.locking import commit_writes
-from octave.db.models import User
+from octave.db.models import Event, Session, User
 from octave.db.session_store import (
     SessionActivityRow,
     SessionStore,
@@ -36,6 +37,11 @@ PREVIEW_MAX_CHARS = 140
 
 class CreateSessionRequest(BaseModel):
     title: str | None = Field(default=None, max_length=200)
+    runtime_host: str | None = None
+    """Where to run: omitted = auto (the owner's paired device if one is
+    online-assigned, else this server); null or "server" = force this
+    server; otherwise the named paired device. Unknown names fail loud
+    at spawn (runtime contract), not here."""
 
 
 class SessionResponse(BaseModel):
@@ -46,6 +52,8 @@ class SessionResponse(BaseModel):
     last_message: str | None
     agent_id: str | None = None
     """The chat's chosen agent (issue #187); None = default fallback."""
+    runtime_host: str | None = None
+    """Runner name this session runs on; None = this server."""
 
 
 class SessionListResponse(BaseModel):
@@ -126,13 +134,19 @@ async def create_session(
     participant_id = await _require_participant_id(store, user)
     # Pairing-flow routing: if the owner has a dial-in device, their
     # sessions run on THEIR machine automatically (no clicks).
-    from octave.db.device_store import DeviceStore
-
-    device = await DeviceStore(session).device_for_user(user.id)
     # plain values only: rollback inside commit_writes expires ORM state,
     # and a lazy attribute load would detonate in the retry's greenlet.
     owner_id, part_id, title = user.id, participant_id, body.title
-    host = device.name if device else None
+    if "runtime_host" in body.model_fields_set:
+        # Explicit choice: null/"server" = this box, else pin the device.
+        chosen = body.runtime_host
+        host = None if chosen in (None, "", "server") else chosen
+    else:
+        # Auto (pairing-flow default): owner's dial-in device if any.
+        from octave.db.device_store import DeviceStore
+
+        device = await DeviceStore(session).device_for_user(user.id)
+        host = device.name if device else None
     row = await commit_writes(
         session,
         lambda: store.create_session(
@@ -149,6 +163,7 @@ async def create_session(
         last_activity=row.created_at,
         last_message=None,
         agent_id=None,
+        runtime_host=_external_host(row.runtime_host),
     )
 
 
@@ -160,6 +175,82 @@ def _to_response(row: SessionActivityRow) -> SessionResponse:
         last_activity=row.last_activity,
         last_message=_preview(row.last_message),
         agent_id=row.agent_id,
+        runtime_host=_external_host(row.runtime_host),
+    )
+
+
+def _external_host(value: str | None) -> str | None:
+    """The schema sentinel ``"local"`` (NOT NULL column) never crosses the
+    wire: the API contract is ``None`` = this server, a name = device."""
+    return None if value in (None, "local") else value
+
+
+class RuntimeHostBody(BaseModel):
+    runtime_host: str | None = None
+
+
+@router.patch("/{session_id}/runtime-host")
+async def set_runtime_host(
+    session_id: str,
+    body: RuntimeHostBody,
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> SessionResponse:
+    """Pin an UNUSED session to a runner (or back to the server).
+
+    The chat's machine picker. Deliberately narrow: only a session with
+    no transcript events and no supervised process may move — a session
+    that has already spoken has its pi transcript on that machine, and
+    switching hosts there would silently orphan its context. Once the
+    first message lands the runner is fixed for the session's life."""
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict == "missing":
+        raise HTTPException(status_code=404, detail="Session not found")
+    if verdict != "granted":
+        raise HTTPException(status_code=403, detail="Not your session")
+    from octave.pi_bridge.supervisor import SessionLiveness
+
+    runtime = getattr(request.app.state, "pi_runtime", None)
+    if runtime is not None:
+        status = runtime.supervisor.status(session_id)
+        if status is not None and status.liveness in (
+            SessionLiveness.SPAWNING,
+            SessionLiveness.LIVE,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="session is already running — start a new chat to move it",
+            )
+    events = await session.scalar(
+        select(func.count()).select_from(Event).where(Event.session_id == session_id)
+    )
+    if events:
+        raise HTTPException(
+            status_code=409,
+            detail="session already has messages — start a new chat to move it",
+        )
+    chosen = body.runtime_host
+    host = None if chosen in (None, "", "server") else chosen
+
+    async def _mutate() -> None:
+        row = await session.get(Session, session_id)
+        if row is None:  # raced with delete
+            raise HTTPException(status_code=404, detail="Session not found")
+        row.runtime_host = host or "local"
+
+    await commit_writes(session, _mutate)
+    await session.commit()
+    row = await session.get(Session, session_id)
+    return SessionResponse(
+        id=session_id,
+        title=row.title if row else None,
+        created_at=row.created_at if row else None,
+        last_activity=row.created_at if row else None,
+        last_message=None,
+        agent_id=None,
+        runtime_host=_external_host(row.runtime_host) if row else None,
     )
 
 

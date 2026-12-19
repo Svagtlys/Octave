@@ -120,3 +120,22 @@
 .toolCards {
   margin: 0.3rem 0;
 }
+
+.hostRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px 6px;
+}
+
+.hostLabel {
+  font-size: 0.78rem;
+  opacity: 0.65;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hostHint {
+  font-size: 0.75rem;
+  opacity: 0.5;
+}

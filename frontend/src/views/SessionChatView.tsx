@@ -16,7 +16,10 @@ import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { PiDialog } from '../components/chat/PiDialog';
 import { ConversationList } from '../components/chat/ConversationList';
 import { useConversations } from '../lib/api/useConversations';
-import { Button } from '../components/ui';
+import { Button, Select } from '../components/ui';
+import { useAuth } from '../lib/auth/useAuth';
+import { fetchDevices, type Device } from '../lib/api/devices';
+import { setSessionRuntimeHost } from '../lib/api/sessions';
 import styles from './SessionChatView.module.css';
 
 type LoadState = 'loading' | 'ready' | 'error';
@@ -344,6 +347,40 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // the chat column below.
   const navigate = useNavigate();
   const conversations = useConversations();
+  const auth = useAuth();
+
+  // "Runs on" picker: where THIS chat's pi executes. Only meaningful
+  // while the chat is unused (its transcript lives on the chosen
+  // machine); the backend 409s any move after the first message.
+  const summary = conversations.sessions.find((c) => c.id === sessionId);
+  const [myDevices, setMyDevices] = useState<Device[]>([]);
+  const [hostOverride, setHostOverride] = useState<string | null | undefined>(undefined);
+  const hostValue = hostOverride !== undefined ? hostOverride : summary?.runtime_host ?? null;
+
+  useEffect(() => {
+    void (async () => {
+      const me = auth.user;
+      if (!me) return;
+      try {
+        const all = await fetchDevices();
+        setMyDevices(all.filter((d) => d.user_id === me.id));
+      } catch {
+        /* devices are optional infrastructure */
+      }
+    })();
+  }, [auth.user]);
+
+  const handleHostChange = useCallback(
+    (value: string) => {
+      const next = value === 'server' ? null : value;
+      setHostOverride(next);
+      void setSessionRuntimeHost(sessionId, next).catch(() => {
+        /* already running or used: keep the old badge truthful */
+        conversations.refresh();
+      });
+    },
+    [sessionId, conversations]
+  );
 
   const handleSelect = useCallback(
     (id: string) => {
@@ -488,6 +525,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               </div>
             )}
             <div className={styles.composerArea}>
+              {myDevices.length > 0 && messages.length === 0 && !awaitingReply && (
+                <div className={styles.hostRow}>
+                  <span className={styles.hostLabel}>Runs on</span>
+                  <Select
+                    options={[
+                      { value: 'server', label: 'This server' },
+                      ...myDevices.map((d) => ({
+                        value: d.name,
+                        label: d.online ? d.name : `${d.name} (offline)`,
+                      })),
+                    ]}
+                    value={hostValue ?? 'server'}
+                    onValueChange={handleHostChange}
+                  />
+                  <span className={styles.hostHint}>Pick before the first message</span>
+                </div>
+              )}
               <div className={styles.composerRow}>
                 {piMode && awaitingReply && (
                   <Button variant="ghost" size="sm" onClick={() => sendPiAbort()}>

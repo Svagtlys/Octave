@@ -1,0 +1,100 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pairRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pairBox {
+  border: 1px solid var(--color-border, #333);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--color-surface-2, rgba(255, 255, 255, 0.03));
+}
+
+.cmdRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmd {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-bg, #111);
+  border: 1px solid var(--color-border, #333);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border, #2a2a2a);
+}
+
+.table th {
+  font-weight: 600;
+  opacity: 0.7;
+  font-size: 0.8rem;
+}
+
+.dotOnline,
+.dotOffline {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dotOnline {
+  background: var(--color-ok, #4ade80);
+}
+
+.dotOffline {
+  background: var(--color-text-dim, #666);
+}
+
+.muted {
+  opacity: 0.65;
+}
+
+.removeBtn {
+  margin-left: 8px;
+  color: var(--color-err, #f87171);
+}
+
+.hint {
+  font-size: 0.82rem;
+  opacity: 0.75;
+  margin: 0;
+}
+
+.success {
+  color: var(--color-ok, #4ade80);
+  font-size: 0.85rem;
+}
+
+.errorText {
+  color: var(--color-err, #f87171);
+  font-size: 0.85rem;
+}

@@ -23,6 +23,7 @@ import {
   type ModelOption,
   type UpdateInferenceConfigInput,
 } from '../lib/api/inferenceSettings';
+import DevicesCard from './DevicesCard';
 import McpSettingsCard from './McpSettingsCard';
 import ModelTagsCard from './ModelTagsCard';
 import styles from './SettingsView.module.css';
@@ -312,6 +313,9 @@ export default function SettingsView() {
         </div>
         <div className={styles.mcpCard}>
           <ModelTagsCard />
+        </div>
+        <div className={styles.mcpCard}>
+          <DevicesCard />
         </div>
       </section>
     </TooltipProvider>

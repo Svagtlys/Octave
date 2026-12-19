@@ -1,0 +1,205 @@
+// Settings → Devices: pair a personal PC / laptop to run pi as a dial-in
+// Octave host (Phase 6a). The pairing code is minted here, redeemed by the
+// `@octave/pi-host` CLI on the device; assignment decides WHOSE Octave
+// config that machine's sessions run as. Device tokens never reach this UI.
+import { useCallback, useEffect, useState } from 'react';
+import { Button, Card, Select } from '../components/ui';
+import { fetchMe, type AuthUser } from '../lib/api/client';
+import {
+  assignDevice,
+  deleteDevice,
+  fetchDevices,
+  mintPairCode,
+  type Device,
+  type PairCodeResponse,
+} from '../lib/api/devices';
+import styles from './DevicesCard.module.css';
+
+function seenLabel(iso: string | null): string {
+  if (!iso) return 'never';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `${hrs}h ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+export default function DevicesCard() {
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [isOwner, setIsOwner] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pair, setPair] = useState<PairCodeResponse | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setDevices(await fetchDevices());
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const me = await fetchMe();
+        setIsOwner(me.role === 'owner');
+        if (me.role === 'owner') {
+          const { get } = await import('../lib/api/client');
+          setUsers(await get<AuthUser[]>('/api/users'));
+        }
+      } catch {
+        /* the list reload below surfaces real failures */
+      }
+      await reload();
+    })();
+    // Online state is server-tracked; poll while this card is open.
+    const timer = window.setInterval(() => void reload(), 10_000);
+    return () => window.clearInterval(timer);
+  }, [reload]);
+
+  const onPair = async () => {
+    try {
+      setPair(await mintPairCode());
+      setCopied(false);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const onCopy = async () => {
+    if (!pair) return;
+    try {
+      await navigator.clipboard.writeText(pair.pair_command);
+      setCopied(true);
+    } catch {
+      /* clipboard denied (http): the text is visible for manual copy */
+    }
+  };
+
+  const onAssign = async (device: Device, userId: string) => {
+    setNotice(null);
+    try {
+      await assignDevice(device.id, userId || null);
+      await reload();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const onDelete = async (device: Device) => {
+    if (!window.confirm(`Forget device “${device.name}”? Its token stops working immediately.`)) {
+      return;
+    }
+    try {
+      await deleteDevice(device.id);
+      await reload();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const expiresSoon =
+    pair && new Date(pair.expires_at).getTime() < Date.now() ? 'expired — mint a new one' : null;
+
+  return (
+    <Card header={<strong>Devices</strong>}>
+      <div className={styles.body}>
+        {isOwner && (
+          <div className={styles.pairRow}>
+            <Button variant="secondary" onClick={() => void onPair()}>
+              Pair a new device
+            </Button>
+            {pair && (
+              <span className={styles.hint}>
+                code <code>{pair.code}</code>{' '}
+                {expiresSoon ?? (
+                  <>
+                    expires {new Date(pair.expires_at).toLocaleTimeString()} — valid for one device
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        )}
+
+        {pair && (
+          <div className={styles.pairBox}>
+            <p className={styles.hint}>
+              On the device (needs Node.js — nothing else): paste this once.
+            </p>
+            <div className={styles.cmdRow}>
+              <code className={styles.cmd}>{pair.pair_command}</code>
+              <Button variant="ghost" size="sm" onClick={() => void onCopy()}>
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+            <p className={styles.hint}>
+              No pi yet?{' '}
+              <a href={pair.pi_download_url} target="_blank" rel="noreferrer">
+                Download pi
+              </a>{' '}
+              — the host app installs it automatically on first run.
+            </p>
+          </div>
+        )}
+
+        {loadError && <p className={styles.errorText}>{loadError}</p>}
+        {notice && <p className={styles.success}>{notice}</p>}
+
+        {devices.length === 0 ? (
+          <p className={styles.hint}>No devices paired yet.</p>
+        ) : (
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Status</th>
+                <th>Last seen</th>
+                {isOwner && <th>Runs as</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {devices.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.name}</td>
+                  <td>
+                    <span className={d.online ? styles.dotOnline : styles.dotOffline} />{' '}
+                    {d.online ? 'online' : 'offline'}
+                  </td>
+                  <td className={styles.muted}>{seenLabel(d.last_seen_at)}</td>
+                  {isOwner && (
+                    <td>
+                      <Select
+                        aria-label={`Run sessions on ${d.name} as`}
+                        value={d.user_id ?? ''}
+                        onValueChange={(value) => void onAssign(d, value)}
+                        options={[
+                          { value: '', label: 'unassigned' },
+                          ...users.map((u) => ({ value: u.id, label: u.display_name || u.username })),
+                        ]}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={styles.removeBtn}
+                        onClick={() => void onDelete(d)}
+                      >
+                        Forget
+                      </Button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {!isOwner && <p className={styles.hint}>Ask the owner to assign a device to you.</p>}
+      </div>
+    </Card>
+  );
+}

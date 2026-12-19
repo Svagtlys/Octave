@@ -234,17 +234,39 @@ class TestAgentSystemPrompt:
         assert sysmd.exists()
         assert sysmd.read_text().startswith("You are Sage.")
 
-    async def test_cleared_prompt_removes_system_md(self, real_env) -> None:
+    async def test_blank_prompt_falls_back_to_home_assistant(self, real_env) -> None:
+        """Blank = Octave's home-assistant persona, never pi's coding
+        preamble (the product's ghost, not pi's)."""
         factory, renderer, _ = real_env
         await self._set_agent_prompt(factory, "temporaries")
         rt = self._runtime(real_env)
         renderer.render("alice")
         await rt._project_context("alice")
         sysmd = renderer.paths("alice").root / "SYSTEM.md"
-        assert sysmd.exists()
+        assert "temporaries" in sysmd.read_text()
         await self._set_agent_prompt(factory, None)
         await rt._project_context("alice")
-        assert not sysmd.exists()
+        body = sysmd.read_text()
+        assert "temporaries" not in body
+        assert "home assistant" in body.lower()
+        assert "coding assistant" not in body.lower()
+
+    async def test_no_agent_row_still_ships_persona(self, real_env) -> None:
+        """Fresh installs: no agents table row at all -> persona anyway."""
+        from octave.db.models import Agent
+
+        factory, renderer, _ = real_env
+        async with factory() as session:
+            row = await session.get(Agent, "octave-default")
+            if row is not None:
+                await session.delete(row)
+            await session.commit()
+        rt = self._runtime(real_env)
+        renderer.render("alice")
+        await rt._project_context("alice")
+        assert "home assistant" in (
+            renderer.paths("alice").root / "SYSTEM.md"
+        ).read_text().lower()
 
     async def test_device_bundle_carries_system_md(self, real_env) -> None:
         factory, renderer, _ = real_env
@@ -254,6 +276,15 @@ class TestAgentSystemPrompt:
             "alice", server_url="http://x", device_token="tok"
         )
         assert b"Device persona here." in files["SYSTEM.md"]
+
+    async def test_device_bundle_falls_back_to_persona(self, real_env) -> None:
+        factory, renderer, _ = real_env
+        await self._set_agent_prompt(factory, None)
+        rt = self._runtime(real_env)
+        files = await rt.device_bundle(
+            "alice", server_url="http://x", device_token="tok"
+        )
+        assert b"home assistant" in files["SYSTEM.md"].lower()
 
 
 class TestLocalModelsProjection:

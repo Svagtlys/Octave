@@ -435,7 +435,7 @@ export default function AgentsView() {
                 </Field>
 
                 <Field htmlFor="agent-prompt" label="System prompt"
-                  description="Replaces the assistant's built-in prompt entirely. Blank = built-in. Identity & preferences still apply on top.">
+                  description="Replaces the assistant's built-in prompt entirely. Blank = Octave's home-assistant default. Identity & preferences still apply on top.">
                   <Textarea
                     id="agent-prompt"
                     rows={4}

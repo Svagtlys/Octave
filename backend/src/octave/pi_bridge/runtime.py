@@ -54,6 +54,7 @@ from octave.mcp.errors import McpConfigError
 from .client import PiRpcClient, PiRpcError
 from .config import PiRuntimeSettings
 from .context_render import (
+    DEFAULT_SYSTEM_PROMPT,
     LOCAL_MODELS_NAME,
     OCTAVE_CONTEXT_NAME,
     local_models_payload,
@@ -387,10 +388,11 @@ class PiRuntime:
             owner
         )
         self._renderer.render_json(owner, OCTAVE_CONTEXT_NAME, context)
-        if agent_prompt:
-            self._renderer.render_file(owner, SYSTEM_PROMPT_NAME, agent_prompt + "\n")
-        else:
-            self._renderer.remove_file(owner, SYSTEM_PROMPT_NAME)
+        # Blank agent prompt = Octave's own home-assistant persona — a
+        # coding-agent preamble in a personal-assistant product is the
+        # wrong ghost. The Agents UI text always wins when set.
+        system_prompt = agent_prompt or DEFAULT_SYSTEM_PROMPT
+        self._renderer.render_file(owner, SYSTEM_PROMPT_NAME, system_prompt + "\n")
         self._renderer.render_tree(owner, skills, replace_dir="skills")
         # Settings → Inference steers pi's model discovery (P5): configured
         # base_url -> <home>/local-models.json. No row / no base_url:
@@ -419,8 +421,8 @@ class PiRuntime:
             device_token=device_token,
         )
         files = self._renderer.template_bundle()
-        if agent_prompt:
-            files[SYSTEM_PROMPT_NAME] = (agent_prompt + "\n").encode("utf-8")
+        system_prompt = agent_prompt or DEFAULT_SYSTEM_PROMPT
+        files[SYSTEM_PROMPT_NAME] = (system_prompt + "\n").encode("utf-8")
         files[MCP_JSON_NAME] = _json_bytes(mcp)
         if device_token:
             files[RECALL_BRIDGE_NAME] = _recall_bridge_bytes()
@@ -565,9 +567,10 @@ class PiRuntime:
 RECALL_SERVER_NAME = "octave-recall"
 SYSTEM_PROMPT_NAME = "SYSTEM.md"
 """pi reads ``<agent-dir>/SYSTEM.md`` and uses it INSTEAD of its built-in
-system prompt (docs/configuration.md). Octave renders the Agents UI's
-prompt (default agent definition, ``assignments.prompt``) here: the
-user's text takes precedence over anything pi ships. Identity/
+system prompt (docs/configuration.md). Octave ALWAYS ships this file:
+the Agents UI's prompt (default agent definition, ``assignments.prompt``)
+when set, else ``DEFAULT_SYSTEM_PROMPT`` — the home-assistant persona.
+Pi's coding-agent preamble never reaches the product. Identity/
 preferences still ride the octave-context extension section, and skills
 still load — those are Octave/pi layers, not pi's base prompt."""
 

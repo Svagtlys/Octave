@@ -395,3 +395,34 @@ roadmap item); pgvector (unchanged plan); the Agent Manager dashboard beyond
 definitions/assignments; and honest multi-user *isolation* (§4.4, resolved: single
 trust domain for now). Per §9.5, the harness was never the point — this plan trades
 harness-building for product velocity deliberately.
+
+---
+
+## Addendum — Phase 6a: device pairing & dial-in hosts (2026-12-19)
+
+A paired PC/laptop runs `@octave/pi-host` (Node ≥18, no Python, no admin,
+Windows-first): it dials OUT to Octave, redeems a one-time pairing code, and
+hosts pi processes on demand. Sessions of the assigned user route to their
+machine automatically.
+
+**Parity contract** (verified live 2026-12-19 — a device session called
+`mcp__octave_recall__remember`, the memory landed server-side, the answer
+streamed back): the home bundle (13–14 files) is byte-identical to what a
+local spawn renders — models.json, settings.json, local-models.json (also
+at `.pi/agent/`, the path the pi-local-models extension actually reads),
+mcp.json (recall via the bundled stdio bridge → `POST /api/devices/recall`,
+device-token auth), extensions, skills, standing context. Device tokens are
+reach-protection inside the single trust domain, never sandboxing.
+
+Gotchas discovered (each cost a day; recorded so the next Windows pass
+doesn't): pi's MCP exposure defaults to *codemode* — tools invisible to the
+model unless `exposure: "direct"`; pi resolves relative stdio args against
+somewhere that isn't cwd — the host rewrites `__OCTAVE_HOME__` post-unzip;
+set_model must retry across extension-registration latency (background task,
+first prompt joins); a request touching two SQLite engines must commit its
+read txn first; small models (≤4B) loop on direct tool-calls via Lemonade —
+default-model choice is a deployment decision, not a platform guarantee.
+
+Remaining Phase 6 polish (parked): verify the real Windows laptop end-to-end,
+`--pi-version` pin flag, transcript upload-back so vault ingest covers device
+sessions (transcripts currently live only on the device).

@@ -165,6 +165,7 @@ async def test_pair_flow_http(app_and_factory) -> None:
         assert body["pair_command"].endswith(body["code"])
         assert body["host_script_url"].endswith("/api/devices/host.mjs")
         assert body["binaries"] == []  # no OCTAVE_PI_HOST_DIST under pytest
+        assert body["host_script_url"] == "/api/devices/host.mjs"
         assert body["code"]
 
         script = await client.get("/api/devices/host.mjs")
@@ -370,3 +371,22 @@ def test_ws_handshake_and_registry(tmp_path: Path) -> None:
             time.sleep(0.02)
         assert not registry.is_online(device_id)
 
+
+
+async def test_pair_code_binaries_are_relative(app_and_factory, tmp_path, monkeypatch) -> None:
+    """Binary hrefs must be same-origin-relative: absolute URLs built from
+    request.base_url resolve wrong behind a dev proxy (Host rewritten) and
+    404 in the browser."""
+    dist = tmp_path / "host-bin-dist"
+    dist.mkdir()
+    (dist / "octave-pi-host-linux-x64").write_bytes(b"#!/bin/sh\necho hi\n")
+    monkeypatch.setenv("OCTAVE_PI_HOST_DIST", str(dist))
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        body = (await client.post("/api/devices/pair-codes")).json()
+        assert [b["url"] for b in body["binaries"]] == ["/api/devices/host-bin/octave-pi-host-linux-x64"]
+        # ...and the served link actually works when fetched relative to the app origin.
+        fetched = await client.get(body["binaries"][0]["url"])
+        assert fetched.status_code == 200
+        assert b"echo hi" in fetched.content

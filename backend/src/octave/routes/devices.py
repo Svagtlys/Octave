@@ -109,7 +109,11 @@ async def create_pair_code(
         {
             "name": name,
             "label": label,
-            "url": f"{base}/devices/host-bin/{name}",
+            # Relative on purpose: the browser fetches it through whatever
+            # origin it already reaches the app by (vite, TLS, LAN name).
+            # Absolute URLs built from request.base_url break whenever a
+            # proxy rewrites the Host header.
+            "url": f"/api/devices/host-bin/{name}",
         }
         for name, label in available_binaries().items()
     ]
@@ -120,7 +124,7 @@ async def create_pair_code(
             f"curl -fsSL {origin}/api/devices/host.mjs -o octave-pi-host.mjs "
             f"&& node octave-pi-host.mjs pair {origin} --code {pair.code}"
         ),
-        host_script_url=f"{origin}/api/devices/host.mjs",
+        host_script_url="/api/devices/host.mjs",
         binaries=binaries,
         pi_download_url=PI_RELEASE_URL,
     )

@@ -139,22 +139,18 @@ export default function DevicesCard() {
               </Button>
             </div>
             {pair.binaries.length > 0 && (
-              <p className={styles.hint}>
-                No Node on that machine? Grab a standalone build:{' '}
-                {pair.binaries.map((b, i) => (
-                  <span key={b.name}>
-                    {i > 0 && <span>, </span>}
-                    <a href={b.url} download>
-                      {b.label}
-                    </a>
-                  </span>
-                ))}{' '}
-                — same CLI, no prerequisites.
+              <p className={styles.binRow}>
+                <span className={styles.binRowLabel}>No Node on that machine? Standalone builds:</span>
+                {pair.binaries.map((b) => (
+                  <a key={b.name} className={styles.downloadLink} href={b.url} download>
+                    {b.label}
+                  </a>
+                ))}
               </p>
             )}
             <p className={styles.hint}>
               No pi yet?{' '}
-              <a href={pair.pi_download_url} target="_blank" rel="noreferrer">
+              <a className={styles.hintLink} href={pair.pi_download_url} target="_blank" rel="noreferrer">
                 Download pi
               </a>{' '}
               — the host app installs it automatically on first run.

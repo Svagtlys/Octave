@@ -203,7 +203,7 @@ async def pair_device(
 
 async def _authenticate_device(
     request: Request, session: AsyncSession
-) -> Any:
+) -> tuple[Any, str]:
     header = request.headers.get("authorization", "")
     token = header.removeprefix("Bearer ").strip() or request.query_params.get(
         "token", ""
@@ -211,7 +211,7 @@ async def _authenticate_device(
     row = await DeviceStore(session).verify_device_token(token)
     if row is None:
         raise HTTPException(status_code=401, detail="unknown device token")
-    return row
+    return row, token
 
 
 @router.get("/devices/bundle")
@@ -224,7 +224,7 @@ async def device_bundle(
 
     Rendered for the device's ASSIGNED user; unassigned devices get 409
     (owner must pick whose config this PC runs)."""
-    row = await _authenticate_device(request, session)
+    row, plaintext = await _authenticate_device(request, session)
     if not row.user_id:
         raise HTTPException(
             status_code=409, detail="device not assigned to a user yet"
@@ -232,7 +232,10 @@ async def device_bundle(
     runtime = getattr(request.app.state, "pi_runtime", None)
     if runtime is None:
         raise HTTPException(status_code=503, detail="pi runtime not enabled")
-    files: dict[str, bytes] = await runtime.device_bundle(row.user_id)
+    server_origin = str(request.base_url).rstrip("/").removesuffix("/api")
+    files: dict[str, bytes] = await runtime.device_bundle(
+        row.user_id, server_url=server_origin, device_token=plaintext
+    )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
         for rel, data in sorted(files.items()):
@@ -245,6 +248,55 @@ async def device_bundle(
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="pi-home.zip"'},
     )
+
+
+class RecallCallBody(BaseModel):
+    tool: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/devices/recall")
+async def device_recall(
+    request: Request,
+    body: RecallCallBody,
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, str]:
+    """The recall MCP tools, REST-shaped, for the device bridge.
+
+    The stdio MCP entry in a device's mcp.json runs the bundled
+    ``octave-recall-bridge.js``, which forwards here with the device
+    token. Memory (and the embedding call to Lemonade) stays
+    server-side; the laptop only moves text. Owner is inferred from the
+    device's assignment — a device can only touch ITS user's memory."""
+    row, _token = await _authenticate_device(request, session)
+    if not row.user_id:
+        raise HTTPException(
+            status_code=409, detail="device not assigned to a user yet"
+        )
+    # End the request's read transaction BEFORE the recall tools open
+    # their own engine: SHARED (auth SELECT) + recall's write commit
+    # (EXCLUSIVE) is a self-deadlock while this request keeps its txn
+    # open. Release first, touch after — one SQLite flow at a time.
+    await session.commit()
+    from octave.recall import server as recall
+
+    fn = {
+        "recall_memory": recall.recall_memory,
+        "remember": recall.remember,
+        "list_memories": recall.list_memories,
+    }.get(body.tool)
+    if fn is None:
+        raise HTTPException(
+            status_code=404, detail=f"unknown recall tool: {body.tool!r}"
+        )
+    try:
+        with recall.request_owner(row.user_id):
+            result = await fn(**body.args)
+    except TypeError as exc:
+        raise HTTPException(status_code=400, detail=f"bad arguments: {exc}") from exc
+    await DeviceStore(session).touch_last_seen(row.id)
+    await session.commit()
+    return {"result": str(result)}
 
 
 # -- the dial-in WebSocket ------------------------------------------------------

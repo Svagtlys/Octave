@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -26,7 +29,19 @@ mcp = FastMCP("octave-recall")
 
 _KINDS = {str(k): k for k in VaultKind}
 
-_CTX: dict[str, Any] = {}
+_CTX: dict[str, dict[str, Any]] = {}
+
+_OWNER_CV: ContextVar[str | None] = ContextVar("octave_recall_owner", default=None)
+
+
+@contextmanager
+def request_owner(owner: str) -> Iterator[None]:
+    """Bind the acting user for in-process callers (device REST endpoint)."""
+    token = _OWNER_CV.set(owner)
+    try:
+        yield
+    finally:
+        _OWNER_CV.reset(token)
 
 
 def _fail(msg: str) -> str:
@@ -34,26 +49,37 @@ def _fail(msg: str) -> str:
 
 
 async def _ctx() -> dict[str, Any]:
-    """Lazy one-shot wiring: settings -> adapter -> engine -> factory."""
-    if not _CTX:
-        owner = os.environ.get("OCTAVE_RECALL_USER_ID")
-        if not owner:
-            raise RuntimeError("OCTAVE_RECALL_USER_ID is not set")
+    """Per-owner lazy wiring: settings -> adapter -> engine -> factory.
+
+    Owner resolves from the ``request_owner`` contextvar first (in-server
+    REST callers, e.g. the device recall endpoint), then from the stdio
+    process's OCTAVE_RECALL_USER_ID env. Each owner gets its own engine —
+    the stdio server's classic single-owner path is unchanged."""
+    owner = _OWNER_CV.get() or os.environ.get("OCTAVE_RECALL_USER_ID")
+    if not owner:
+        raise RuntimeError("OCTAVE_RECALL_USER_ID is not set")
+    ctx = _CTX.get(owner)
+    if ctx is None:
         config = DatabaseSettings().to_db_config()
         from dataclasses import replace as _replace
 
-        # Dedicated writer process: IMMEDIATE everywhere (single flow per
-        # request, no self-deadlock possible; see DbConfig.write_immediate).
-        config = _replace(config, write_immediate=True)
+        # IMMEDIATE BEGIN is ONLY safe for the dedicated stdio writer
+        # process (one flow per request). Inside the app (contextvar
+        # owners via /api/devices/recall) the request already holds an
+        # app session — IMMEDIATE here is the self-deadlock we fixed
+        # globally. Defer when serving in-process callers.
+        from_process_env = _OWNER_CV.get() is None
+        config = _replace(config, write_immediate=from_process_env)
         adapter = default_registry.create(config)
         engine: AsyncEngine = adapter.make_engine()
-        _CTX.update(
-            factory=adapter.make_session_factory(engine),
-            adapter=adapter,
-            owner=owner,
-            dim=config.embedding_dim,
-        )
-    return _CTX
+        ctx = {
+            "factory": adapter.make_session_factory(engine),
+            "adapter": adapter,
+            "owner": owner,
+            "dim": config.embedding_dim,
+        }
+        _CTX[owner] = ctx
+    return ctx
 
 
 @mcp.tool()

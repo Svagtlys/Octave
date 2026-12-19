@@ -41,6 +41,12 @@ class McpServerEntry:
     name: str
     enabled: bool
     config: ServerConfig
+    exposure: str | None = None
+    """pi tool exposure (``direct`` | ``deferred`` | ``codemode``).
+    None = pi's default (codemode: hidden from the model's tool list,
+    only scriptable) — wrong for our small models' recall tools, so the
+    builtin recall entry pins ``direct``. Rendered verbatim in
+    mcp.json when set."""
 
 
 def to_server_config(row: McpServer) -> ServerConfig:

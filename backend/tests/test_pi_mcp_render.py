@@ -238,7 +238,10 @@ class TestRuntimeProjection:
         assert entry["enabled"] is True
         assert entry["args"] == ["-m", "octave.recall.server"]
         assert entry["command"].endswith("python")
-        assert entry["env"] == {"OCTAVE_RECALL_USER_ID": "alice"}
+        # PYTHONPATH is pinned to the running octave's package root so
+        # the child imports regardless of how the server was launched.
+        assert entry["env"]["OCTAVE_RECALL_USER_ID"] == "alice"
+        assert "/src" in entry["env"]["PYTHONPATH"] or "Octave" in entry["env"]["PYTHONPATH"]
 
     async def test_user_row_wins_name_collision(self, make_runtime_for_mcp) -> None:
         rt, renderer = make_runtime_for_mcp(

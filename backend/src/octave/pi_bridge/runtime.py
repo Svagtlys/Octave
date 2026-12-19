@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import sys
 import uuid
@@ -74,6 +75,35 @@ Broadcast = Callable[[str, dict[str, Any]], Awaitable[None]]
 _LOCAL_HOST = "local"
 
 
+def _octave_src_path() -> str:
+    """PYTHONPATH value for recall children: this package's parent dir,
+    plus whatever the server already had."""
+    from pathlib import Path
+
+    import octave as _octave
+
+    src = str(Path(_octave.__file__).resolve().parent.parent)
+    inherited = os.environ.get("PYTHONPATH", "")
+    return src if not inherited else src + os.pathsep + inherited
+
+
+def _parse_default_model(raw: str) -> tuple[str, str] | None:
+    """`"provider/model-id"` -> ``("provider", "model-id")``; empty or
+    malformed -> None (with the malformed case logged — silent is how
+    coin-flip models happen)."""
+    if not raw:
+        return None
+    provider, _, model_id = raw.partition("/")
+    if not provider or not model_id:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "OCTAVE_PI_DEFAULT_MODEL %r is not 'provider/model-id'; ignored", raw
+        )
+        return None
+    return provider, model_id
+
+
 def _json_bytes(payload: object) -> bytes:
     """Same bytes as ``PihomeRenderer.render_json`` (indent=1 + newline)."""
     import json
@@ -112,6 +142,7 @@ class PiRuntime:
             ready_timeout=settings.ready_timeout_s,
             on_state_change=self._on_state_change,
             on_event=self._on_event,
+            default_model=_parse_default_model(settings.default_model),
         )
 
     # -- wiring ---------------------------------------------------------------
@@ -296,7 +327,12 @@ class PiRuntime:
         return self._renderer.paths(user_id).sessions
 
     async def _projection_inputs(
-        self, owner: str
+        self,
+        owner: str,
+        *,
+        device: bool = False,
+        server_url: str = "",
+        device_token: str = "",
     ) -> tuple[dict[str, Any], dict[str, str], dict[str, Any], str | None]:
         """All DB reads the pi-home projections need, in one session:
         (octave-context payload, skills tree, mcp.json payload, base_url)."""
@@ -320,9 +356,18 @@ class PiRuntime:
             preferences=prefs,
             prompts=prompts,
         )
-        return context, skills_tree(skills), self._fleet_payload(
-            fleet_rows, owner=owner
-        ), base_url
+        return (
+            context,
+            skills_tree(skills),
+            self._fleet_payload(
+                fleet_rows,
+                owner=owner,
+                device=device,
+                server_url=server_url,
+                device_token=device_token,
+            ),
+            base_url,
+        )
 
     async def _project_context(self, owner: str) -> None:
         """Vault rows -> octave-context.json + skills tree in the pi home."""
@@ -337,7 +382,9 @@ class PiRuntime:
                 owner, LOCAL_MODELS_NAME, local_models_payload(base_url)
             )
 
-    async def device_bundle(self, owner: str) -> dict[str, bytes]:
+    async def device_bundle(
+        self, owner: str, *, server_url: str = "", device_token: str = ""
+    ) -> dict[str, bytes]:
         """The pi-home bundle a dial-in device needs (pairing flow):
         ``{relative posix path: bytes}``, byte-identical to what a local
         spawn renders — but assembled **purely in memory**. No temp home,
@@ -347,12 +394,26 @@ class PiRuntime:
         device materializes this with plain file writes — no symlinks, so
         Windows needs no elevated privileges.
         """
-        context, skills, mcp, base_url = await self._projection_inputs(owner)
+        context, skills, mcp, base_url = await self._projection_inputs(
+            owner,
+            device=bool(device_token),
+            server_url=server_url,
+            device_token=device_token,
+        )
         files = self._renderer.template_bundle()
         files[MCP_JSON_NAME] = _json_bytes(mcp)
+        if device_token:
+            files[RECALL_BRIDGE_NAME] = _recall_bridge_bytes()
         files[OCTAVE_CONTEXT_NAME] = _json_bytes(context)
         if base_url:
-            files[LOCAL_MODELS_NAME] = _json_bytes(local_models_payload(base_url))
+            payload = _json_bytes(local_models_payload(base_url))
+            files[LOCAL_MODELS_NAME] = payload
+            # The pi-local-models extension ignores PI_CODING_AGENT_DIR:
+            # it reads {cwd}/.pi/agent/local-models.json, falling back to
+            # $HOME/.pi/agent/local-models.json. The host daemon spawns
+            # pi with cwd = the home, so the extension-visible copy goes
+            # at that relative path. (The root copy stays for pi itself.)
+            files[f".pi/agent/{LOCAL_MODELS_NAME}"] = payload
         for rel, text in skills.items():
             files[rel] = text.encode("utf-8")
         return files
@@ -399,7 +460,15 @@ class PiRuntime:
         finally:
             shutil.rmtree(paths.root, ignore_errors=True)
 
-    def _fleet_payload(self, rows: Sequence[Any], *, owner: str) -> dict[str, Any]:
+    def _fleet_payload(
+        self,
+        rows: Sequence[Any],
+        *,
+        owner: str,
+        device: bool = False,
+        server_url: str = "",
+        device_token: str = "",
+    ) -> dict[str, Any]:
         """ORM rows -> McpServerEntry list, skipping (loudly) rows whose
         config columns are corrupt; then the pure mcp.json projection.
 
@@ -425,7 +494,14 @@ class PiRuntime:
             safe_server_name(e.name).replace("-", "_") for e in entries
         }
         if "octave_recall" not in claimed:
-            entries.append(_builtin_recall_entry(owner))
+            entries.append(
+                _builtin_recall_entry(
+                    owner,
+                    device=device,
+                    server_url=server_url,
+                    device_token=device_token,
+                )
+            )
         return mcp_json_for(entries)
 
     def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
@@ -467,21 +543,80 @@ class PiRuntime:
 
 
 RECALL_SERVER_NAME = "octave-recall"
+RECALL_BRIDGE_NAME = "octave-recall-bridge.js"
 
 
-def _builtin_recall_entry(owner: str) -> McpServerEntry:
+def _recall_bridge_bytes() -> bytes:
+    """The JS stdio-MCP bridge shipped inside device bundles (see
+    _builtin_recall_entry's device branch)."""
+    from pathlib import Path
+
+    asset = (
+        Path(__file__).resolve().parent.parent
+        / "recall"
+        / "assets"
+        / "octave-recall-bridge.js"
+    )
+    return asset.read_bytes()
+
+
+def _builtin_recall_entry(
+    owner: str,
+    *,
+    device: bool = False,
+    server_url: str = "",
+    device_token: str = "",
+) -> McpServerEntry:
     """The recall MCP server, spawned from OUR interpreter.
 
     ``octave`` must be importable by sys.executable; a source checkout
     without an editable install needs PYTHONPATH, which flows through
-    pi to its stdio children (spawn_plan inherits os.environ)."""
+    pi to its stdio children (spawn_plan inherits os.environ).
+
+    For DEVICE bundles the Python interpreter is a server-side path that
+    does not exist on the laptop — the entry becomes the JS bridge
+    instead: a ~100-line stdio MCP server shipped inside the bundle that
+    forwards the three tools to ``POST /api/devices/recall`` (device
+    token auth). Memory lives on the server either way; the laptop only
+    ever moves text.
+    """
+    if device:
+        return McpServerEntry(
+            id="__builtin__:octave-recall",
+            name=RECALL_SERVER_NAME,
+            enabled=True,
+            # direct: declare the three tools to the MODEL (pi's default
+            # codemode hides them behind script namespaces — small
+            # models don't find them there) and make the first prompt
+            # wait for the bridge to connect.
+            exposure="direct",
+            config=StdioConfig(
+                command="node",
+                # Token replaced by the pi-host daemon with the real
+                # absolute home path after unzip (pi resolves bare
+                # relative args somewhere we don't control — absolute
+                # is the only portable truth).
+                args=["__OCTAVE_HOME__/octave-recall-bridge.js"],
+                env={
+                    "OCTAVE_SERVER_URL": server_url,
+                    "OCTAVE_DEVICE_TOKEN": device_token,
+                },
+            ),
+        )
     return McpServerEntry(
         id="__builtin__:octave-recall",
         name=RECALL_SERVER_NAME,
         enabled=True,
+        exposure="direct",
         config=StdioConfig(
             command=sys.executable,
             args=["-m", "octave.recall.server"],
-            env={"OCTAVE_RECALL_USER_ID": owner},
+            env={
+                "OCTAVE_RECALL_USER_ID": owner,
+                # Don't rely on the server process having exported
+                # PYTHONPATH: pin the package root of the RUNNING octave
+                # install so the child can import it regardless.
+                "PYTHONPATH": _octave_src_path(),
+            },
         ),
     )

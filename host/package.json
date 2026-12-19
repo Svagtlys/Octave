@@ -1,0 +1,21 @@
+{
+  "name": "@octave/pi-host",
+  "version": "0.1.0",
+  "description": "Octave device host: lets your own PC run the pi agent for your Octave instance (dial-out, Windows-friendly).",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "octave-pi-host": "bin/octave-pi-host.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ]
+}

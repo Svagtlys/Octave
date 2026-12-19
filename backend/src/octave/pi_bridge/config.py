@@ -44,6 +44,12 @@ class PiRuntimeSettings(BaseSettings):
     octave-gate.ts). Symlinked into each home as extensions/ for pi's
     auto-discovery. Empty = no extension pack."""
 
+    default_model: str = ""
+    """Default model applied at every spawn: ``provider/model-id``
+    (e.g. local-model/Qwen3.8-Flash-Next-Architect-GGUF-UD-Q3_K_XL).
+    Empty = pi's own default resolution (fine for warm homes, a coin
+    flip for fresh device homes — set it)."""
+
     idle_timeout_s: int = 900
     """Reap a session's pi process after this long without activity."""
 

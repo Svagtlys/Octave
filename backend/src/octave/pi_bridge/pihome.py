@@ -154,7 +154,22 @@ class PihomeRenderer:
                 if path.is_file():
                     rel = path.relative_to(self._extensions).as_posix()
                     files[f"extensions/{rel}"] = path.read_bytes()
+        # Extension DEPENDENCIES (pi-local-models & co.): ship the
+        # manifest + lock so devices run one deterministic `npm install`
+        # instead of letting pi install-on-boot (which races model
+        # registration and kills the first spawn). node_modules itself
+        # is NOT bundled — the device's own npm builds it, and no
+        # 200 MB zips cross the wire.
+        for name in ("npm/package.json", "npm/package-lock.json"):
+            src = self._base_template_for(name)
+            if src is not None:
+                files[name] = src
         return files
+
+    def _base_template_for(self, rel: str) -> bytes | None:
+        """Read a template-relative file if present (nested paths ok)."""
+        src = self._template / rel
+        return src.read_bytes() if src.is_file() else None
 
     def render_json(self, user_id: str, name: str, payload: object) -> None:
         """Render a per-user generated JSON file (settings/skills/context).

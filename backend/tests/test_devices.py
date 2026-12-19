@@ -199,10 +199,16 @@ async def test_pair_flow_http(app_and_factory) -> None:
         assert assign.status_code == 200
 
         class _RT:
-            async def device_bundle(self, uid: str) -> dict[str, bytes]:
+            async def device_bundle(
+                self, uid: str, *, server_url: str = "", device_token: str = ""
+            ) -> dict[str, bytes]:
+                # The route MUST pass the server origin + the caller's
+                # plaintext token (the device bridge's whole identity).
+                assert server_url and device_token
                 return {
                     "settings.json": b"{}",
                     "mcp.json": b"{}",
+                    "octave-recall-bridge.js": b"// bridge",
                     "skills/x/SKILL.md": b"# x",
                     "extensions/octave-gate.ts": b"// gate",
                 }

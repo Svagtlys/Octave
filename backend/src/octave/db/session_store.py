@@ -151,7 +151,7 @@ class SessionStore:
             created_by_user_id=owner_user_id,
             status="active",
             title=title,
-            runtime_host=runtime_host,
+            runtime_host=runtime_host or "local",
         )
         self._session.add(row)
         self._session.add(

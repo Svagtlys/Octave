@@ -42,6 +42,8 @@ def safe_server_name(name: str) -> str:
 def _entry_payload(entry: McpServerEntry) -> dict[str, Any]:
     config = entry.config
     payload: dict[str, Any] = {"enabled": bool(entry.enabled)}
+    if entry.exposure:
+        payload["exposure"] = entry.exposure
     if isinstance(config, StdioConfig):
         payload["command"] = config.command
         payload["args"] = list(config.args)

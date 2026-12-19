@@ -124,15 +124,22 @@ async def create_session(
     as a speaker member. 201; fresh session: last_activity = created_at."""
     store = SessionStore(session)
     participant_id = await _require_participant_id(store, user)
+    # Pairing-flow routing: if the owner has a dial-in device, their
+    # sessions run on THEIR machine automatically (no clicks).
+    from octave.db.device_store import DeviceStore
+
+    device = await DeviceStore(session).device_for_user(user.id)
     # plain values only: rollback inside commit_writes expires ORM state,
     # and a lazy attribute load would detonate in the retry's greenlet.
     owner_id, part_id, title = user.id, participant_id, body.title
+    host = device.name if device else None
     row = await commit_writes(
         session,
         lambda: store.create_session(
             owner_user_id=owner_id,
             owner_participant_id=part_id,
             title=title,
+            runtime_host=host,
         ),
     )
     return SessionResponse(

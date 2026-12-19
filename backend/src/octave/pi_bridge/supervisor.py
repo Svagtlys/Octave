@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ from .client import PiRpcClient, PiRpcError
 from .transport import PiTransport
 
 log = logging.getLogger(__name__)
+
+_DEBUG_STDERR = bool(os.environ.get("OCTAVE_PI_DEBUG_STDERR"))
 
 StateChangeCallback = Callable[["SupervisedSession"], None]
 SessionEventCallback = Callable[[str, dict[str, Any]], None]
@@ -67,6 +70,10 @@ class SupervisedSession:
     last_activity: float = field(default_factory=time.monotonic)
     crash_info: str = ""  # stderr tail, if crashed
     spawn_error: str = ""
+    model_ready: asyncio.Future | None = None
+    """Spawn-time background retryer applying OCTAVE_PI_DEFAULT_MODEL
+    (extension discovery can lag pi's readiness by minutes). The first
+    prompt joins it."""
 
     @property
     def idle_seconds(self) -> float:
@@ -100,7 +107,9 @@ class PiSupervisor:
         ready_timeout: float = 120.0,
         on_state_change: StateChangeCallback = lambda s: None,
         on_event: SessionEventCallback = lambda sid, ev: None,
+        default_model: tuple[str, str] | None = None,
     ) -> None:
+        self._default_model = default_model
         self._transport_factory = transport_factory
         self._on_event_sink = on_event
         self._idle_timeout = idle_timeout
@@ -205,6 +214,20 @@ class PiSupervisor:
         client = self._clients.get(session_id)
         if client is None or not client.alive:
             raise PiRpcError(f"session {session_id!r} has no live process")
+        if self._default_model is not None and name == "prompt":
+            # The user is here NOW; don't let the first prompt answer from
+            # an "unknown" model just because discovery was slow. Join the
+            # spawn-time retryer (it will have given up long before this
+            # deadline) with a short hard cap.
+            task = sess.model_ready
+            if task is not None and not task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(task), timeout=20.0)
+                except (TimeoutError, asyncio.CancelledError):
+                    log.warning(
+                        "prompt waited out the default-model retryer for %s",
+                        session_id,
+                    )
         try:
             data = await client.request(name, timeout=timeout, **fields)
         except PiRpcError:
@@ -231,6 +254,16 @@ class PiSupervisor:
                 on_transport_exit=lambda rc: self._on_exit(session_id, rc),
             )
             state = await client.start(ready_timeout=self._ready_timeout)
+            if self._default_model is not None:
+                # Determinism for FRESH homes (paired devices have no
+                # remembered model; a warm local home only looks fine).
+                # NOT awaited: extension discovery can take minutes when
+                # the inference server is mid-reload, and blocking here
+                # would hold the session SPAWNING for all of it. The
+                # prompt path (below) closes any remaining race.
+                sess.model_ready = asyncio.create_task(
+                    self._apply_default_model(session_id, client, attempts=10)
+                )
         except Exception as exc:  # noqa: BLE001 - spawn boundary, report all
             if client is not None:
                 await client.close(grace=2.0)
@@ -254,6 +287,50 @@ class PiSupervisor:
         )
         self._notify(sess)
 
+    async def _apply_default_model(
+        self, session_id: str, client: PiRpcClient, *, attempts: int
+    ) -> None:
+        """Best-effort set_model across extension registration latency.
+
+        Discovery of local-model providers can be arbitrarily slow when
+        the inference server is busy, so this runs as a background task
+        on spawn AND is joined (again, quickly) before the first prompt.
+        Never raises: a session without the default model is degraded,
+        not failed — pi can still answer with whatever it resolved."""
+        assert self._default_model is not None
+        provider, model_id = self._default_model
+        delay = 1.0
+        for attempt in range(attempts):
+            sess = self._sessions.get(session_id)
+            if sess is None or self._clients.get(session_id) is not client:
+                return  # session torn down or respawned; stale task
+            try:
+                await client.request(
+                    "set_model",
+                    provider=provider,
+                    modelId=model_id,
+                    timeout=10.0,
+                )
+                log.info(
+                    "default model set: %s/%s (attempt %d)",
+                    provider,
+                    model_id,
+                    attempt + 1,
+                )
+                return
+            except PiRpcError as exc:
+                if attempt == attempts - 1:
+                    log.warning(
+                        "set_model(%s/%s) failed after %d attempts: %s",
+                        provider,
+                        model_id,
+                        attempts,
+                        exc,
+                    )
+                    return
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 8.0)
+
     async def _resolve_transport(self, session_id: str) -> PiTransport:
         transport = self._transport_factory(session_id)
         if inspect.isawaitable(transport):
@@ -261,6 +338,8 @@ class PiSupervisor:
         return transport
 
     def _on_event(self, session_id: str, ev: dict[str, Any]) -> None:
+        if _DEBUG_STDERR:
+            log.warning("evt[%s]: %s", session_id[:8], str(ev)[:120])
         sess = self._sessions.get(session_id)
         if sess is not None:
             sess.last_activity = time.monotonic()
@@ -281,6 +360,9 @@ class PiSupervisor:
             return
         self._clients.pop(session_id, None)
         tail = " | ".join(client.stderr_tail[-3:]) if client else ""
+        sig = getattr(client, "exit_signal", None)
+        if sig:
+            tail = f"signal={sig} | " + tail
         sess.liveness = SessionLiveness.CRASHED
         sess.crash_info = f"exit={returncode} {tail}".strip()
         sess.pid = None

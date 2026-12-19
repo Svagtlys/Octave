@@ -16,7 +16,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.db.models import PairingCode, PiRunner
@@ -166,8 +166,11 @@ class DeviceStore:
         return True
 
     async def device_for_user(self, user_id: str) -> PiRunner | None:
-        """The enabled device assigned to a user (session routing hint):
-        deterministic pick on multiple assignments (oldest wins)."""
+        """The enabled device assigned to a user (session routing hint).
+
+        Multiple devices: the most RECENTLY SEEN wins (NULLs last, then
+        oldest as tiebreak) — a stale offline pairing must not shadow the
+        laptop that is actually online right now."""
         stmt = (
             select(PiRunner)
             .where(
@@ -175,7 +178,11 @@ class DeviceStore:
                 PiRunner.user_id == user_id,
                 PiRunner.enabled.is_(True),
             )
-            .order_by(PiRunner.created_at)
+            .order_by(
+                case((PiRunner.last_seen_at.is_(None), 1), else_=0),
+                PiRunner.last_seen_at.desc(),
+                PiRunner.created_at,
+            )
             .limit(1)
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()

@@ -190,6 +190,72 @@ class TestRuntimeProjection:
         assert "Where things are in the garage" in skill_md.read_text()
 
 
+class TestAgentSystemPrompt:
+    """Agents UI prompt -> <home>/SYSTEM.md (full replacement of pi's
+    built-in prompt; docs/configuration.md)."""
+
+    async def _set_agent_prompt(self, factory, prompt: str | None) -> None:
+        from octave.db.models import Agent
+
+        async with factory() as session:
+            row = await session.get(Agent, "octave-default")
+            if row is None:
+                session.add(
+                    Agent(
+                        id="octave-default",
+                        name="Octave",
+                        assignments={"prompt": prompt},
+                    )
+                )
+            else:
+                row.assignments = {**(row.assignments or {}), "prompt": prompt}
+                from sqlalchemy.orm.attributes import flag_modified
+
+                flag_modified(row, "assignments")
+            await session.commit()
+
+    def _runtime(self, real_env):
+        factory, renderer, adapter = real_env
+        return PiRuntime(
+            settings=PiRuntimeSettings(runtime_enabled=True, bin="pi"),
+            session_factory=factory,
+            renderer=renderer,
+            supervisor=FakeSupervisor(),
+            adapter=adapter,
+        )
+
+    async def test_spawn_renders_system_md(self, real_env) -> None:
+        factory, renderer, _ = real_env
+        await self._set_agent_prompt(factory, "You are Sage. Meow only.")
+        rt = self._runtime(real_env)
+        renderer.render("alice")
+        await rt._project_context("alice")
+        sysmd = renderer.paths("alice").root / "SYSTEM.md"
+        assert sysmd.exists()
+        assert sysmd.read_text().startswith("You are Sage.")
+
+    async def test_cleared_prompt_removes_system_md(self, real_env) -> None:
+        factory, renderer, _ = real_env
+        await self._set_agent_prompt(factory, "temporaries")
+        rt = self._runtime(real_env)
+        renderer.render("alice")
+        await rt._project_context("alice")
+        sysmd = renderer.paths("alice").root / "SYSTEM.md"
+        assert sysmd.exists()
+        await self._set_agent_prompt(factory, None)
+        await rt._project_context("alice")
+        assert not sysmd.exists()
+
+    async def test_device_bundle_carries_system_md(self, real_env) -> None:
+        factory, renderer, _ = real_env
+        await self._set_agent_prompt(factory, "Device persona here.")
+        rt = self._runtime(real_env)
+        files = await rt.device_bundle(
+            "alice", server_url="http://x", device_token="tok"
+        )
+        assert b"Device persona here." in files["SYSTEM.md"]
+
+
 class TestLocalModelsProjection:
     def test_payload_strips_v1(self):
         from octave.pi_bridge.context_render import local_models_payload

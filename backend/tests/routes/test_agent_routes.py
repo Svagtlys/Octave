@@ -113,7 +113,9 @@ async def test_list_returns_all_definitions(app_and_factory) -> None:
         response = await client.get("/api/agents")
     assert response.status_code == 200
     body = response.json()
-    assert {item["id"] for item in body["items"]} == {"a_1", "a_2"}
+    # GET /agents lazily ensures the built-in octave-default definition
+    # (the row the System-prompt field lives on).
+    assert {item["id"] for item in body["items"]} == {"a_1", "a_2", "octave-default"}
     (first,) = [i for i in body["items"] if i["id"] == "a_1"]
     assert first["model_binding"] == {"kind": "tag", "tag": "quick"}
     assert first["assignments"]["tags"] == ["coding"]

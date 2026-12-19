@@ -24,12 +24,31 @@ _ASSIGNMENTS_ADAPTER: TypeAdapter[AgentAssignments] = TypeAdapter(AgentAssignmen
 _BINDING_ADAPTER: TypeAdapter[ModelBinding] = TypeAdapter(ModelBinding)
 
 
+DEFAULT_AGENT_ID = "octave-default"
+"""Built-in definition; routes re-export it. The pi runtime reads its
+``assignments.prompt`` for SYSTEM.md."""
+
+
 class AgentDefinitionStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     async def get(self, agent_id: str) -> Agent | None:
         return await self._session.get(Agent, agent_id)
+
+    async def ensure_default(self) -> None:
+        """Create the built-in ``octave-default`` definition if missing.
+
+        The Agents UI's System-prompt field lives on this row, and the pi
+        runtime renders it to ``<home>/SYSTEM.md``. Lazy-ensured on list
+        (same posture as the inference-config default row) so a fresh
+        install grows it the first time anyone opens the page; never
+        clobbers an existing row. Caller commits."""
+        if await self._session.get(Agent, DEFAULT_AGENT_ID) is None:
+            self._session.add(
+                Agent(id=DEFAULT_AGENT_ID, name="Octave", assignments={})
+            )
+            await self._session.flush()
 
     async def list_all(self) -> list[Agent]:
         """Every definition, name-ordered (issue #187 GET /api/agents)."""

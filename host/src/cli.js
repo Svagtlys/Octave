@@ -284,6 +284,29 @@ async function refreshBundle(cfg, homeDir, log) {
   }
   const buf = Buffer.from(await res.arrayBuffer());
   const files = extractStoredZip(buf, homeDir);
+  // Manifest hygiene: the bundle is machine-owned. Files the server
+  // stopped shipping (e.g. SYSTEM.md after the prompt is cleared in the
+  // UI) must vanish, or a stale render shadows pi's default forever.
+  // Only files THIS list created are ever deleted — user additions are
+  // never touched.
+  const manifestPath = path.join(homeDir, ".octave-bundle-manifest.json");
+  let previous = [];
+  try {
+    previous = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch {
+    /* first refresh: nothing to sweep */
+  }
+  const current = new Set(files);
+  for (const rel of previous) {
+    if (!current.has(rel)) {
+      try {
+        fs.rmSync(path.join(homeDir, rel), { force: true });
+      } catch {
+        /* best effort; a vanished file is a success */
+      }
+    }
+  }
+  fs.writeFileSync(manifestPath, JSON.stringify(files));
   // The server renders device-absolute paths it cannot know (the bridge
   // lives at <homeDir>/octave-recall-bridge.js ONLY once it lands here).
   // It writes the token __OCTAVE_HOME__; we own the landing path.

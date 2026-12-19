@@ -335,8 +335,15 @@ class PiRuntime:
         device_token: str = "",
     ) -> tuple[dict[str, Any], dict[str, str], dict[str, Any], str | None]:
         """All DB reads the pi-home projections need, in one session:
-        (octave-context payload, skills tree, mcp.json payload, base_url)."""
+        (octave-context payload, skills tree, mcp.json payload, base_url,
+        agent system prompt)."""
         async with self._session_factory() as db:
+            from octave.db.agent_store import AgentDefinitionStore
+
+            agent_row = await AgentDefinitionStore(db).get(DEFAULT_AGENT_ID)
+            raw_prompt = (
+                (agent_row.assignments or {}).get("prompt") if agent_row else None
+            )
             user_row = await db.get(User, owner)
             vault = VaultStore(self._adapter, db)
             prefs = await vault.list_items(
@@ -367,12 +374,23 @@ class PiRuntime:
                 device_token=device_token,
             ),
             base_url,
+            (
+                raw_prompt.strip()
+                if isinstance(raw_prompt, str) and raw_prompt.strip()
+                else None
+            ),
         )
 
     async def _project_context(self, owner: str) -> None:
         """Vault rows -> octave-context.json + skills tree in the pi home."""
-        context, skills, _mcp, base_url = await self._projection_inputs(owner)
+        context, skills, _mcp, base_url, agent_prompt = await self._projection_inputs(
+            owner
+        )
         self._renderer.render_json(owner, OCTAVE_CONTEXT_NAME, context)
+        if agent_prompt:
+            self._renderer.render_file(owner, SYSTEM_PROMPT_NAME, agent_prompt + "\n")
+        else:
+            self._renderer.remove_file(owner, SYSTEM_PROMPT_NAME)
         self._renderer.render_tree(owner, skills, replace_dir="skills")
         # Settings → Inference steers pi's model discovery (P5): configured
         # base_url -> <home>/local-models.json. No row / no base_url:
@@ -394,13 +412,15 @@ class PiRuntime:
         device materializes this with plain file writes — no symlinks, so
         Windows needs no elevated privileges.
         """
-        context, skills, mcp, base_url = await self._projection_inputs(
+        context, skills, mcp, base_url, agent_prompt = await self._projection_inputs(
             owner,
             device=bool(device_token),
             server_url=server_url,
             device_token=device_token,
         )
         files = self._renderer.template_bundle()
+        if agent_prompt:
+            files[SYSTEM_PROMPT_NAME] = (agent_prompt + "\n").encode("utf-8")
         files[MCP_JSON_NAME] = _json_bytes(mcp)
         if device_token:
             files[RECALL_BRIDGE_NAME] = _recall_bridge_bytes()
@@ -543,6 +563,17 @@ class PiRuntime:
 
 
 RECALL_SERVER_NAME = "octave-recall"
+SYSTEM_PROMPT_NAME = "SYSTEM.md"
+"""pi reads ``<agent-dir>/SYSTEM.md`` and uses it INSTEAD of its built-in
+system prompt (docs/configuration.md). Octave renders the Agents UI's
+prompt (default agent definition, ``assignments.prompt``) here: the
+user's text takes precedence over anything pi ships. Identity/
+preferences still ride the octave-context extension section, and skills
+still load — those are Octave/pi layers, not pi's base prompt."""
+
+DEFAULT_AGENT_ID = "octave-default"
+"""Built-in agent definition the UI edits; its prompt applies to all
+sessions (single-agent runtime, D3)."""
 RECALL_BRIDGE_NAME = "octave-recall-bridge.js"
 
 

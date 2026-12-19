@@ -186,6 +186,22 @@ class PihomeRenderer:
         )
         self._write_atomic(paths.root / name, data, secret=name in self._secrets)
 
+    def render_file(self, user_id: str, rel: str, text: str) -> None:
+        """Write one generated text file (SYSTEM.md …) atomically."""
+        paths = self.paths(user_id)
+        if not paths.root.is_dir():
+            raise PihomeError(f"home not rendered for user {user_id!r}")
+        target = paths.root / _safe_rel(rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self._write_atomic(target, text.encode("utf-8"), secret=False)
+
+    def remove_file(self, user_id: str, rel: str) -> None:
+        """Delete a generated file if present (a cleared prompt must not
+        leave a stale SYSTEM.md shadowing pi's default forever)."""
+        paths = self.paths(user_id)
+        target = paths.root / _safe_rel(rel)
+        target.unlink(missing_ok=True)
+
     def render_tree(
         self, user_id: str, files: Mapping[str, str], *, replace_dir: str | None = None
     ) -> None:

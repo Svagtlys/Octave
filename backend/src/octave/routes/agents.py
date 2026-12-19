@@ -140,7 +140,10 @@ async def list_agents(
     session: AsyncSession = Depends(get_db_session),
 ) -> AgentListResponse:
     """Every definition (management page + chat picker), name-ordered."""
-    rows = await AgentDefinitionStore(session).list_all()
+    store = AgentDefinitionStore(session)
+    await store.ensure_default()  # the row the System-prompt field lives on
+    await session.commit()
+    rows = await store.list_all()
     return AgentListResponse(items=[_to_response(row) for row in rows])
 
 

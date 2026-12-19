@@ -704,10 +704,14 @@ async def test_patch_runtime_host_unused_session(app_and_factory) -> None:
     async with await _client(app) as client:
         await _bootstrap(client)
         sid = (await client.post("/api/sessions", json={"title": "mover"})).json()["id"]
-        r = await client.patch(f"/api/sessions/{sid}/runtime-host", json={"runtime_host": "deck"})
+        r = await client.patch(
+            f"/api/sessions/{sid}/runtime-host", json={"runtime_host": "deck"}
+        )
         assert r.status_code == 200
         assert r.json()["runtime_host"] == "deck"
-        r = await client.patch(f"/api/sessions/{sid}/runtime-host", json={"runtime_host": None})
+        r = await client.patch(
+            f"/api/sessions/{sid}/runtime-host", json={"runtime_host": None}
+        )
         assert r.json()["runtime_host"] is None
 
 

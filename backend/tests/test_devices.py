@@ -373,7 +373,9 @@ def test_ws_handshake_and_registry(tmp_path: Path) -> None:
 
 
 
-async def test_pair_code_binaries_are_relative(app_and_factory, tmp_path, monkeypatch) -> None:
+async def test_pair_code_binaries_are_relative(
+    app_and_factory, tmp_path, monkeypatch
+) -> None:
     """Binary hrefs must be same-origin-relative: absolute URLs built from
     request.base_url resolve wrong behind a dev proxy (Host rewritten) and
     404 in the browser."""
@@ -385,8 +387,10 @@ async def test_pair_code_binaries_are_relative(app_and_factory, tmp_path, monkey
     async with await _client(app) as client:
         await _bootstrap_owner(client)
         body = (await client.post("/api/devices/pair-codes")).json()
-        assert [b["url"] for b in body["binaries"]] == ["/api/devices/host-bin/octave-pi-host-linux-x64"]
-        # ...and the served link actually works when fetched relative to the app origin.
+        assert [b["url"] for b in body["binaries"]] == [
+            "/api/devices/host-bin/octave-pi-host-linux-x64",
+        ]
+        # ...and the link works fetched relative to the app origin.
         fetched = await client.get(body["binaries"][0]["url"])
         assert fetched.status_code == 200
         assert b"echo hi" in fetched.content

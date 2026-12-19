@@ -1,6 +1,6 @@
 // Settings → Devices: pair a personal PC / laptop to run pi as a dial-in
 // Octave host (Phase 6a). The pairing code is minted here, redeemed by the
-// `@octave/pi-host` CLI on the device; assignment decides WHOSE Octave
+// the downloaded host script on the device; assignment decides WHOSE Octave
 // config that machine's sessions run as. Device tokens never reach this UI.
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Select } from '../components/ui';
@@ -130,7 +130,7 @@ export default function DevicesCard() {
         {pair && (
           <div className={styles.pairBox}>
             <p className={styles.hint}>
-              On the device (needs Node.js — nothing else): paste this once.
+              On the device (Node.js 22+ — nothing else): paste this once.
             </p>
             <div className={styles.cmdRow}>
               <code className={styles.cmd}>{pair.pair_command}</code>
@@ -138,6 +138,20 @@ export default function DevicesCard() {
                 {copied ? 'Copied' : 'Copy'}
               </Button>
             </div>
+            {pair.binaries.length > 0 && (
+              <p className={styles.hint}>
+                No Node on that machine? Grab a standalone build:{' '}
+                {pair.binaries.map((b, i) => (
+                  <span key={b.name}>
+                    {i > 0 && <span>, </span>}
+                    <a href={b.url} download>
+                      {b.label}
+                    </a>
+                  </span>
+                ))}{' '}
+                — same CLI, no prerequisites.
+              </p>
+            )}
             <p className={styles.hint}>
               No pi yet?{' '}
               <a href={pair.pi_download_url} target="_blank" rel="noreferrer">

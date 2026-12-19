@@ -26,7 +26,7 @@ import zipfile
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,12 @@ from octave.db.deps import get_db_session
 from octave.db.device_store import DeviceStore
 from octave.db.models import User
 from octave.pi_bridge.device_registry import DeviceConnection, DeviceRegistry
+from octave.routes.hostdist import (
+    BINARIES,
+    assemble_host_mjs,
+    available_binaries,
+    dist_dir,
+)
 
 __all__ = ["router"]
 
@@ -79,6 +85,8 @@ class PairCodeResponse(BaseModel):
     code: str
     expires_at: str
     pair_command: str
+    host_script_url: str
+    binaries: list[dict[str, str]] = Field(default_factory=list)
     pi_download_url: str
 
 
@@ -89,18 +97,31 @@ async def create_pair_code(
     session: AsyncSession = Depends(get_db_session),
 ) -> PairCodeResponse:
     """Mint a one-time pairing code (owner-only). The response carries the
-    copy-paste helpers the pairing page shows: the device one-liner and
-    the pi download link (the host app needs Node, nothing else)."""
+    copy-paste helpers the pairing page shows: the device one-liner (which
+    downloads the host runtime from *this* server — no npm), the binaries
+    this server can offer, and the pi download link.
+    """
     pair = await DeviceStore(session).create_pair_code(created_by=user.id)
     await session.commit()
     base = str(request.base_url).rstrip("/")
     origin = base.rsplit("/api", 1)[0]
+    binaries = [
+        {
+            "name": name,
+            "label": label,
+            "url": f"{base}/devices/host-bin/{name}",
+        }
+        for name, label in available_binaries().items()
+    ]
     return PairCodeResponse(
         code=pair.code,
         expires_at=pair.expires_at.isoformat(),  # type: ignore[attr-defined]
         pair_command=(
-            f"npx --yes {PI_HOST_PACKAGE} pair {origin} --code {pair.code}"
+            f"curl -fsSL {origin}/api/devices/host.mjs -o octave-pi-host.mjs "
+            f"&& node octave-pi-host.mjs pair {origin} --code {pair.code}"
         ),
+        host_script_url=f"{origin}/api/devices/host.mjs",
+        binaries=binaries,
         pi_download_url=PI_RELEASE_URL,
     )
 
@@ -302,8 +323,48 @@ async def device_recall(
 # -- the dial-in WebSocket ------------------------------------------------------
 
 
-PI_HOST_PACKAGE = "@octave/pi-host"
 PI_RELEASE_URL = "https://github.com/badlogic/pi-mono/releases/latest"
+
+
+# -- host runtime downloads (public: the pairing code is the secret) -----------
+
+
+@router.get("/devices/host.mjs")
+async def download_host_script() -> Response:
+    """The whole device host as one dependency-free ES module.
+
+    Unauthenticated by design: anyone who can see the pairing UI can
+    already fetch this; pairing itself is gated by the one-time code and
+    every later call by the device token. Content is assembled from this
+    repo's ``host/src`` (see routes/hostdist.py)."""
+    try:
+        body = assemble_host_mjs()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(
+        content=body,
+        media_type="text/javascript",
+        headers={
+            "content-disposition": 'attachment; filename="octave-pi-host.mjs"',
+            "cache-control": "no-cache",
+        },
+    )
+
+
+@router.get("/devices/host-bin/{filename}")
+async def download_host_binary(filename: str) -> FileResponse:
+    """Compiled single-file host (built by host/build-dist.sh, served from
+    $OCTAVE_PI_HOST_DIST). Allow-listed names only; 404 until a
+    maintainer builds it, and the pairing UI hides the row when absent."""
+    if filename not in BINARIES:
+        raise HTTPException(status_code=404, detail="unknown host build")
+    dist = dist_dir()
+    if dist is None:
+        raise HTTPException(status_code=404, detail="no host builds on this server")
+    path = (dist / filename).resolve()
+    if not path.is_file() or path.parent != dist.resolve():
+        raise HTTPException(status_code=404, detail="not built")
+    return FileResponse(path, media_type="application/octet-stream")
 
 
 def _ws_token(websocket: WebSocket) -> str:

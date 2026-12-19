@@ -16,11 +16,21 @@ export interface DeviceListResponse {
   devices: Device[];
 }
 
+export interface HostBinary {
+  name: string;
+  label: string;
+  url: string;
+}
+
 export interface PairCodeResponse {
   code: string;
   expires_at: string;
-  /** `npx --yes @octave/pi-host pair <server> --code <code>` — copy-paste. */
+  /** curl the host runtime from this server, then pair — copy-paste. */
   pair_command: string;
+  /** The host runtime as one self-contained file (needs Node 22+). */
+  host_script_url: string;
+  /** Compiled no-Node-needed builds this server offers; empty if none. */
+  binaries: HostBinary[];
   pi_download_url: string;
 }
 

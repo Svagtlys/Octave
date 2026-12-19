@@ -159,8 +159,28 @@ async def test_pair_flow_http(app_and_factory) -> None:
         assert minted.status_code == 201
         body = minted.json()
         assert body["pi_download_url"].endswith("releases/latest")
-        assert body["pair_command"].startswith("npx --yes @octave/pi-host pair")
+        # Downloads come from the server itself — no npm package exists.
+        assert body["pair_command"].startswith("curl -fsSL ")
+        assert "/api/devices/host.mjs" in body["pair_command"]
+        assert body["pair_command"].endswith(body["code"])
+        assert body["host_script_url"].endswith("/api/devices/host.mjs")
+        assert body["binaries"] == []  # no OCTAVE_PI_HOST_DIST under pytest
         assert body["code"]
+
+        script = await client.get("/api/devices/host.mjs")
+        assert script.status_code == 200
+        assert script.headers["content-type"].startswith("text/javascript")
+        assert 'filename="octave-pi-host.mjs"' in script.headers["content-disposition"]
+        assert "async function main(" in script.text
+        assert "extractStoredZip" in script.text
+        # The module must be self-contained: no relative imports left over.
+        assert '"./unzip.js"' not in script.text
+        assert script.headers["cache-control"] == "no-cache"
+
+        unknown = await client.get("/api/devices/host-bin/totally-safe.exe")
+        assert unknown.status_code == 404
+        unbuilt = await client.get("/api/devices/host-bin/octave-pi-host-linux-x64")
+        assert unbuilt.status_code == 404
 
         paired = await client.post(
             "/api/devices/pair",

@@ -14,8 +14,45 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
-import WebSocket from "ws";
 import { extractStoredZip } from "./unzip.js";
+
+// WebSocket with a fallback ladder: the `ws` package (npx form, Node 18+)
+// else the runtime's global WebSocket (Node 22+, the curl-download form
+// — see the Octave backend's /api/devices/host.mjs). The adapter mimics
+// the `ws` surface this file uses: on()/send()/close()/readyState, and
+// moves the bearer token from headers to ?token= (browser WebSockets
+// cannot set headers; the Octave WS endpoint accepts the query param).
+let WebSocket;
+try {
+  ({ default: WebSocket } = await import("ws"));
+} catch {
+  if (!globalThis.WebSocket) {
+    console.error("octave-pi-host: Node >= 22 (or the 'ws' package) is required");
+    process.exit(1);
+  }
+  class GlobalWebSocket {
+    static OPEN = 1;
+    constructor(url, options) {
+      let finalUrl = url;
+      const auth = options?.headers?.Authorization ?? "";
+      if (auth) {
+        finalUrl += (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(auth.replace(/^Bearer\s+/, ""));
+      }
+      this._ws = new globalThis.WebSocket(finalUrl);
+    }
+    on(event, handler) {
+      if (event === "message") this._ws.onmessage = (e) => handler(e.data);
+      else if (event === "open") this._ws.onopen = () => handler();
+      else if (event === "close") this._ws.onclose = (e) => handler(e.code ?? 1006);
+      else if (event === "error") this._ws.onerror = (e) => handler(e);
+      return this;
+    }
+    send(data) { this._ws.send(data); }
+    close() { this._ws.close(); }
+    get readyState() { return this._ws.readyState; }
+  }
+  WebSocket = GlobalWebSocket;
+}
 
 export const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 export const PI_VERSION = "1.10.0"; // keep in lockstep with Octave's pin
@@ -162,7 +199,19 @@ function runConnection(cfg, dir, log) {
       const home = String(msg.home ?? "default").replace(/[^A-Za-z0-9._-]/g, "_");
       const homeDir = path.join(dir, "homes", home);
       await refreshBundle(cfg, homeDir, log);
-      await ensureExtensionDeps(homeDir, log);
+      try {
+        await ensureExtensionDeps(homeDir, log);
+      } catch (err) {
+        // A flaky npm registry must not blackhole the session: pi itself
+        // is a managed runtime and provisions what it needs at startup.
+        // Surface the problem (device stderr -> server logs, and pi will
+        // likely retry) but spawn anyway.
+        log.error?.(`extension deps install failed (spawning anyway): ${err.message ?? err}`);
+        send(ws, {
+          type: "_host_stderr",
+          line: `warning: extension deps install failed (pi may fetch them itself): ${String(err.message ?? err).slice(0, 200)}`,
+        });
+      }
 
       const { command, prefixArgs, shell } = piCommand(cfg);
       const args = [...prefixArgs, ...(Array.isArray(msg.args) ? msg.args : [])];
@@ -266,6 +315,15 @@ async function ensureExtensionDeps(homeDir, log) {
 function piCommand(cfg) {
   // Explicit path wins (offline installs, non-standard setups).
   if (cfg.piBin) return { command: cfg.piBin, prefixArgs: [], shell: false };
+  // A pi the user already installed (official binary or npm global) beats
+  // the npx path — no cold registry install on first session, and no
+  // exposure to npm blips once a machine has pi.
+  for (const candidate of [
+    path.join(os.homedir(), ".pi", "agent", "bin", process.platform === "win32" ? "pi.exe" : "pi"),
+    path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "pi.exe" : "pi"),
+  ]) {
+    if (fs.existsSync(candidate)) return { command: candidate, prefixArgs: [], shell: false };
+  }
   // Otherwise npx the pinned package (cached after first run; npx.cmd on
   // Windows needs a shell).
   return {

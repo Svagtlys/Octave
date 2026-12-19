@@ -39,7 +39,16 @@ beforeEach(() => {
   api.mintPairCode.mockResolvedValue({
     code: 'ABCD-1234',
     expires_at: new Date(Date.now() + 900_000).toISOString(),
-    pair_command: 'npx --yes @octave/pi-host pair https://octave.local --code ABCD-1234',
+    pair_command:
+      'curl -fsSL https://octave.local/api/devices/host.mjs -o octave-pi-host.mjs && node octave-pi-host.mjs pair https://octave.local --code ABCD-1234',
+    host_script_url: 'https://octave.local/api/devices/host.mjs',
+    binaries: [
+      {
+        name: 'octave-pi-host-linux-x64',
+        label: 'Linux (64-bit)',
+        url: 'https://octave.local/api/devices/host-bin/octave-pi-host-linux-x64',
+      },
+    ],
     pi_download_url: 'https://pi.dev/download',
   });
   api.assignDevice.mockResolvedValue(undefined);
@@ -62,7 +71,7 @@ describe('DevicesCard', () => {
     await waitFor(() => screen.getByText('laptop'));
     await userEvent.click(screen.getByRole('button', { name: /pair a new device/i }));
     await waitFor(() =>
-      screen.getByText(/npx --yes @octave\/pi-host pair .* --code ABCD-1234/),
+      screen.getByText(/curl -fsSL .*host\.mjs.* --code ABCD-1234/),
     );
     expect(api.mintPairCode).toHaveBeenCalledTimes(1);
   });

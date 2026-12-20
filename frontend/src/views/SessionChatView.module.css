@@ -1,141 +1,199 @@
+/* Notebook page view (E³): the transcript is writing on a page — one
+   column, breadcrumbs, a pin, and an inked composer. Single column also
+   on desktop: the ToC *is* the navigation now. */
+
 .layout {
   display: flex;
-  gap: var(--space-5);
-  align-items: flex-start;
-  /* Fill the shell's <main> viewport so the composer can pin to the bottom
-     even when the transcript is short (chat-app convention). */
-  height: 100%;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
-.panelColumn {
-  width: 250px;
-  flex-shrink: 0;
+
+.chatColumn {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0 22px 0;
+}
+
+/* ---- page header ---- */
+.pageHeader {
+  padding-top: 14px;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 10px;
+  margin-bottom: 14px;
   position: sticky;
   top: 0;
+  background: var(--color-panel);
+  z-index: 10;
 }
-.chatColumn {
+
+.crumbsBack {
+  border: 0;
+  background: transparent;
+  font-style: italic;
+  font-size: 0.82rem;
+  color: var(--color-text-dim);
+  cursor: pointer;
+  padding: 4px 2px;
+}
+
+.crumbsBack:hover {
+  color: var(--color-accent);
+}
+
+.titleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.pageTitle {
+  font-size: 1.25rem;
+  font-weight: 650;
   flex: 1;
   min-width: 0;
-  max-width: 760px;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-/* Composer block: margin-top:auto pins it to the bottom while there is
-   free space; a transcript taller than the viewport simply pushes it down
-   and <main> scrolls as before. */
-.agentHeader {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0 8px;
+  overflow-wrap: anywhere;
 }
 
-.agentPicker {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-  flex-wrap: wrap;
+.pinBtn {
+  border: 1px solid var(--color-border);
+  background: transparent;
+  font-weight: 600;
+  font-size: 0.72rem;
+  color: var(--color-text-dim);
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.agentPicker select {
-  min-width: 200px;
+.pinBtn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
 
-.composerArea {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.pinBtnOn {
+  border-color: #b04a5a;
+  color: #b04a5a;
 }
 
-/* Composer row: Stop sits LEFT of the input box (only while a turn runs),
-   vertically aligned with the textarea's first line. */
-.composerRow {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-.composerRow > :last-child {
-  flex: 1;
-  min-width: 0;
-}
-
+/* ---- states ---- */
 .status {
   color: var(--color-text-dim);
-  padding: var(--space-5) 0;
+  font-style: italic;
+  padding: 10px 0;
 }
 
 .errorBox {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-  color: var(--color-err);
-  padding: var(--space-5) 0;
+  border: 1px solid var(--color-err);
+  background: var(--color-err-soft);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin: 12px 0;
 }
 
 .inlineError {
   color: var(--color-err);
-  margin-bottom: var(--space-3);
+  font-style: italic;
+  font-size: 0.9rem;
+  padding: 6px 0;
 }
 
 .loadMore {
-  display: flex;
-  justify-content: center;
-  padding: var(--space-4) 0;
+  text-align: center;
+  padding: 6px 0 12px;
 }
 
 .thinking {
   color: var(--color-text-dim);
   font-style: italic;
-  padding: var(--space-3) 0;
+  padding: 6px 0;
+  animation: breathe 2.2s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.streaming {
+  padding: 6px 0;
+}
+
+.thinkingBlock {
+  color: var(--color-text-dim);
+  font-size: 0.88rem;
+  margin-bottom: 4px;
+}
+
+.thinkingContent {
+  white-space: pre-wrap;
+  font-size: 0.84rem;
+  padding: 6px 10px;
+  border-left: 2px solid var(--color-border);
+  max-height: 220px;
+  overflow: auto;
+}
+
+.streamingText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.toolCards {
+  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---- composer ---- */
+.composerArea {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-panel);
+  border-top: 1px solid var(--color-border);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  margin-top: auto;
+}
+
+.composerRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
 }
 
 .disconnected {
-  color: var(--color-text-dim);
-  padding: var(--space-3) 0;
-}
-.streaming {
-  padding: 0.4rem 0.6rem;
-  margin: 0.3rem 0;
-  border-left: 3px solid var(--color-accent, #66f);
-}
-.thinkingBlock {
-  font-size: 0.85rem;
-  margin-bottom: 0.3rem;
-}
-.thinkingBlock summary {
-  cursor: pointer;
-  color: var(--color-text-muted, #999);
-}
-.thinkingContent {
-  white-space: pre-wrap;
-  margin-top: 0.3rem;
-  color: var(--color-text-muted, #999);
-}
-.streamingText {
-  white-space: pre-wrap;
-}
-.toolCards {
-  margin: 0.3rem 0;
+  color: var(--color-warn);
+  font-style: italic;
+  font-size: 0.82rem;
+  padding-top: 6px;
 }
 
 .hostRow {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
-  padding: 0 4px 6px;
+  padding-bottom: 10px;
+  flex-wrap: wrap;
 }
 
 .hostLabel {
-  font-size: 0.78rem;
-  opacity: 0.65;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text-dim);
 }
 
 .hostHint {
   font-size: 0.75rem;
-  opacity: 0.5;
+  font-style: italic;
+  color: var(--color-text-dim);
 }

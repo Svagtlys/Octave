@@ -1,0 +1,112 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.sticky {
+  position: absolute;
+  width: 176px;
+  max-width: 42vw;
+  padding: 10px 12px 26px;
+  background: var(--color-sticky);
+  color: #3a3325;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  box-shadow: 2px 5px 12px rgba(35, 32, 28, 0.25);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-radius: 2px;
+}
+
+.sticky:active {
+  cursor: grabbing;
+}
+
+.source {
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  margin-bottom: 3px;
+}
+
+.text {
+  overflow-wrap: anywhere;
+}
+
+.dismiss {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  border: 0;
+  background: transparent;
+  font-size: 0.95rem;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.45;
+  cursor: pointer;
+  padding: 6px; /* 30px+ hit area */
+}
+
+.dismiss:hover {
+  opacity: 1;
+}
+
+.addBox {
+  position: fixed;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 61;
+}
+
+.addBtn {
+  border: 1px solid var(--color-border);
+  background: var(--color-panel);
+  color: var(--color-text-dim);
+  font-style: italic;
+  font-size: 0.85rem;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(35, 32, 28, 0.12);
+}
+
+.addBtn:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.addForm {
+  display: flex;
+  gap: 8px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  box-shadow: 0 4px 14px rgba(35, 32, 28, 0.18);
+}
+
+.addInput {
+  width: min(240px, 52vw);
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.95rem;
+  padding: 4px 2px;
+  outline: none;
+}
+
+.addInk {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 6px 8px;
+  cursor: pointer;
+}

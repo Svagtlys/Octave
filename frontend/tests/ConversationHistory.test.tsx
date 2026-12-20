@@ -1,11 +1,12 @@
+// Notebook shell behaviors (replaces the old conversation-panel suite):
+// the chat page shows its title + ribbon pin (toggle -> API + event), and
+// the ToC / notebook shelves create pages on the right shelf and navigate.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
 import { routeTree } from '../src/router';
 
-// SessionChatView needs a live-ish transcript (empty page is fine) and the
-// panel needs the session list. The socket is stubbed open.
 const apiMocks = vi.hoisted(() => ({
   fetchHealth: vi.fn(),
   fetchAuthStatus: vi.fn(),
@@ -29,18 +30,44 @@ const sessionsMocks = vi.hoisted(() => ({
   fetchOlderMessages: vi.fn(),
   createSession: vi.fn(),
   deleteSession: vi.fn(),
+  setSessionPinned: vi.fn(),
+  setSessionRuntimeHost: vi.fn(),
 }));
 vi.mock('../src/lib/api/sessions', () => sessionsMocks);
+const notebookMocks = vi.hoisted(() => ({
+  fetchNotebooks: vi.fn(),
+  createNotebook: vi.fn(),
+  renameNotebook: vi.fn(),
+  fetchNotebook: vi.fn(),
+  deleteNotebook: vi.fn(),
+}));
+vi.mock('../src/lib/api/notebooks', () => notebookMocks);
+const stickyMocks = vi.hoisted(() => ({
+  fetchStickies: vi.fn(),
+  createSticky: vi.fn(),
+  moveSticky: vi.fn(),
+  dismissSticky: vi.fn(),
+}));
+vi.mock('../src/lib/api/stickies', () => stickyMocks);
+vi.mock('../src/lib/api/devices', () => ({ fetchDevices: vi.fn().mockResolvedValue([]) }));
 vi.mock('../src/lib/api/useSessionSocket', () => ({
-  useSessionSocket: () => ({ status: 'open', sendUserMessage: vi.fn() }),
+  useSessionSocket: () => ({
+    status: 'open',
+    sendUserMessage: vi.fn(),
+    sendPiAbort: vi.fn(),
+    respondPiUi: vi.fn(),
+  }),
 }));
 
-const row = (id: string) => ({
+const page = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
-  title: `Chat ${id}`,
+  title: `Page ${id}`,
   created_at: '2026-11-20T00:00:00Z',
   last_activity: '2026-11-24T12:00:00Z',
   last_message: 'preview',
+  pinned: false,
+  notebook_id: 'nb-1',
+  ...extra,
 });
 
 beforeEach(() => {
@@ -53,16 +80,53 @@ beforeEach(() => {
     display_name: 'Alice',
     role: 'owner',
   });
+  stickyMocks.fetchStickies.mockResolvedValue([]);
   sessionsMocks.fetchLatestMessages.mockResolvedValue({
     items: [],
     next_cursor: null,
     prev_cursor: null,
   });
   sessionsMocks.fetchSessions.mockResolvedValue({
-    items: [row('b'), row('a')],
+    items: [page('b'), page('a')],
     total: 2,
-    limit: 50,
+    limit: 100,
     offset: 0,
+  });
+  notebookMocks.fetchNotebooks.mockResolvedValue([
+    {
+      id: 'nb-1',
+      name: 'Kitchen renovation',
+      page_count: 2,
+      recent_pages: [
+        {
+          id: 'b',
+          title: 'Page b',
+          pinned: false,
+          created_at: '2026-11-20T00:00:00Z',
+          last_activity: '2026-11-24T12:00:00Z',
+        },
+      ],
+    },
+  ]);
+  notebookMocks.fetchNotebook.mockResolvedValue({
+    id: 'nb-1',
+    name: 'Kitchen renovation',
+    pages: [
+      {
+        id: 'b',
+        title: 'Page b',
+        pinned: false,
+        created_at: '2026-11-20T00:00:00Z',
+        last_activity: '2026-11-24T12:00:00Z',
+      },
+      {
+        id: 'a',
+        title: 'Page a',
+        pinned: true,
+        created_at: '2026-11-19T00:00:00Z',
+        last_activity: '2026-11-23T12:00:00Z',
+      },
+    ],
   });
 });
 
@@ -75,68 +139,53 @@ function renderAt(path: string) {
   return router;
 }
 
-describe('conversation history in the chat view', () => {
-  it('mounts the panel with the active session highlighted', async () => {
+describe('notebook page header', () => {
+  it('shows the page title and an unpin affordance for unpinned pages', async () => {
     renderAt('/sessions/a');
-    const item = await screen.findByRole('button', { name: 'Chat a' });
-    expect(item.getAttribute('aria-current')).toBe('true');
+    expect(await screen.findByText('Page a')).toBeDefined();
+    expect(await screen.findByRole('button', { name: '☆ pin page' })).toBeDefined();
   });
 
-  it('switching sessions re-fetches the transcript and updates the URL', async () => {
+  it('pin toggles through the API and fires the rail refresh event', async () => {
+    sessionsMocks.setSessionPinned.mockResolvedValue(undefined);
     renderAt('/sessions/a');
-    await userEvent.click(await screen.findByRole('button', { name: 'Chat b' }));
-    await waitFor(() => expect(sessionsMocks.fetchLatestMessages).toHaveBeenCalledWith('b'));
-    expect(screen.getByRole('button', { name: 'Chat b' }).getAttribute('aria-current')).toBe('true');
+    const eventSpy = vi.spyOn(window, 'dispatchEvent');
+    await userEvent.click(await screen.findByRole('button', { name: '☆ pin page' }));
+    await waitFor(() =>
+      expect(sessionsMocks.setSessionPinned).toHaveBeenCalledWith('a', true)
+    );
+    expect(eventSpy.mock.calls.some(([e]) => (e as Event).type === 'octave:pinned')).toBe(true);
   });
 
-  it('New chat creates a session and navigates into it', async () => {
-    sessionsMocks.createSession.mockResolvedValue(row('new'));
+  it('breadcrumb links back to the owning notebook', async () => {
     renderAt('/sessions/a');
-    await userEvent.click(await screen.findByRole('button', { name: /new chat/i }));
-    await waitFor(() => expect(sessionsMocks.createSession).toHaveBeenCalled());
+    const back = await screen.findByRole('button', { name: '← Kitchen renovation' });
+    await userEvent.click(back);
+    await waitFor(() => expect(notebookMocks.fetchNotebook).toHaveBeenCalledWith('nb-1'));
+  });
+});
+
+describe('page creation from the shelves', () => {
+  it('the ToC "+" button creates a session on that shelf and opens it', async () => {
+    sessionsMocks.createSession.mockResolvedValue(page('new'));
+    renderAt('/');
+    await userEvent.click(
+      await screen.findByRole('button', { name: /new page in kitchen renovation/i })
+    );
+    await waitFor(() =>
+      expect(sessionsMocks.createSession).toHaveBeenCalledWith(undefined, 'nb-1')
+    );
     await waitFor(() => expect(sessionsMocks.fetchLatestMessages).toHaveBeenCalledWith('new'));
   });
 
-  it('deleting the active session navigates to the next most recent', async () => {
-    sessionsMocks.deleteSession.mockResolvedValue(undefined);
-    renderAt('/sessions/a');
-    await userEvent.click(
-      await screen.findByRole('button', { name: /delete conversation chat a/i })
+  it('the notebook ToC lists every page and its new-page button targets the shelf', async () => {
+    renderAt('/n/nb-1');
+    expect(await screen.findByText('Page a')).toBeDefined();
+    expect(await screen.findByText('Page b')).toBeDefined();
+    sessionsMocks.createSession.mockResolvedValue(page('new'));
+    await userEvent.click(await screen.findByRole('button', { name: '＋ new page' }));
+    await waitFor(() =>
+      expect(sessionsMocks.createSession).toHaveBeenCalledWith(undefined, 'nb-1')
     );
-    await userEvent.click(await screen.findByRole('button', { name: /^delete$/i }));
-    await waitFor(() => expect(sessionsMocks.deleteSession).toHaveBeenCalledWith('a'));
-    await waitFor(() => expect(sessionsMocks.fetchLatestMessages).toHaveBeenCalledWith('b'));
-  });
-
-  it('deleting the last session lands on the hub', async () => {
-    sessionsMocks.fetchSessions.mockResolvedValue({
-      items: [row('a')],
-      total: 1,
-      limit: 50,
-      offset: 0,
-    });
-    sessionsMocks.deleteSession.mockResolvedValue(undefined);
-    renderAt('/sessions/a');
-    await userEvent.click(
-      await screen.findByRole('button', { name: /delete conversation chat a/i })
-    );
-    await userEvent.click(await screen.findByRole('button', { name: /^delete$/i }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Sessions' })).toBeDefined();
-  });
-
-  it('failed delete (stub endpoint) surfaces an inline error and keeps the session', async () => {
-    sessionsMocks.deleteSession.mockRejectedValue({
-      status: 405,
-      name: 'ApiError',
-      message: '',
-    });
-    renderAt('/sessions/a');
-    await userEvent.click(
-      await screen.findByRole('button', { name: /delete conversation chat a/i })
-    );
-    await userEvent.click(await screen.findByRole('button', { name: /^delete$/i }));
-    const alertEl = await screen.findByRole('alert');
-    expect(alertEl.textContent).toMatch(/delete/i);
-    expect(screen.getByRole('button', { name: 'Chat a' })).toBeDefined();
   });
 });

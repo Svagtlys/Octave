@@ -1,0 +1,212 @@
+// The table of contents — Octave's front page (Notebook UI, E³). Notebooks
+// newest-activity-first with their 3 most-recent pages each; the Appendix
+// lives at the bottom as a quiet line item (settings are once-a-year pages).
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  createNotebook,
+  fetchNotebooks,
+  type NotebookSummary,
+} from '../lib/api/notebooks';
+import { createSession } from '../lib/api/sessions';
+import { useAuth } from '../lib/auth/useAuth';
+import HealthStatus from '../components/HealthStatus';
+import styles from './TableOfContentsView.module.css';
+
+function todayLabel(): string {
+  return new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function whenLabel(iso: string): string {
+  const then = new Date(iso);
+  const days = Math.floor((Date.now() - then.getTime()) / 86_400_000);
+  if (days <= 0) return then.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return 'yesterday';
+  if (days < 7) return then.toLocaleDateString(undefined, { weekday: 'short' });
+  return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+export default function TableOfContentsView() {
+  const [notebooks, setNotebooks] = useState<NotebookSummary[]>([]);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
+  const navigate = useNavigate();
+  const auth = useAuth();
+
+  const load = useCallback(() => {
+    fetchNotebooks()
+      .then((list) => {
+        setNotebooks(list);
+        setState('ready');
+      })
+      .catch(() => setState('error'));
+  }, []);
+
+  useEffect(load, [load]);
+
+  const addNotebook = useCallback(async () => {
+    const name = draft.trim();
+    if (!name) return;
+    try {
+      const created = await createNotebook(name);
+      setDraft('');
+      setAdding(false);
+      void navigate({ to: '/n/$notebookId', params: { notebookId: created.id } });
+    } catch {
+      /* keep the draft */
+    }
+  }, [draft, navigate]);
+
+  const openPage = useCallback(
+    (id: string) =>
+      void navigate({ to: '/sessions/$sessionId', params: { sessionId: id } }),
+    [navigate],
+  );
+
+  const newPage = useCallback(
+    async (notebookId: string) => {
+      try {
+        const session = await createSession(undefined, notebookId);
+        void navigate({
+          to: '/sessions/$sessionId',
+          params: { sessionId: session.id },
+        });
+      } catch {
+        /* ToC retry: the button just does nothing; rare enough */
+      }
+    },
+    [navigate],
+  );
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.masthead}>
+        <div className={styles.wordmark}>Octave</div>
+        <div className={styles.where}>
+          <span title={todayLabel()}>{todayLabel()}</span>
+          {auth.user ? (
+            <button
+              type="button"
+              className={styles.signOut}
+              onClick={() => void auth.logout()}
+            >
+              {auth.user.display_name} · sign out
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      {state === 'loading' && (
+        <p className={styles.faint} role="status">
+          Opening the book…
+        </p>
+      )}
+      {state === 'error' && (
+        <p className={styles.faint} role="alert">
+          Couldn&apos;t reach the bookshelf.{' '}
+          <button type="button" className={styles.linkish} onClick={load}>
+            Retry
+          </button>
+        </p>
+      )}
+
+      {state === 'ready' && notebooks.length === 0 && (
+        <p className={styles.faint}>
+          Nothing written yet. Start a notebook — a project, a room, a worry.
+        </p>
+      )}
+
+      {notebooks.map((nb) => (
+        <section key={nb.id} className={styles.notebook}>
+          <div className={styles.notebookHeadRow}>
+            <button
+              type="button"
+              className={styles.notebookHead}
+              onClick={() =>
+                void navigate({ to: '/n/$notebookId', params: { notebookId: nb.id } })
+              }
+            >
+              <span className={styles.notebookName}>{nb.name}</span>
+              <span className={styles.leaders} />
+              <span className={styles.pgcount}>{nb.page_count} pp.</span>
+            </button>
+            <button
+              type="button"
+              className={styles.newPageBtn}
+              aria-label={`New page in ${nb.name}`}
+              onClick={() => void newPage(nb.id)}
+            >
+              ＋ page
+            </button>
+          </div>
+          {nb.recent_pages.length > 0 && (
+            <div className={styles.pageList}>
+              {nb.recent_pages.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={styles.pageRow}
+                  onClick={() => openPage(p.id)}
+                >
+                  {p.pinned && <span className={styles.pinMark}>★</span>}
+                  <span>{p.title ?? 'Untitled page'}</span>
+                  <span className={styles.leaders} />
+                  <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      ))}
+
+      <div className={styles.addRow}>
+        {adding ? (
+          <span className={styles.addForm}>
+            <input
+              autoFocus
+              className={styles.addInput}
+              placeholder="Notebook name…"
+              value={draft}
+              maxLength={120}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void addNotebook();
+                if (e.key === 'Escape') {
+                  setAdding(false);
+                  setDraft('');
+                }
+              }}
+            />
+            <button type="button" className={styles.linkish} onClick={() => void addNotebook()}>
+              Bind it
+            </button>
+          </span>
+        ) : (
+          <button type="button" className={styles.addNotebook} onClick={() => setAdding(true)}>
+            ＋ new notebook
+          </button>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className={styles.appendix}
+        onClick={() => void navigate({ to: '/apx' })}
+      >
+        <span className={styles.appendixName}>Appendix</span>
+        <span className={styles.appendixHint}>machines · pens · household</span>
+        <span className={styles.leaders} />
+        <span className={styles.pgcount}>back of the book</span>
+      </button>
+
+      <footer className={styles.tocFooter}>
+        <HealthStatus />
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,69 @@
+/* Notebook UI ribbon rail: fixed vertical tabs on wide screens (E³). */
+.rail {
+  position: fixed;
+  right: max(4px, calc(50% - 344px - 34px));
+  top: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  z-index: 50;
+}
+
+.ribbon {
+  width: 26px;
+  height: 78px;
+  border: 0;
+  cursor: pointer;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-weight: 600;
+  font-size: 0.58rem;
+  letter-spacing: 0.05em;
+  color: #fdf9f0;
+  padding: 8px 5px;
+  box-shadow: 1px 3px 7px rgba(35, 32, 28, 0.3);
+  border-radius: 3px 0 0 3px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.chips {
+  display: none;
+}
+
+.ribbonRed {
+  background: #b04a5a;
+}
+.ribbonBlue {
+  background: #4a6fa5;
+}
+.ribbonGreen {
+  background: #5d7a4a;
+}
+
+/* Mobile: pins become a horizontal strip at the top, under the masthead. */
+@media (max-width: 900px) {
+  .rail {
+    display: none;
+  }
+  .chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 16px;
+    max-width: 680px;
+    margin: 0 auto;
+    scrollbar-width: none;
+  }
+  .chip {
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: var(--radius-pill);
+    color: #fdf9f0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 6px 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+}

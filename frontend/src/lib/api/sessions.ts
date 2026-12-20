@@ -65,6 +65,10 @@ export interface SessionSummary {
   agent_id?: string | null;
   /** Runner name this chat runs on; null/absent = this server. */
   runtime_host?: string | null;
+  /** Notebook UI shelf id (plan 2026-12-29); null = unshelved. */
+  notebook_id?: string | null;
+  /** Ribbon-tab flag (Notebook UI). */
+  pinned?: boolean;
 }
 
 export interface SessionListPage {
@@ -80,9 +84,15 @@ export async function fetchSessions(limit = 50, offset = 0): Promise<SessionList
   return get<SessionListPage>(`/api/sessions?${params}`);
 }
 
-/** Create a session; 201 -> the new row (last_activity = created_at). */
-export async function createSession(title?: string): Promise<SessionSummary> {
-  return post<SessionSummary>('/api/sessions', { title: title ?? null });
+/** Create a session; 201 -> the new row (last_activity = created_at).
+ * ``notebookId`` picks the shelf; omitted = the owner's default notebook. */
+export async function createSession(
+  title?: string,
+  notebookId?: string | null,
+): Promise<SessionSummary> {
+  const body: Record<string, unknown> = { title: title ?? null };
+  if (notebookId !== undefined && notebookId !== null) body.notebook_id = notebookId;
+  return post<SessionSummary>('/api/sessions', body);
 }
 
 /**
@@ -104,4 +114,14 @@ export async function setSessionRuntimeHost(
     `/api/sessions/${encodeURIComponent(sessionId)}/runtime-host`,
     { runtime_host: runtimeHost },
   );
+}
+
+/** Ribbon-tab toggle (Notebook UI). */
+export async function setSessionPinned(
+  sessionId: string,
+  pinned: boolean,
+): Promise<void> {
+  await patch<unknown>(`/api/sessions/${encodeURIComponent(sessionId)}/pin`, {
+    pinned,
+  });
 }

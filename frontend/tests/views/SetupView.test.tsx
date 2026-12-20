@@ -65,7 +65,7 @@ describe('SetupView', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeDefined();
   });
 
-  it('creates the owner and lands on Sessions', async () => {
+  it('creates the owner and lands on the table of contents', async () => {
     vi.mocked(fetchAuthStatus).mockResolvedValue({ setup_required: true });
     vi.mocked(bootstrap).mockResolvedValue(alice);
     renderAt('/setup');
@@ -89,7 +89,7 @@ describe('SetupView', () => {
     });
     await waitFor(async () => {
       expect(
-        await screen.findByRole('heading', { level: 2, name: 'Sessions' })
+        await screen.findByText('Octave')
       ).toBeDefined();
     });
   });

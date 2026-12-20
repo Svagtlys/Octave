@@ -15,7 +15,10 @@ import LoginView from './views/LoginView';
 import SetupView from './views/SetupView';
 import GalleryView from './views/GalleryView';
 import SessionChatView from './views/SessionChatView';
-import SessionsHubView from './views/SessionsHubView';
+import TableOfContentsView from './views/TableOfContentsView';
+import NotebookView from './views/NotebookView';
+import AppendixView from './views/AppendixView';
+import DevicesView from './views/DevicesView';
 import AgentsView from './views/AgentsView';
 import SettingsView from './views/SettingsView';
 import McpServersView from './views/McpServersView';
@@ -80,19 +83,46 @@ const publicRoute = createRoute({
 const indexRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/',
-  beforeLoad: () => {
-    throw redirect({ to: '/sessions' });
-  },
+  staticData: { title: 'Contents' },
+  component: TableOfContentsView,
 });
 
-/** Session hub (issue #46): conversation list + New chat; replaces the
- * placeholder. "/" keeps redirecting here, so authed users land on their
- * conversations by default. */
+/** The hub is the table of contents now (Notebook UI): the old list route
+ * redirects rather than dead-ending old links. */
 const sessionsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/sessions',
-  staticData: { title: 'Sessions' },
-  component: SessionsHubView,
+  beforeLoad: () => {
+    throw redirect({ to: '/' });
+  },
+});
+
+/** One notebook's own table of contents (Notebook UI two-level ToC). */
+function NotebookRoute() {
+  const { notebookId } = useParams({ from: '/protected/n/$notebookId' });
+  return <NotebookView notebookId={notebookId} />;
+}
+
+const notebookRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/n/$notebookId',
+  staticData: { title: 'Notebook' },
+  component: NotebookRoute,
+});
+
+/** The Appendix: settings as back-of-book (Notebook UI). */
+const appendixRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/apx',
+  staticData: { title: 'Appendix' },
+  component: AppendixView,
+});
+
+const devicesRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: '/devices',
+  staticData: { title: 'Devices' },
+  component: DevicesView,
 });
 
 /**
@@ -175,6 +205,9 @@ export const routeTree = rootRoute.addChildren([
   protectedRoute.addChildren([
     indexRoute,
     sessionsRoute,
+    notebookRoute,
+    appendixRoute,
+    devicesRoute,
     sessionDetailRoute,
     vaultRoute,
     mcpRoute,

@@ -1,17 +1,16 @@
 import { test, expect } from '@playwright/test';
 
-test('sidebar navigation switches views', async ({ page }) => {
-  await page.goto('/sessions');
-  await page.getByRole('link', { name: 'Vault' }).click();
-  await expect(page).toHaveURL(/\/vault$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Vault' })).toBeVisible();
-
-  await page.getByRole('link', { name: 'MCP' }).click();
+test('appendix links switch to the machine views', async ({ page }) => {
+  await page.goto('/apx');
+  await page.getByRole('button', { name: /Tools \(MCP\)/ }).click();
   await expect(page).toHaveURL(/\/mcp$/);
   await expect(page.getByRole('heading', { level: 1, name: 'MCP Servers' })).toBeVisible();
+
+  await page.getByRole('link', { name: /← contents/ }).click();
+  await expect(page).toHaveURL(/\/$/);
 });
 
-test('deep link to /settings renders the Settings view', async ({ page }) => {
+test('deep link to /settings renders the inference panel', async ({ page }) => {
   await page.goto('/settings');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
@@ -19,14 +18,16 @@ test('deep link to /settings renders the Settings view', async ({ page }) => {
 test('unknown route renders Not Found inside the shell', async ({ page }) => {
   await page.goto('/does-not-exist');
   await expect(page.getByRole('heading', { level: 2, name: 'Not Found' })).toBeVisible();
-  // Sidebar brand scoped to the complementary landmark (the TopBar h1 also
-  // falls back to "Octave" when the not-found route has no staticData title).
-  await expect(page.getByRole('complementary').getByText('Octave')).toBeVisible();
 });
 
 test('health pill renders in one of its three states', async ({ page }) => {
-  await page.goto('/sessions');
+  await page.goto('/');
   const pill = page.getByTestId('health-pill');
   await expect(pill).toBeVisible();
   await expect(pill).toContainText(/Healthy|Unreachable|Checking/);
+});
+
+test('the Now pile add-note button is present', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '✎ note' })).toBeVisible();
 });

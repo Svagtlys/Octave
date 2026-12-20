@@ -35,6 +35,39 @@ const sessionsMocks = vi.hoisted(() => ({
   deleteSession: vi.fn(),
 }));
 vi.mock('../src/lib/api/sessions', () => sessionsMocks);
+// The ToC mounts the notebook shelf + the Now pile; keep both hermetic.
+const notebookMocks = vi.hoisted(() => ({
+  fetchNotebooks: vi.fn(),
+  createNotebook: vi.fn(),
+  renameNotebook: vi.fn(),
+  fetchNotebook: vi.fn(),
+  deleteNotebook: vi.fn(),
+}));
+vi.mock('../src/lib/api/notebooks', () => notebookMocks);
+const stickyMocks = vi.hoisted(() => ({
+  fetchStickies: vi.fn(),
+  createSticky: vi.fn(),
+  moveSticky: vi.fn(),
+  dismissSticky: vi.fn(),
+}));
+vi.mock('../src/lib/api/stickies', () => stickyMocks);
+vi.mocked(stickyMocks.fetchStickies).mockResolvedValue([]);
+vi.mocked(notebookMocks.fetchNotebooks).mockResolvedValue([
+  {
+    id: 'nb-1',
+    name: 'Kitchen renovation',
+    page_count: 1,
+    recent_pages: [
+      {
+        id: 'hub-1',
+        title: 'Hub conversation',
+        pinned: false,
+        created_at: '2026-11-20T00:00:00Z',
+        last_activity: '2026-11-24T12:00:00Z',
+      },
+    ],
+  },
+]);
 // The /agents result viewer mounts AgentsView -> useSessionSummaries; keep
 // the list hermetic with an empty page.
 const summariesMocks = vi.hoisted(() => ({
@@ -106,9 +139,11 @@ function renderAt(path: string) {
 }
 
 describe('App routing', () => {
-  it('redirects / to /sessions (shows Sessions view)', async () => {
+  it('renders the table of contents at / (notebooks + recent pages)', async () => {
     renderAt('/');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Sessions' })).toBeDefined();
+    expect(await screen.findByText('Kitchen renovation')).toBeDefined();
+    expect(await screen.findByRole('button', { name: /Hub conversation/ })).toBeDefined();
+    expect(await screen.findByText('Appendix')).toBeDefined();
   });
 
   it('renders the Vault placeholder at /vault', async () => {
@@ -137,10 +172,9 @@ describe('App routing', () => {
     expect(await screen.findByLabelText('Endpoint URL')).toBeDefined();
   });
 
-  it('renders the conversation hub at /sessions with sessions listed', async () => {
+  it('redirects the retired /sessions hub to the ToC', async () => {
     renderAt('/sessions');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Sessions' })).toBeDefined();
-    expect(await screen.findByRole('button', { name: 'Hub conversation' })).toBeDefined();
+    expect(await screen.findByText('Kitchen renovation')).toBeDefined();
   });
 
   it('renders a Not Found view for unknown routes', async () => {
@@ -148,14 +182,15 @@ describe('App routing', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Not Found' })).toBeDefined();
   });
 
-  it('shows the brand and sidebar on every route', async () => {
+  it('shows the paper shell (skip link) on every route', async () => {
     renderAt('/agents');
-    expect(await screen.findByText('Octave')).toBeDefined();
-    expect(screen.getByRole('complementary')).toBeDefined();
+    expect(
+      await screen.findByRole('link', { name: /skip to main content/i })
+    ).toBeDefined();
   });
 
   it('provides a skip link targeting the main content', async () => {
-    renderAt('/sessions');
+    renderAt('/');
     const skip = await screen.findByRole('link', { name: /skip to main content/i });
     expect(skip.getAttribute('href')).toBe('#main-content');
     expect(document.getElementById('main-content')).not.toBeNull();

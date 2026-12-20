@@ -52,8 +52,8 @@ describe('RequireAuth', () => {
       display_name: 'Alice',
       role: 'owner',
     });
-    renderAt('/sessions');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Sessions' })).toBeDefined();
+    renderAt('/sessions'); // redirects to the ToC under the Notebook IA
+    expect(await screen.findByText('Octave')).toBeDefined();
   });
 
   it('redirects anonymous visitors to /login', async () => {

@@ -1,19 +1,25 @@
-// Shared color tokens for the application shell.
-// Extends the palette in src/index.css; inline styles reference these constants.
+// Shared color tokens for the application shell — Notebook paper skin (E³,
+// plan 2026-12-29). Mirrors src/index.css (single source of truth for
+// CSS-module consumers). Inline styles reference these constants.
 
 export const colors = {
-  bg: '#1a1a2e',
-  bgDeep: '#14142a',
-  panel: '#1f1f38',
-  border: '#2e2e4e',
-  text: '#eaeaea',
-  textDim: '#a0a0b8',
-  accent: '#8b7cf6',
-  accentSoft: 'rgba(139, 124, 246, 0.14)',
-  ok: '#4ade80',
-  okSoft: 'rgba(74, 222, 128, 0.12)',
-  err: '#f87171',
-  errSoft: 'rgba(248, 113, 113, 0.13)',
-  warn: '#facc15',
-  warnSoft: 'rgba(250, 204, 21, 0.13)',
+  bg: '#efe9dc', // desk
+  bgDeep: '#e7e0d1',
+  panel: '#faf6ee', // paper
+  border: '#e4ddd0',
+  text: '#23201c', // ink
+  textDim: '#8a8378',
+  accent: '#9a6b3f', // sepia
+  accentSoft: 'rgba(154, 107, 63, 0.12)',
+  ember: '#b3541e',
+  ok: '#5d7a4a',
+  okSoft: 'rgba(93, 122, 74, 0.14)',
+  err: '#a53f3f',
+  errSoft: 'rgba(165, 63, 63, 0.1)',
+  warn: '#b08a2e',
+  warnSoft: 'rgba(176, 138, 46, 0.14)',
+  sticky: '#f6e9a8',
+  ribbonRed: '#b04a5a',
+  ribbonBlue: '#4a6fa5',
+  ribbonGreen: '#5d7a4a',
 } as const;

@@ -17,7 +17,7 @@ export default function LoginView() {
   const [submitting, setSubmitting] = useState(false);
 
   if (status === 'authed') {
-    return <Navigate to="/sessions" replace />;
+    return <Navigate to="/" replace />;
   }
   if (status === 'setup_required') {
     return <Navigate to="/setup" replace />;
@@ -29,7 +29,7 @@ export default function LoginView() {
     setError(null);
     try {
       await login(username, password);
-      navigate({ to: '/sessions' });
+      navigate({ to: '/' });
     } catch (e) {
       setError(
         // 401 (bad credentials) and 422 (request-body validation, checked

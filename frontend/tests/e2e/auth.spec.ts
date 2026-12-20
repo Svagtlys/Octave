@@ -78,7 +78,7 @@ test.describe('auth happy path (real backend)', () => {
     }
 
     // Bootstrap signs straight into the shell.
-    await expect(page).toHaveURL(/\/sessions$/);
+    await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId('current-user')).toBeVisible();
 
     // Logout returns to the login screen.
@@ -89,7 +89,7 @@ test.describe('auth happy path (real backend)', () => {
     await page.getByLabel('Username').fill(owner.username);
     await page.getByLabel('Password').fill(owner.password);
     await page.getByRole('button', { name: /^sign in$/i }).click();
-    await expect(page).toHaveURL(/\/sessions$/);
+    await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId('current-user')).toContainText(owner.display);
   });
 });

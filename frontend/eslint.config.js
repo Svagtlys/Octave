@@ -38,4 +38,8 @@ export default [
   {
     ignores: ["node_modules/", "dist/", "playwright-report/", "test-results/"],
   },
+  {
+    files: ['public/**/*.js'],
+    languageOptions: { globals: { self: 'readonly', caches: 'readonly', fetch: 'readonly', URL: 'readonly', clients: 'readonly' } },
+  },
 ];

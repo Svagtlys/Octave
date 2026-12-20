@@ -58,7 +58,7 @@ test.describe('chat transcript view (real backend)', () => {
     await page.getByLabel('Display name').fill(owner.display);
     await page.getByLabel('Password').fill(owner.password);
     await page.getByRole('button', { name: /create owner/i }).click();
-    await expect(page).toHaveURL(/\/sessions$/);
+    await expect(page).toHaveURL(/\/$/);
 
     // Create a session through the API with the browser's session cookie.
     const created = await page.request.post('/api/sessions', { data: {} });
@@ -67,8 +67,8 @@ test.describe('chat transcript view (real backend)', () => {
 
     await page.goto(`/sessions/${sessionId}`);
     await expect(page.getByText(/No messages yet/)).toBeVisible();
-    // Still inside the shell — sidebar nav remains visible.
-    await expect(page.getByRole('link', { name: /sessions/i })).toBeVisible();
+    // Still inside the shell — the Now pile control remains visible.
+    await expect(page.getByRole('button', { name: '✎ note' })).toBeVisible();
     // No "Load older" affordance for an empty transcript.
     await expect(page.getByRole('button', { name: /load older messages/i })).toHaveCount(0);
   });
@@ -101,7 +101,7 @@ test.describe('chat transcript view (real backend)', () => {
     await expect(page.getByRole('alert')).toContainText(/doesn't exist/i);
     await expect(page.getByRole('button', { name: /retry/i })).toBeVisible();
     // Still inside the shell.
-    await expect(page.getByRole('link', { name: /sessions/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: '✎ note' })).toBeVisible();
   });
 
   test('sending a message echoes it into the transcript over the websocket', async ({ page }) => {

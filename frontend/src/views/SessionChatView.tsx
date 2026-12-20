@@ -14,12 +14,13 @@ import { MessageList } from '../components/chat/MessageList';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { PiDialog } from '../components/chat/PiDialog';
-import { ConversationList } from '../components/chat/ConversationList';
 import { useConversations } from '../lib/api/useConversations';
+import { fetchNotebooks } from '../lib/api/notebooks';
+import { PINNED_EVENT } from '../components/layout/RibbonRail';
 import { Button, Select } from '../components/ui';
 import { useAuth } from '../lib/auth/useAuth';
 import { fetchDevices, type Device } from '../lib/api/devices';
-import { setSessionRuntimeHost } from '../lib/api/sessions';
+import { setSessionRuntimeHost, setSessionPinned } from '../lib/api/sessions';
 import styles from './SessionChatView.module.css';
 
 type LoadState = 'loading' | 'ready' | 'error';
@@ -342,17 +343,39 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     [sendUserMessage, piMode, applyMessages]
   );
 
-  // Conversation-history panel (issue #46): the list survives the
-  // transcript's loading/error states, so the early returns moved inside
-  // the chat column below.
+  // Page header data (Notebook UI): the summary carries title/notebook/pin;
+  // notebook names come once for the breadcrumb. The list hook survives the
+  // transcript's loading/error states and refreshes after pin changes.
   const navigate = useNavigate();
   const conversations = useConversations();
   const auth = useAuth();
+  const summary = conversations.sessions.find((c) => c.id === sessionId);
+  const [notebookNames, setNotebookNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    fetchNotebooks()
+      .then((list) =>
+        setNotebookNames(Object.fromEntries(list.map((n) => [n.id, n.name]))),
+      )
+      .catch(() => undefined); // breadcrumb degrades to just "page"
+  }, []);
+
+  const [pinBusy, setPinBusy] = useState(false);
+  const handlePinToggle = useCallback(() => {
+    if (!summary || pinBusy) return;
+    setPinBusy(true);
+    setSessionPinned(summary.id, !summary.pinned)
+      .then(() => {
+        window.dispatchEvent(new Event(PINNED_EVENT));
+        conversations.refresh();
+      })
+      .catch(() => undefined)
+      .finally(() => setPinBusy(false));
+  }, [summary, pinBusy, conversations]);
 
   // "Runs on" picker: where THIS chat's pi executes. Only meaningful
   // while the chat is unused (its transcript lives on the chosen
   // machine); the backend 409s any move after the first message.
-  const summary = conversations.sessions.find((c) => c.id === sessionId);
   const [myDevices, setMyDevices] = useState<Device[]>([]);
   const [hostOverride, setHostOverride] = useState<string | null | undefined>(undefined);
   const hostValue = hostOverride !== undefined ? hostOverride : summary?.runtime_host ?? null;
@@ -382,54 +405,38 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     [sessionId, conversations]
   );
 
-  const handleSelect = useCallback(
-    (id: string) => {
-      if (id !== sessionId) {
-        void navigate({ to: '/sessions/$sessionId', params: { sessionId: id } });
-      }
-    },
-    [navigate, sessionId]
-  );
-
-  const handleNew = useCallback(() => {
-    void conversations.create().then((id) => {
-      if (id) void navigate({ to: '/sessions/$sessionId', params: { sessionId: id } });
-    });
-  }, [conversations, navigate]);
-
-  const handleConfirmDelete = useCallback(
-    async (id: string) => {
-      try {
-        const next = await conversations.remove(id);
-        // Only the open conversation navigates; deleting another row is a
-        // pure list edit. remove() throws on failure, so we never navigate
-        // a failed delete.
-        if (id === sessionId) {
-          void navigate(
-            next
-              ? { to: '/sessions/$sessionId', params: { sessionId: next.id } }
-              : { to: '/sessions' }
-          );
-        }
-      } catch {
-        // Inline error already set by the hook.
-      }
-    },
-    [conversations, navigate, sessionId]
-  );
-
   return (
     <div className={styles.layout}>
-      <div className={styles.panelColumn}>
-        <ConversationList
-          conversations={conversations}
-          activeId={sessionId}
-          onSelect={handleSelect}
-          onNew={handleNew}
-          onConfirmDelete={(id) => void handleConfirmDelete(id)}
-        />
-      </div>
       <div className={styles.chatColumn}>
+        <header className={styles.pageHeader}>
+          <button
+            type="button"
+            className={styles.crumbsBack}
+            onClick={() =>
+              void navigate(
+                summary?.notebook_id
+                  ? { to: '/n/$notebookId', params: { notebookId: summary.notebook_id } }
+                  : { to: '/' },
+              )
+            }
+          >
+            ← {summary?.notebook_id
+              ? (notebookNames[summary.notebook_id] ?? 'notebook')
+              : 'contents'}
+          </button>
+          <div className={styles.titleRow}>
+            <h1 className={styles.pageTitle}>{summary?.title ?? 'Untitled page'}</h1>
+            <button
+              type="button"
+              className={`${styles.pinBtn} ${summary?.pinned ? styles.pinBtnOn : ''}`}
+              aria-pressed={Boolean(summary?.pinned)}
+              disabled={pinBusy || !summary}
+              onClick={handlePinToggle}
+            >
+              {summary?.pinned ? '★ pinned' : '☆ pin page'}
+            </button>
+          </div>
+        </header>
         {state === 'loading' && (
           <p className={styles.status} role="status">
             Loading transcript…

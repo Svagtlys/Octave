@@ -18,7 +18,7 @@ export default function SetupView() {
   const [submitting, setSubmitting] = useState(false);
 
   if (status === 'authed') {
-    return <Navigate to="/sessions" replace />;
+    return <Navigate to="/" replace />;
   }
   if (status === 'anonymous') {
     // /setup is only for first-run instances.

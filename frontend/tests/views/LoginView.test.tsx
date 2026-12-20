@@ -92,7 +92,7 @@ describe('LoginView', () => {
     expect(alert.textContent).toContain('Invalid username or password');
   });
 
-  it('redirects to /sessions on successful login', async () => {
+  it('redirects to the table of contents on successful login', async () => {
     vi.mocked(fetchMe).mockRejectedValue(new apiMocks.ApiError(401, 'nope'));
     vi.mocked(login).mockResolvedValue(alice);
     renderAt('/login');
@@ -106,10 +106,10 @@ describe('LoginView', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    // In-app redirect lands on the Sessions placeholder.
+    // In-app redirect lands on the table of contents (Notebook IA).
     await waitFor(async () => {
       expect(
-        await screen.findByRole('heading', { level: 2, name: 'Sessions' })
+        await screen.findByText('Octave')
       ).toBeDefined();
     });
   });

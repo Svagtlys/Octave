@@ -25,9 +25,11 @@ flags); spine footer hints hidden-when-collapsed + platform-aware Ctrl/⌘; **pi
 page. D5 = current build target. Open from sketch: bottom desk stays empty (user OK), pins/Now stay
 far-right (user's "maybe move here?" left un-merged for now).
 
-**D5.2 refinement (user):** left gutter = **callback refs**, not margin notes — a saved response
-re-enters a future message as a ref chip (composer tray) and quotes itself into the transcript;
-hovering a quote highlights its source. Gutter width now mirrors the context dock
+**D5.2/3 refinement (user):** left gutter = **Margin notes** (user's word for the column) — two
+sources, one affordance:
+a saved response (pin any reply) or the user's own jotting (+ note) — and anything in it can be
+cited: click → ref chip rides into the composer, quotes itself into the transcript on send;
+hovering a quote highlights its source. User notes render warm (yellow wash), pinned refs ink. Gutter width now mirrors the context dock
 (`clamp(300px,24vw,460px)` — symmetric bookends). Book-spine bars replaced letter tabs (letters
 read as keycaps). Spine overlap with the gutter was a real bug, fixed (layout insets past the
 fixed spine).

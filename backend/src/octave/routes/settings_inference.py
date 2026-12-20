@@ -24,8 +24,10 @@ overrides the pi spawn for /models + probes.
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Literal
+import os
+from typing import Annotated, Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.exc import SQLAlchemyError
@@ -74,6 +76,10 @@ class AdapterListResponse(BaseModel):
 class ModelOption(BaseModel):
     id: str
     owned_by: str | None = None
+    labels: list[str] = Field(default_factory=list)
+    """Engine-reported labels (Lemonade vocabulary: ``coder``, ``vision``,
+    ``mtp``, …) — empty for engines that don't report them. Display-only:
+    the canonical tag system lives in ``model_tags``."""
 
 
 class ModelListResponse(BaseModel):
@@ -152,6 +158,69 @@ async def _catalog(request: Request, owner_id: str) -> list[dict]:
     return await runtime.list_models(owner_id)
 
 
+async def _engine_raw_models(
+    request: Request, session: AsyncSession
+) -> dict[str, dict[str, Any]]:
+    """Raw ``GET {base_url}/models`` from the configured engine, keyed by
+    id. pi's catalog speaks pi's ModelInfo and drops everything else —
+    incl. Lemonade's ``labels`` (``coder``, ``mtp``, ``vision``…) that
+    ``derive_model_tags`` is built to read. Best-effort by design: any
+    failure yields ``{}`` and the catalog answers unenriched.
+
+    Self-signed LAN certs are the norm here — same stance as the recall
+    embedding client — so verification is off unless
+    ``OCTAVE_ENGINE_VERIFY_TLS=1``. Test seam: ``app.state.engine_raw_catalog``
+    (async callable ``() -> list[dict]``).
+    """
+    custom = getattr(request.app.state, "engine_raw_catalog", None)
+    if custom is not None:
+        items = await custom()
+    else:
+        from octave.db.models import InferenceConfig
+
+        row = await session.get(InferenceConfig, "default")
+        if row is None or not row.base_url:
+            return {}
+        headers = {"Authorization": f"Bearer {row.api_key}"} if row.api_key else {}
+        verify = os.environ.get("OCTAVE_ENGINE_VERIFY_TLS", "0") == "1"
+        try:
+            async with httpx.AsyncClient(verify=verify, timeout=10.0) as client:
+                r = await client.get(
+                    f"{row.base_url.rstrip('/')}/models", headers=headers
+                )
+            r.raise_for_status()
+            payload = r.json()
+        except (httpx.HTTPError, ValueError):
+            logger.warning(
+                "engine raw catalog fetch failed; no metadata enrichment",
+                exc_info=True,
+            )
+            return {}
+        items = payload.get("data") or payload.get("models") or []
+    return {
+        str(m["id"]): m for m in items if isinstance(m, dict) and m.get("id")
+    }
+
+
+def _merge_engine_meta(
+    models: list[dict], raw: dict[str, dict[str, Any]]
+) -> list[dict]:
+    """Join engine metadata UNDER pi's catalog entries: pi fields win
+    (contextWindow & co. went through pi's normalization); engine-only
+    keys (labels, size, checkpoints) pass through for the derivation. No
+    raw entry -> the pi entry untouched; pi never invents entries."""
+    if not raw:
+        return models
+    return [{**raw.get(str(m.get("id")), {}), **m} for m in models]
+
+
+def _labels_of(model: dict) -> list[str]:
+    labels = model.get("labels")
+    if not isinstance(labels, list):
+        return []
+    return sorted({s for s in map(str, labels) if s})
+
+
 async def _run_probe(
     request: Request,
     session: AsyncSession,
@@ -161,11 +230,15 @@ async def _run_probe(
 ) -> tuple[bool, int]:
     """Best-effort capability probe (spec #189 D4): returns
     ``(tags_probed, tags_derived_for)``. Never raises; partial writes are
-    rolled back. ``models``: reuse a fetched catalog (refresh path) or
-    fetch a fresh one through pi (save path)."""
+    rolled back. ``models``: reuse a fetched catalog (refresh path — the
+    /models route already engine-enriched it) or fetch a fresh one
+    through pi + engine metadata (save path)."""
     try:
         if models is None:
-            models = await _catalog(request, owner_id)
+            models = _merge_engine_meta(
+                await _catalog(request, owner_id),
+                await _engine_raw_models(request, session),
+            )
         report = await probe_model_tags(models, ModelTagStore(session))
         await session.commit()
         return report.ok, report.models_derived
@@ -225,7 +298,10 @@ async def list_inference_models(
     Read-with-side-effects (spec #189 §3): the fetched catalog feeds the
     capability probe before responding — idempotent, owner-only."""
     try:
-        models = await _catalog(request, user.id)
+        models = _merge_engine_meta(
+            await _catalog(request, user.id),
+            await _engine_raw_models(request, session),
+        )
     except ModelCatalogError as exc:
         detail = str(exc)
         code = 503 if "not enabled" in detail else 502
@@ -235,7 +311,11 @@ async def list_inference_models(
     )
     return ModelListResponse(
         models=[
-            ModelOption(id=str(m.get("id", "")), owned_by=m.get("provider"))
+            ModelOption(
+                id=str(m.get("id", "")),
+                owned_by=m.get("provider"),
+                labels=_labels_of(m),
+            )
             for m in models
         ],
         tags_probed=tags_probed,

@@ -25,6 +25,9 @@ export interface UpdateInferenceConfigInput {
 export interface ModelOption {
   id: string;
   owned_by: string | null;
+  /** Engine-reported labels (Lemonade vocabulary: coder, vision, mtp…).
+   *  Absent for engines that don't report them. Display-only. */
+  labels?: string[];
 }
 
 export interface ModelListResult {

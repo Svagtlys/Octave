@@ -36,6 +36,13 @@ async def app_and_factory(tmp_path: Path):
     add_error_handlers(app)
     app.include_router(auth_router, prefix="/api")
     app.include_router(settings_inference_router, prefix="/api")
+
+    # Default engine-raw seam: no metadata, no network. Enrichment tests
+    # overwrite it; the real httpx path gets its own tests below.
+    async def _no_raw() -> list[dict]:
+        return []
+
+    app.state.engine_raw_catalog = _no_raw
     yield app, factory
     await engine.dispose()
 
@@ -297,8 +304,8 @@ async def test_models_lists_served_models(app_and_factory) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "models": [
-            {"id": "llama3.1", "owned_by": "ollama"},
-            {"id": "qwen", "owned_by": None},
+            {"id": "llama3.1", "owned_by": "ollama", "labels": []},
+            {"id": "qwen", "owned_by": None, "labels": []},
         ],
         "tags_probed": True,
         "tags_derived_for": 0,
@@ -688,5 +695,171 @@ async def test_models_probe_write_failure_still_lists(
         await _bootstrap_owner(client)
         response = await client.get("/api/settings/inference/models")
     assert response.status_code == 200
-    assert response.json()["models"] == [{"id": "llama3.1", "owned_by": None}]
+    assert response.json()["models"] == [
+        {"id": "llama3.1", "owned_by": None, "labels": []}
+    ]
     assert response.json()["tags_probed"] is False
+
+
+# -- engine metadata enrichment (Lemonade labels) ------------------------------
+
+
+def _raw_stub(items: list[dict]):
+    """``app.state.engine_raw_catalog`` seam: the engine's raw /models."""
+
+    async def _raw() -> list[dict]:
+        return items
+
+    return _raw
+
+
+async def test_models_surface_engine_labels(app_and_factory, monkeypatch) -> None:
+    """Lemonade's ``labels`` reach the response AND the real derivation
+    (pi's ModelInfo drops them; the engine's raw /models is the carrier)."""
+    from octave.db.model_tags import probe_model_tags as _real_probe
+
+    app, factory = app_and_factory
+    monkeypatch.setattr(
+        "octave.routes.settings_inference.probe_model_tags", _real_probe
+    )
+    async with factory() as seed:
+        from octave.db.inference_store import InferenceConfigStore
+
+        await InferenceConfigStore(seed).upsert(
+            adapter="openai",
+            base_url="https://lemonade.internal/api/v1",
+            default_model=None,
+            api_key=None,
+        )
+        await seed.commit()
+    app.state.pi_model_catalog = _catalog_stub(
+        [{"id": "qwen-coder", "provider": "local-model", "contextWindow": 32768}]
+    )
+    app.state.engine_raw_catalog = _raw_stub(
+        [
+            {
+                "id": "qwen-coder",
+                "labels": ["vision", "tool-calling", "coder"],
+                "size": 84.2,
+                "context_length": 262144,  # must NOT override pi's value
+            }
+        ]
+    )
+    async with await _client(app) as client:
+        await _bootstrap_owner(client)
+        response = await client.get("/api/settings/inference/models")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["models"] == [
+        {
+            "id": "qwen-coder",
+            "owned_by": "local-model",
+            "labels": ["coder", "tool-calling", "vision"],
+        }
+    ]
+    assert body["tags_probed"] is True
+    assert body["tags_derived_for"] == 1  # labels -> tools + vision, for real
+
+
+async def test_models_pi_fields_win_the_merge(app_and_factory) -> None:
+    """Pure merge semantics: engine keys land under pi's; unknown ids are
+    ignored; pi entries without engine metadata stay untouched."""
+    from octave.routes.settings_inference import _merge_engine_meta
+
+    models = [{"id": "a", "contextWindow": 100}, {"id": "b"}]
+    raw = {
+        "a": {"id": "a", "contextWindow": 999, "labels": ["vision"]},
+        "ghost": {"id": "ghost", "labels": ["nope"]},
+    }
+    merged = _merge_engine_meta(models, raw)
+    assert merged == [
+        {"id": "a", "contextWindow": 100, "labels": ["vision"]},
+        {"id": "b"},
+    ]
+    assert _merge_engine_meta(models, {}) is models
+
+
+async def test_engine_raw_fetch_uses_key_and_skips_tls(app_and_factory, monkeypatch):
+    """Real httpx path: Bearer key sent when stored, verification off by
+    default (self-signed LAN engine — recall-client stance)."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    from octave.db.inference_store import InferenceConfigStore
+    from octave.routes import settings_inference as si
+
+    captured: dict = {}
+
+    class _FakeClient:
+        def __init__(self, *, verify, timeout):
+            captured["verify"] = verify
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, headers=None):
+            captured["url"] = url
+            captured["headers"] = headers or {}
+            return httpx.Response(
+                200,
+                json={"data": [{"id": "m1", "labels": ["chat"]}]},
+                request=httpx.Request("GET", url),
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
+    app, factory = app_and_factory
+    del app.state.engine_raw_catalog  # force the real fetch path
+    async with factory() as session:
+        await InferenceConfigStore(session).upsert(
+            adapter="openai",
+            base_url="https://lemonade.internal/api/v1/",
+            default_model=None,
+            api_key="sekret",
+        )
+        await session.commit()
+        out = await si._engine_raw_models(SimpleNamespace(app=app), session)
+    assert captured["url"] == "https://lemonade.internal/api/v1/models"
+    assert captured["headers"]["Authorization"] == "Bearer sekret"
+    assert captured["verify"] is False
+    assert out == {"m1": {"id": "m1", "labels": ["chat"]}}
+
+
+async def test_engine_raw_fetch_failure_is_silent(app_and_factory, monkeypatch) -> None:
+    """Unreachable engine must never sink /models — unenriched beats dead."""
+    import httpx
+
+    from octave.routes import settings_inference as si
+
+    class _Boom:
+        def __init__(self, *, verify, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, headers=None):
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Boom)
+    app, factory = app_and_factory
+    async with factory() as session:
+        from octave.db.inference_store import InferenceConfigStore
+
+        await InferenceConfigStore(session).upsert(
+            adapter="openai",
+            base_url="https://down.internal/api/v1",
+            default_model=None,
+            api_key=None,
+        )
+        await session.commit()
+        from types import SimpleNamespace
+
+        out = await si._engine_raw_models(SimpleNamespace(app=app), session)
+    assert out == {}

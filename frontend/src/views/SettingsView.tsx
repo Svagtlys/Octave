@@ -68,6 +68,8 @@ export default function SettingsView() {
   });
   const [modelsState, setModelsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
+  const selectedLabels =
+    models.find((m) => m.id === form.defaultModel)?.labels ?? [];
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [probeNote, setProbeNote] = useState<string | null>(null);
@@ -272,6 +274,14 @@ export default function SettingsView() {
                     </span>
                   </Tooltip>
                 </div>
+                {selectedLabels.length > 0 && (
+                  <p className={styles.status}>
+                    Engine labels:{' '}
+                    <em style={{ color: 'var(--accent, #9a6b3f)' }}>
+                      {selectedLabels.join(' · ')}
+                    </em>
+                  </p>
+                )}
                 {modelsMessage !== null && (
                   <p
                     role="status"

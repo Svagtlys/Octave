@@ -88,6 +88,7 @@ export default function ModelAssignmentEditor({
           <ModelRow
             key={model.id}
             modelId={model.id}
+            labels={model.labels ?? []}
             assigned={assignments[model.id] ?? []}
             allTagNames={tagNames}
             isOwner={isOwner}
@@ -100,13 +101,14 @@ export default function ModelAssignmentEditor({
 
 interface RowProps {
   modelId: string;
+  labels: string[];
   assigned: string[];
   allTagNames: string[];
   isOwner: boolean;
   onToggle: (next: string[]) => void;
 }
 
-function ModelRow({ modelId, assigned, allTagNames, isOwner, onToggle }: RowProps) {
+function ModelRow({ modelId, labels, assigned, allTagNames, isOwner, onToggle }: RowProps) {
   const available = allTagNames.filter((t) => !assigned.includes(t));
   const [pick, setPick] = useState('');
 
@@ -119,6 +121,14 @@ function ModelRow({ modelId, assigned, allTagNames, isOwner, onToggle }: RowProp
   return (
     <div className={styles.modelRow}>
       <span className={styles.modelId}>{modelId}</span>
+      {labels.length > 0 && (
+        <span
+          className={styles.engineLabels}
+          title="Engine-reported labels (read-only)"
+        >
+          {labels.join(' · ')}
+        </span>
+      )}
       <span className={styles.chips}>
         {assigned.map((tag) => (
           <Badge key={tag} tone="accent">

@@ -19,6 +19,31 @@ Story 1 is a **graceful handoff**. Story 2 is **forced reclaim** — the
 difference is everything: forced reclaim can only work if the server
 kept something while the laptop was alive.
 
+### The mental model (requirements, stated 2027-01-01)
+
+> "You should be able to access the chat from any device — eg desktop,
+> laptop, mobile — and continue having it run on the same pi it started
+> on, unless you purposefully change it or the original pi is
+> inaccessible, eg device off."
+
+That is the spec. Restated as invariants:
+
+- **A page has one home pi** — implicit, not a ritual. It starts
+  running on one (server or a paired PC) and stays there.
+- **Devices are windows.** Any device opening the URL sees the same
+  page, joined, streaming live from the home pi. For server-homed
+  pages this already works today; for device-homed pages the server
+  relays through the device's daemon connection (ADR 0005).
+- **Purposeful change** = the machine picker ("move this page's pi…"),
+  which carries context (the move mechanism below).
+- **Home pi inaccessible** (laptop off/sleeping/evicted) = automatic
+  continuation on the server from the rolling mirror copy, announced
+  visibly on the page. When the home returns, the page re-pins back
+  through the same move mechanism — or stays, if the user chose it.
+
+No checkout rituals, no per-device state, no download buttons. One
+move mechanism, one failover policy, many windows.
+
 ## Ground truth (what already exists)
 
 - `sessions.runtime_host` — pins where pi spawns (`null`/"local" =
@@ -126,6 +151,11 @@ diverged side via pi `new_session {parentSession}` so nothing is ever
 lost or overwritten. Naming: "‹title› (continued)". Ledger row records
 the event; user decides the survivor.
 
+**The common wake-up is not a conflict:** laptop off the whole failover
+period ⇒ its copy is a strict ancestor of the server's ⇒ the page
+re-pins back to the laptop with the server's newer copy pushed down.
+Clean, automatic, no fork.
+
 ### Security & privacy
 
 - Bundles are full conversations: transfer ONLY over the existing
@@ -160,12 +190,18 @@ the event; user decides the survivor.
 - **M3** — divergence detection on runner return + fork-to-continuation
   UI.
 
-## Open questions
+## Decisions (2027-01-01, from the model above)
 
-1. Should exports ALSO be downloadable one-click (raw JSONL) for
-   vanilla-pi/backup use? (Format already allows it; it's a security
-   choice about public download endpoints.)
-2. Mirror cadence: settled-push + 60 s poll — or settle-only with the
-   disconnect-flush, to keep LAN chatter near zero?
-3. Multi-device: v1 keeps "one current host"; is a laptop+desktop
-   read-mirror (both can view, one can run) wanted in v2?
+1. **No raw-bundle download UI.** Conversation portability is the
+   automatic move mechanism; a file-download button would only widen
+   the privacy surface. (The bundle format stays vanilla-pi-compatible
+   by construction, so a manual escape hatch always exists.)
+2. **Mirror cadence decided:** push after every settled turn +
+   best-effort flush on daemon disconnect + 60 s safety-net poll
+   while pinned to a device runner. Simplicity beats LAN-chatter
+   worries at this scale.
+3. **Failover is offered, not silent:** when the home pi's device link
+   drops while someone is viewing, the page banner offers "continue on
+   the server" (one tap; default-highlighted). If nobody is viewing,
+   re-pinning happens at next open. A page never silently changes its
+   home pi without a visible stamp.

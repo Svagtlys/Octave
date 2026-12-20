@@ -1,0 +1,32 @@
+# Octave UI roadmap
+
+Living doc. Mobile-first build is **E³ "The Notebook"** (live, `frontend/`); the paper-archive
+prototype set lives in `~/octave-ui-preview/` (e3-notebook.html is the canonical reference).
+
+## Desktop iterations (2026-08-11) — not yet chosen
+
+Three self-contained prototypes, openable side by side; each carries its own annotation banner:
+
+| | file | thesis | cost |
+|---|---|---|---|
+| **D1 Long Table** | `d1-long-table.html` | phone layout grown up: persistent ToC rail + one column; ribbons keep their exact phone position | plain; width under-used |
+| **D2 Reading Room** | `d2-reading-room.html` | the width buys an *organized margin*: pinned pages → flagged index cards, Now pile → docked card column; nothing ever floats over the page | loses the stuck-on-desk charm |
+| **D3 Studio** | `d3-studio.html` | desktop's payoff is **process visibility**: transcript column + live workbench (run steps, tool trace, steer box, artifacts); ToC is a hover-widening hairline | two panels compete; needs the run to justify it |
+
+**Recommendation (mine, for your eyes later):** converge **D3's workbench + D1's rail** — the workbench
+is the only iteration that gives desktop a *capability* rather than just width; D2's margin is the calmest
+Now-layer and its card format degrades well to a drawer on mobile. Keep ribbons (they work at every width).
+
+## Conventions (all iterations)
+
+- Breakpoints: **<1024px** = current phone build, untouched; 1024–1279 rail + single column; ≥1280 margin/workbench appears.
+- Row handles (⋯) and pin controls are hover-revealed on pointer devices, always-visible on touch (`@media (hover:none)`).
+- Shortcuts: `⌘K`/`Ctrl+K` contents, `n` new page, `/` focus composer, `Esc` close panel/drawer.
+- Settings/appendix tables stay tables at ≥1024 (no phone stacking).
+- Composer max width ≈ 1 column of reading measure (~640–760px); the transcript never stretches edge-to-edge.
+
+## Backlog (UI, ordered)
+
+1. Desktop layout decision (pick/blend D1–D3) → spec this file, implement.
+2. Handoff UI slice: ⋯ menu "move to ‹machine›…" + header banner on `session_handoff` WS frame (backend ships both today: `POST /api/sessions/{id}/handoff`, frame type `session_handoff`).
+3. Subscriptions tiles in Appendix → Pens (pairs with backend S1, see plans/subscription-providers.md).

@@ -10,6 +10,7 @@ from octave.db.models.base import Base, utcnow
 from octave.db.models.core import Agent, Participant, User
 from octave.db.models.inference import InferenceConfig, ModelTagDef
 from octave.db.models.ingest import IngestCursor
+from octave.db.models.margins import MarginNote
 from octave.db.models.mcp import McpGlobalConfig, McpServer, McpToolTagDef
 from octave.db.models.notebooks import Notebook, Sticky
 from octave.db.models.runners import PairingCode, PiRunner
@@ -34,6 +35,7 @@ __all__ = [
     "Session",
     "SessionParticipant",
     "Sticky",
+    "MarginNote",
     "User",
     "VaultItem",
     "utcnow",

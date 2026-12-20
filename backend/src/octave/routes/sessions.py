@@ -10,7 +10,7 @@ The caller's missing Participant row fails loud — never self-healed.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -565,3 +565,96 @@ async def delete_session(
     await store.delete_session(session_id)
     await session.commit()
     return Response(status_code=204)
+
+
+# -- margin notes (D5 desktop margin column) ----------------------------------
+
+
+class MarginCreateBody(BaseModel):
+    kind: Literal["note", "pin"] = "note"
+    body: str = Field(min_length=1, max_length=4000)
+    source_seq: int | None = None
+    """For pins: the transcript seq being quoted (hover-highlight anchor)."""
+
+
+def _margin_dto(row) -> dict:
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "body": row.body,
+        "source_seq": row.source_seq,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.get("/{session_id}/margins")
+async def list_margins(
+    session_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> list[dict]:
+    """The page's margin column (participants, like pin). Oldest first."""
+    from octave.db.margin_store import MarginStore
+
+    verdict = await SessionStore(session).resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    rows = await MarginStore(session).list_for_session(session_id)
+    return [_margin_dto(r) for r in rows]
+
+
+@router.post("/{session_id}/margins", status_code=201)
+async def create_margin(
+    session_id: str,
+    body: MarginCreateBody,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Pin a response or jot a note into the page margin."""
+    from octave.db.margin_store import MarginStore
+
+    verdict = await SessionStore(session).resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="body must not be blank")
+    row = await commit_writes(
+        session,
+        lambda: MarginStore(session).create(
+            session_id=session_id,
+            author_user_id=user.id,
+            body=text,
+            kind=body.kind,
+            source_seq=body.source_seq,
+        ),
+    )
+    return _margin_dto(row)
+
+
+@router.delete("/{session_id}/margins/{note_id}", status_code=204)
+async def delete_margin(
+    session_id: str,
+    note_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    from octave.db.margin_store import MarginStore
+
+    verdict = await SessionStore(session).resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    removed = await commit_writes(
+        session, lambda: MarginStore(session).delete(note_id, session_id)
+    )
+    if not removed:
+        raise HTTPException(status_code=404, detail="margin note not found")

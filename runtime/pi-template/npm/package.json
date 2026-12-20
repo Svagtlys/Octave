@@ -2,6 +2,6 @@
   "name": "pi-extensions",
   "private": true,
   "dependencies": {
-    "pi-local-models": "^0.2.0"
+    "pi-local-models": "0.2.0"
   }
 }

@@ -163,9 +163,11 @@ class PiRuntime:
 
     # -- command surface --------------------------------------------------------
 
-    async def prompt(self, session_id: str, text: str) -> str:
+    async def prompt(
+        self, session_id: str, text: str, images: list[dict] | None = None
+    ) -> str:
         client = await self._live_client(session_id)
-        return await client.prompt(text)
+        return await client.prompt(text, images=images)
 
     async def steer(self, session_id: str, text: str) -> None:
         client = await self._live_client(session_id)

@@ -76,6 +76,9 @@ class AdapterListResponse(BaseModel):
 class ModelOption(BaseModel):
     id: str
     owned_by: str | None = None
+    input: list[str] = Field(default_factory=lambda: ["text"])
+    """Modalities pi registered for this model ("text", "image"). Drives
+    whether the composer may attach images."""
     labels: list[str] = Field(default_factory=list)
     """Engine-reported labels (Lemonade vocabulary: ``coder``, ``vision``,
     ``mtp``, …) — empty for engines that don't report them. Display-only:
@@ -314,6 +317,7 @@ async def list_inference_models(
             ModelOption(
                 id=str(m.get("id", "")),
                 owned_by=m.get("provider"),
+                input=[s for s in (m.get("input") or ["text"]) if isinstance(s, str)],
                 labels=_labels_of(m),
             )
             for m in models

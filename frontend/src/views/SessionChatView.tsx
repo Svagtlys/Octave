@@ -3,7 +3,12 @@ import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
 import type { TranscriptMessage } from '../lib/api/sessions';
-import { useSessionSocket, type FrameSink, type SocketFrame } from '../lib/api/useSessionSocket';
+import {
+  useSessionSocket,
+  type FrameSink,
+  type ImageAttachment,
+  type SocketFrame,
+} from '../lib/api/useSessionSocket';
 import {
   applyPiEnvelope,
   EMPTY_PI_TURN,
@@ -317,9 +322,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   }, [status, loadLatest]);
 
   const handleSend = useCallback(
-    (text: string) => {
+    (text: string, images: ImageAttachment[] = []) => {
       setError(null);
-      sendUserMessage(text);
+      sendUserMessage(text, images);
       setProvisional(EMPTY_PROVISIONAL);
       piTurnRef.current = { ...EMPTY_PI_TURN, harness: piTurnRef.current.harness };
       setPiTurn(piTurnRef.current);
@@ -336,6 +341,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
             author: 'You',
             content: text,
             timestamp: new Date().toISOString(),
+            images: images.length > 0 ? images.map((img) => img.previewUrl) : undefined,
           },
         ]);
       }

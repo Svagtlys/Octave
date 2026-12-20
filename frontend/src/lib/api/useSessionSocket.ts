@@ -123,10 +123,20 @@ const STREAM_TYPES = new Set([
 /** Frame sink installed by the consumer; called for every matching frame. */
 export type FrameSink = (frame: SocketFrame) => void;
 
+export interface ImageAttachment {
+  /** pi ImageContent wire shape. */
+  data: string;
+  mimeType: string;
+  /** Data URL for local preview only (not sent). */
+  previewUrl: string;
+  name: string;
+}
+
 export interface UseSessionSocket {
   status: SocketStatus;
-  /** Sends {"type":"user_message","session_id","content"}; no-op unless open. */
-  sendUserMessage: (content: string) => void;
+  /** Sends {"type":"user_message","session_id","content"[,"images"]};
+   * no-op unless open. */
+  sendUserMessage: (content: string, images?: ImageAttachment[]) => void;
   /** pi runtime commands (P1-7 frame names); no-op unless open. */
   sendPiSteer: (content: string) => void;
   sendPiFollowUp: (content: string) => void;
@@ -220,11 +230,21 @@ export function useSessionSocket(
   }, [sessionId, onFrameRef]);
 
   const sendUserMessage = useCallback(
-    (content: string) => {
+    (content: string, images?: ImageAttachment[]) => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({ type: 'user_message', session_id: sessionId, content })
-        );
+        const payload: Record<string, unknown> = {
+          type: 'user_message',
+          session_id: sessionId,
+          content,
+        };
+        if (images && images.length > 0) {
+          payload.images = images.map((img) => ({
+            type: 'image',
+            data: img.data,
+            mimeType: img.mimeType,
+          }));
+        }
+        wsRef.current.send(JSON.stringify(payload));
       }
     },
     [sessionId]

@@ -304,8 +304,8 @@ async def test_models_lists_served_models(app_and_factory) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "models": [
-            {"id": "llama3.1", "owned_by": "ollama", "labels": []},
-            {"id": "qwen", "owned_by": None, "labels": []},
+            {"id": "llama3.1", "owned_by": "ollama", "input": ["text"], "labels": []},
+            {"id": "qwen", "owned_by": None, "input": ["text"], "labels": []},
         ],
         "tags_probed": True,
         "tags_derived_for": 0,
@@ -696,7 +696,7 @@ async def test_models_probe_write_failure_still_lists(
         response = await client.get("/api/settings/inference/models")
     assert response.status_code == 200
     assert response.json()["models"] == [
-        {"id": "llama3.1", "owned_by": None, "labels": []}
+        {"id": "llama3.1", "owned_by": None, "input": ["text"], "labels": []}
     ]
     assert response.json()["tags_probed"] is False
 
@@ -754,6 +754,7 @@ async def test_models_surface_engine_labels(app_and_factory, monkeypatch) -> Non
         {
             "id": "qwen-coder",
             "owned_by": "local-model",
+            "input": ["text"],
             "labels": ["coder", "tool-calling", "vision"],
         }
     ]

@@ -127,6 +127,45 @@ async def _handle_pi_command(
         await websocket.send_text(json.dumps({"type": "error", "error": str(exc)}))
 
 
+# Accepted image MIME types forwarded to the pi harness. Mirrors what the
+# vision models + pi ImageContent support (pi-ai reads these via sharp).
+_IMAGE_MIMES = frozenset(
+    {"image/png", "image/jpeg", "image/webp", "image/gif"}
+)
+_MAX_IMAGES_PER_MESSAGE = 4
+_MAX_IMAGE_B64 = 8 * 1024 * 1024  # base64 chars ≈ 6 MB binary
+
+
+def _sanitize_images(raw: object) -> list[dict] | None:
+    """Validate a ``user_message.images`` array into pi ImageContent
+    objects. Returns None when absent/empty. Raises ValueError on the
+    first offending entry — the caller turns that into an error frame,
+    never a partial send."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("images must be a non-empty array")
+    if len(raw) > _MAX_IMAGES_PER_MESSAGE:
+        raise ValueError(f"at most {_MAX_IMAGES_PER_MESSAGE} images per message")
+    out: list[dict] = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(f"images[{i}] must be an object")
+        mime = item.get("mimeType") or item.get("mime_type")
+        data = item.get("data")
+        if not isinstance(mime, str) or mime not in _IMAGE_MIMES:
+            raise ValueError(
+                f"images[{i}].mimeType must be one of "
+                f"{', '.join(sorted(_IMAGE_MIMES))}"
+            )
+        if not isinstance(data, str) or not data:
+            raise ValueError(f"images[{i}].data must be non-empty base64")
+        if len(data) > _MAX_IMAGE_B64:
+            raise ValueError(f"images[{i}] exceeds the {_MAX_IMAGE_B64} B base64 limit")
+        out.append({"type": "image", "data": data, "mimeType": mime})
+    return out or None
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     user_id = await _resolve_identity(websocket)
@@ -182,7 +221,15 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     # Fire-and-forget prompt; the answer streams back to
                     # every joined socket as pi_event frames (P1-6/7).
                     try:
-                        await runtime.prompt(session_id, content)
+                        images = _sanitize_images(message.get("images"))
+                        if images:
+                            await runtime.prompt(session_id, content, images=images)
+                        else:
+                            await runtime.prompt(session_id, content)
+                    except ValueError as exc:
+                        await websocket.send_text(
+                            json.dumps({"type": "error", "error": str(exc)})
+                        )
                     except Exception as exc:  # noqa: BLE001
                         await websocket.send_text(
                             json.dumps({"type": "error", "error": str(exc)})

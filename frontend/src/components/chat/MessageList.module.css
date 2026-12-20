@@ -100,3 +100,23 @@
   margin-top: 0.3rem;
   color: var(--color-text-muted, #999);
 }
+
+/* ---- attached images (live optimistic previews) ---- */
+
+.imageRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.imageLink { display: inline-block; }
+
+.image {
+  max-height: 180px;
+  max-width: min(260px, 70vw);
+  object-fit: contain;
+  border: 1px solid var(--border, #33333f);
+  border-radius: 6px;
+  display: block;
+}

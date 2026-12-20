@@ -40,3 +40,62 @@
 .optionName { font-family: var(--font-mono, monospace); font-size: 0.85rem; }
 .optionDescription { font-size: 0.75rem; color: var(--text-muted, #8a8a9a); }
 .noMatch { padding: 6px 8px; font-size: 0.8rem; color: var(--text-muted, #8a8a9a); }
+
+/* ---- image attachments (pi ImageContent path) ---- */
+
+.tray {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-3);
+}
+
+.thumbWrap { position: relative; display: inline-block; }
+
+.thumb {
+  height: 64px;
+  max-width: 140px;
+  object-fit: contain;
+  border: 1px solid var(--border, #33333f);
+  border-radius: 6px;
+  background: var(--paper, #faf6ee);
+  display: block;
+}
+
+.thumbRemove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--ink, #23201c);
+  color: var(--paper, #faf6ee);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.notice {
+  margin: var(--space-2) 0 0;
+  font-size: 0.78rem;
+  color: var(--warn, #b3541e);
+}
+
+.attachBtn { flex: none; align-self: flex-end; }
+
+.dropHint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-style: italic;
+  color: var(--accent, #9a6b3f);
+  border: 2px dashed var(--accent, #9a6b3f);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper, #faf6ee) 85%, transparent);
+  pointer-events: none;
+  z-index: 10;
+}

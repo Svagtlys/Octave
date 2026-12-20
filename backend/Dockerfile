@@ -25,6 +25,11 @@ RUN npm install -g --no-audit --no-fund --prefix /opt/pi \
 # never waits on — nor races — an install.
 COPY runtime/pi-template/npm/ /opt/npm/
 RUN cd /opt/npm && npm install --omit=dev --no-audit --no-fund
+# Lemonade reports modalities only in ``labels``; teach the pinned
+# pi-local-models to read them so vision models register image input
+# (see the script for anchors — a drift in upstream FAILS this build).
+COPY backend/patches/apply-pi-local-models-labels.cjs /tmp/patch-labels.cjs
+RUN node /tmp/patch-labels.cjs /opt/npm/node_modules/pi-local-models/extensions/local-models.ts
 
 # -- stage: runtime --------------------------------------------------------------
 FROM python:3.12-slim

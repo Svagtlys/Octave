@@ -64,7 +64,9 @@ class FakeClient:
         self.requests: list[tuple[str, dict]] = []
         self.prompts: list[str] = []
 
-    async def prompt(self, text: str, timeout: float = 30.0) -> str:
+    async def prompt(
+        self, text: str, timeout: float = 30.0, images: list[dict] | None = None
+    ) -> str:
         self.prompts.append(text)
         return "started"
 

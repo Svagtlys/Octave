@@ -137,13 +137,25 @@ class PiRpcClient:
         data: dict[str, Any] | None = rec.get("data")
         return data
 
-    async def prompt(self, message: str, timeout: float = 30.0) -> str:
+    async def prompt(
+        self,
+        message: str,
+        timeout: float = 30.0,
+        images: list[dict] | None = None,
+    ) -> str:
         """Send a user prompt; returns the disposition (not the answer).
 
         ``"started"`` means run events will follow — completion is
         ``agent_settled`` on the event stream, never this response.
+
+        ``images``: optional list of pi ``ImageContent`` objects
+        (``{"type":"image","data":<base64>,"mimeType":...}``) forwarded
+        verbatim to the RPC ``prompt`` command.
         """
-        data = await self.request("prompt", timeout=timeout, message=message)
+        fields: dict[str, Any] = {"message": message}
+        if images:
+            fields["images"] = images
+        data = await self.request("prompt", timeout=timeout, **fields)
         return (data or {}).get("disposition", "?")
 
     async def send_extension_ui_response(self, request_id: str, **fields: Any) -> None:

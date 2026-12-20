@@ -27,6 +27,12 @@
 
 - [ ] 1. Build chat message display component (user/agent messages, timestamps)
 - [ ] 2. Implement chat input component (text area, send button, attachment support)
+  - [x] image attachments: 📎 button + paste + drag-drop → pi ImageContent
+        (needs pi-local-models labels patch for vision — shipped 2026-12-31)
+  - [ ] image HISTORY: pi stores image bytes in the session file; ingest
+        currently replays text only, so reopened pages show no thumbnails.
+        Thread image blocks through pi_bridge/ingest + the transcript
+        endpoint (or serve a per-message image URL).
 - [ ] 3. Create real-time message streaming (SSE/WebSocket integration for agent responses)
 - [ ] 4. Add conversation history management (list, switch, delete conversations)
 

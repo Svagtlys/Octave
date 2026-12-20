@@ -26,8 +26,11 @@ class FakeRuntime:
             raise RuntimeError(f"{kind} exploded")
         self.calls.append((kind, *args))
 
-    async def prompt(self, session_id, text):
-        await self._record("prompt", session_id, text)
+    async def prompt(self, session_id, text, images=None):
+        if images:
+            await self._record("prompt", session_id, text, images)
+        else:
+            await self._record("prompt", session_id, text)
 
     async def steer(self, session_id, text):
         await self._record("steer", session_id, text)
@@ -73,6 +76,55 @@ def test_user_message_routes_to_runtime_not_legacy(
         # Legacy path would fail ("request pipeline not configured");
         # runtime path produces no frame for the routed prompt.
         assert pi_client.runtime.calls == [("prompt", "s_alice", "hi")]  # type: ignore[attr-defined]
+
+
+def test_user_message_with_images_forwards_to_runtime(
+    pi_client: TestClient,
+) -> None:
+    token = pi_client.app.state.tokens["alice"]
+    img = {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="}
+    with pi_client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+        ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
+        assert ws.receive_json()["type"] == "joined"
+        ws.send_text(
+            json.dumps(
+                {
+                    "type": "user_message",
+                    "session_id": "s_alice",
+                    "content": "what's this",
+                    "images": [img],
+                }
+            )
+        )
+        ws.send_text(json.dumps({"type": "ping", "payload": "drain"}))
+        assert ws.receive_json()["type"] == "pong"
+        assert pi_client.runtime.calls == [  # type: ignore[attr-defined]
+            ("prompt", "s_alice", "what's this", [img])
+        ]
+
+
+def test_user_message_bad_image_is_error_frame_not_prompt(
+    pi_client: TestClient,
+) -> None:
+    token = pi_client.app.state.tokens["alice"]
+    with pi_client.websocket_connect("/ws", headers=_cookie(token)) as ws:
+        ws.send_text(json.dumps({"type": "join", "session_id": "s_alice"}))
+        assert ws.receive_json()["type"] == "joined"
+        ws.send_text(
+            json.dumps(
+                {
+                    "type": "user_message",
+                    "session_id": "s_alice",
+                    "content": "x",
+                    "images": [{"mimeType": "image/bmp", "data": "AA=="}],
+                }
+            )
+        )
+        frame = ws.receive_json()
+        assert frame["type"] == "error"
+        assert "mimeType" in frame["error"]
+        # Nothing reached the runtime.
+        assert pi_client.runtime.calls == []  # type: ignore[attr-defined]
 
 
 def test_pi_runtime_errors_surface_as_error_frames(

@@ -22,6 +22,10 @@ export interface TranscriptMessage {
   exposed_tool?: string | null;
   arguments?: string | null;
   is_error?: boolean | null;
+  /** Client-side optimistic image previews (data URLs). Live-only: the
+   *  pi session file keeps the real bytes; ingest replay carries text only
+   *  until TODO (docs/TODO.md, image history). */
+  images?: string[];
 }
 
 export interface TranscriptPage {

@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event';
 import StickiesLayer from '../../src/components/layout/StickiesLayer';
 import * as stickies from '../../src/lib/api/stickies';
 
+// Non-chat route so the add button renders (it is hidden on /sessions/*).
+vi.mock('@tanstack/react-router', () => ({
+  useRouterState: (sel: { select: (s: { location: { pathname: string } }) => unknown }) =>
+    sel.select({ location: { pathname: '/sessions-list' } }),
+}));
+
 vi.mock('../../src/lib/api/stickies', () => ({
   fetchStickies: vi.fn(),
   createSticky: vi.fn(),

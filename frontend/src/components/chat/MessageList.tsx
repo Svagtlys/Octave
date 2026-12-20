@@ -154,6 +154,21 @@ export function MessageList({ messages }: MessageListProps) {
                 {message.content ?? (
                   <span className={styles.corrupt}>[unavailable message content]</span>
                 )}
+                {message.images && message.images.length > 0 && (
+                  <span className={styles.imageRow}>
+                    {message.images.map((src, i) => (
+                      <a
+                        key={i}
+                        href={src}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={styles.imageLink}
+                      >
+                        <img src={src} alt="Attached image" className={styles.image} />
+                      </a>
+                    ))}
+                  </span>
+                )}
               </div>
             </div>
           </li>

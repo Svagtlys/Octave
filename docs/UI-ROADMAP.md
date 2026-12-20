@@ -34,6 +34,16 @@ hovering a quote highlights its source. User notes render warm (yellow wash), pi
 read as keycaps). Spine overlap with the gutter was a real bug, fixed (layout insets past the
 fixed spine).
 
+**D5 shipped (2026-12-20, commits 5829206 + babb3ed):** backend `margin_notes` table
+(migration c8d2f4a6b9e1) + session-scoped CRUD (participants, no existence leak);
+frontend SpineNav (≥1024), MarginNotesPanel (docked ≥1760, drawer below) with
+note/pin/cite → ref tray → citations composed into the sent text,
+MessageList hover-pin, ContextDock (docked ≥1400; Related = honest empty until
+recall), SideRail (pins + Now) replacing floating RibbonRail/StickiesLayer at
+≥1400. Deferred deliberately: hover-quote → source highlight (needs transcript
+seq anchoring), rail-card-drag-to-page, related-pages wiring (recall), workbench
+(D3) docking into the margin.
+
 **Recommendation (mine, for your eyes later):** converge **D3's workbench + D1's rail** — the workbench
 is the only iteration that gives desktop a *capability* rather than just width; D2's margin is the calmest
 Now-layer and its card format degrades well to a drawer on mobile. Keep ribbons (they work at every width).

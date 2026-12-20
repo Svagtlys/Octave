@@ -42,6 +42,13 @@ class PiRuntimeSettings(BaseSettings):
     races model registration and kills the first fresh-home spawn."""
 
     ingest_enabled: bool = False
+
+    mirror_dir: str = ""
+    """ADR 0006 M1: rolling server-side copies of runner-hosted session
+    transcripts (``<dir>/<session_id>.jsonl``), pushed after each settled
+    turn — the fallback that lets a handoff proceed when the home PC is
+    offline. Empty = mirroring off (handoff then requires a reachable
+    old home)."""
     """Embed finished pi transcripts into the vault at spawn (P3-4)."""
 
     ingest_max_chunks: int = 80

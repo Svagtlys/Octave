@@ -240,6 +240,11 @@ class PinBody(BaseModel):
     pinned: bool
 
 
+class HandoffBody(BaseModel):
+    to_runtime_host: str
+    """'local' or a runner name. Empty/'server' → local."""
+
+
 class UpdateSessionBody(BaseModel):
     """Page housekeeping (Notebook UI): rename and/or re-shelve.
 
@@ -408,6 +413,43 @@ async def set_runtime_host(
         agent_id=None,
         runtime_host=_external_host(row.runtime_host) if row else None,
     )
+
+
+@router.post("/{session_id}/handoff")
+async def handoff_session(
+    session_id: str,
+    body: HandoffBody,
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Move the session's pi home to another machine (ADR 0006).
+
+    Owner-only: handoff rewrites where the transcript lives, which is
+    an account-level action, not a collaborator's. The live pi (if
+    any) is stopped, the transcript is exported from the old home (or
+    the rolling mirror when it is offline) and imported on the target;
+    both-sides-appended forks a "(continued)" page instead of merging.
+    The next prompt spawns lazily on the new home."""
+    from octave.pi_bridge.handoff import HandoffError
+
+    verdict = await SessionStore(session).resolve_access(session_id, user.id)
+    if verdict == "missing":
+        raise HTTPException(status_code=404, detail="Session not found")
+    if verdict != "granted":
+        raise HTTPException(status_code=403, detail="Not your session")
+    owner = await SessionStore(session).get_session_owner(session_id)
+    if owner != user.id:
+        raise HTTPException(
+            status_code=403, detail="only the session owner can move it"
+        )
+    runtime = getattr(request.app.state, "pi_runtime", None)
+    if runtime is None:
+        raise HTTPException(status_code=503, detail="pi runtime not enabled")
+    try:
+        return await runtime.handoff(session_id, body.to_runtime_host)
+    except HandoffError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @router.get("")

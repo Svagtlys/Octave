@@ -10,6 +10,7 @@
 // pi itself. Node 18+ is the only requirement.
 
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -186,11 +187,119 @@ function runConnection(cfg, dir, log) {
         });
       } else if (msg?.type === "octave_kill") {
         if (child && !child.killed) child.kill();
+      } else if (msg?.type === "_host_files") {
+        handleFilesOp(msg).catch((err) => {
+          log.error?.(`file op failed: ${err.message ?? err}`);
+          send(ws, { type: "_host_files_resp", req: msg?.req, ok: false, reason: "host_error" });
+        });
       } else if (child?.stdin?.writable) {
         if (process.env.OCTAVE_HOST_DEBUG) log.log?.(`-> pi: ${text.slice(0, 160)}`);
         child.stdin.write(text + "\n");
       }
     });
+
+    // -- session-file handoff (ADR 0006 M1) ---------------------------------
+    // Same contract as the Python daemon (host.py _files_op): append-only
+    // line-prefix copy relation, header validation before any write,
+    // atomic replace. Sessions live under homes/<home>/sessions.
+
+    function sessionsDir(msg) {
+      const home = String(msg.home ?? "default").replace(/[^A-Za-z0-9._-]/g, "_");
+      return path.join(dir, "homes", home, "sessions");
+    }
+
+    function completeLines(buf) {
+      // Whole lines only: a torn trailing partial line never counts
+      // (mirrors session_files._complete_lines).
+      const parts = buf.toString("utf8").split("\n");
+      if (!buf.toString("utf8").endsWith("\n")) parts.pop();
+      return parts.filter((l) => l.length > 0);
+    }
+
+    function classifyCopy(localBuf, incomingBuf) {
+      if (localBuf.equals(incomingBuf)) return "identical";
+      const ll = completeLines(localBuf);
+      const il = completeLines(incomingBuf);
+      if (ll.length === il.length && ll.every((l, i) => l === il[i])) return "identical";
+      const n = Math.min(ll.length, il.length);
+      for (let i = 0; i < n; i++)
+        if (ll[i] !== il[i]) return "diverged";
+      return il.length > ll.length ? "incoming_newer" : "local_newer";
+    }
+
+    function headSha(buf) {
+      const lines = completeLines(buf);
+      if (!lines.length) return "";
+      return crypto.createHash("sha256").update(lines[lines.length - 1], "utf8").digest("hex");
+    }
+
+    function findSessionFile(sessions, id) {
+      const suffix = `_${id}.jsonl`;
+      let names;
+      try {
+        names = fs.readdirSync(sessions).filter((n) => n.endsWith(suffix));
+      } catch {
+        return null;
+      }
+      names.sort();
+      return names.length ? path.join(sessions, names[names.length - 1]) : null;
+    }
+
+    async function handleFilesOp(msg) {
+      const resp = { type: "_host_files_resp", req: msg?.req };
+      const id = String(msg?.pi_session_id ?? "");
+      if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) {
+        send(ws, { ...resp, ok: false, reason: "bad_id" });
+        return;
+      }
+      const sessions = sessionsDir(msg ?? {});
+      if (msg.op === "export") {
+        const file = findSessionFile(sessions, id);
+        if (!file) {
+          send(ws, { ...resp, ok: false, reason: "not_found" });
+          return;
+        }
+        const data = fs.readFileSync(file);
+        send(ws, {
+          ...resp,
+          ok: true,
+          data_b64: data.toString("base64"),
+          byte_len: data.length,
+          head_sha256: headSha(data),
+        });
+      } else if (msg.op === "import") {
+        const data = Buffer.from(String(msg.data_b64 ?? ""), "base64");
+        const lines = completeLines(data);
+        let head = null;
+        try {
+          head = JSON.parse(lines[0] ?? "");
+        } catch {
+          /* bad_header below */
+        }
+        if (!head || head.type !== "session" || head.id !== id) {
+          send(ws, { ...resp, ok: false, reason: "bad_header" });
+          return;
+        }
+        const existing = findSessionFile(sessions, id);
+        if (existing) {
+          const rel = classifyCopy(fs.readFileSync(existing), data);
+          if (rel !== "incoming_newer") {
+            send(ws, { ...resp, ok: rel === "identical", applied: false, reason: rel });
+            return;
+          }
+        } else {
+          fs.mkdirSync(sessions, { recursive: true });
+        }
+        const target =
+          existing ?? path.join(sessions, `${new Date().toISOString().replace(/:/g, "-")}_${id}.jsonl`);
+        const tmp = `${target}.tmp-${crypto.randomBytes(4).toString("hex")}`;
+        fs.writeFileSync(tmp, data);
+        fs.renameSync(tmp, target);
+        send(ws, { ...resp, ok: true, applied: true, head_sha256: headSha(data) });
+      } else {
+        send(ws, { ...resp, ok: false, reason: "unknown_op" });
+      }
+    }
 
     async function spawnSession(msg) {
       if (child && child.exitCode === null) {

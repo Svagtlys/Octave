@@ -38,6 +38,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,10 +62,12 @@ from .context_render import (
     octave_context_payload,
     skills_tree,
 )
+from .handoff import HandoffService, MirrorStore
 from .mcp_render import MCP_JSON_NAME, mcp_json_for, safe_server_name
 from .pihome import PihomeRenderer
+from .runner_files import RunnerFiles
 from .spawn_plan import build_spawn_plan
-from .supervisor import PiSupervisor, SupervisedSession
+from .supervisor import PiSupervisor, SessionLiveness, SupervisedSession
 from .translation import shape_ui_response, translate_event
 from .transport import PiTransport, SubprocessTransport
 from .ws_transport import WsTransport
@@ -133,6 +136,17 @@ class PiRuntime:
         self._adapter = adapter
         self._device_registry = device_registry
         self._broadcast: Broadcast | None = None
+        # ADR 0006 M1: handoff + rolling transcript mirrors.
+        self._files = RunnerFiles(device_registry=device_registry)
+        self._handoff = HandoffService(
+            session_factory=session_factory,
+            files=self._files,
+            local_sessions_dir=self.home_sessions_dir,
+            mirror=(
+                MirrorStore(Path(settings.mirror_dir)) if settings.mirror_dir else None
+            ),
+        )
+        self._mirror_busy: set[str] = set()
         # (session_id, ui request id) -> pi dialog method, recorded when
         # the request streams past; the ONLY source for response shaping.
         self._pending_ui: dict[tuple[str, str], str] = {}
@@ -203,6 +217,59 @@ class PiRuntime:
 
     def status(self, session_id: str) -> SupervisedSession | None:
         return self.supervisor.status(session_id)
+
+    # -- cross-machine handoff (ADR 0006 M1) -----------------------------------
+
+    async def handoff(self, session_id: str, to_host: str) -> dict[str, Any]:
+        """Move the session's transcript + home to ``to_host`` ('local'
+        or a runner name). Stops a live pi first (the file must not be
+        appended to mid-copy); respawn stays lazy — the next prompt
+        starts on the new home through the normal path."""
+        status = self.supervisor.status(session_id)
+        if status is not None and status.liveness in (
+            SessionLiveness.SPAWNING,
+            SessionLiveness.LIVE,
+        ):
+            await self.supervisor.stop(session_id)
+        result = await self._handoff.run(session_id, to_host=to_host)
+        self._fanout(session_id, {"type": "session_handoff", **result.as_dict()})
+        return result.as_dict()
+
+    def _maybe_mirror(self, session_id: str) -> None:
+        """Post-turn mirror push, fire-and-forget. Mirroring is
+        best-effort by design: a failed copy must never touch the
+        conversation."""
+        if self._handoff.mirror is None or session_id in self._mirror_busy:
+            return
+        self._mirror_busy.add(session_id)
+
+        async def _push() -> None:
+            try:
+                await self._mirror_push(session_id)
+            except Exception:  # noqa: BLE001 - advisory, like ingest
+                log.debug("mirror push failed for %s", session_id[:8], exc_info=True)
+            finally:
+                self._mirror_busy.discard(session_id)
+
+        try:
+            asyncio.get_running_loop().create_task(_push())
+        except RuntimeError:  # no loop: transport thread edge — skip this turn
+            self._mirror_busy.discard(session_id)
+
+    async def _mirror_push(self, session_id: str) -> None:
+        async with self._session_factory() as db:
+            host, pi_sid = await SessionStore(db).get_pi_runtime(session_id)
+            owner = await SessionStore(db).get_session_owner(session_id)
+            if host == _LOCAL_HOST or owner is None:
+                return  # local transcripts already live on this disk
+            runner = await RunnerStore(db).get_by_name(host)
+        if runner is None:
+            return
+        data = await self._files.export(
+            runner, pi_sid or session_id, home=owner if runner.kind == "device" else ""
+        )
+        if data:
+            self._handoff.mirror.save(session_id, data)
 
     # -- internals ----------------------------------------------------------------
 
@@ -568,6 +635,9 @@ class PiRuntime:
             # Dialogs cannot outlive a settled turn.
             for key in [k for k in self._pending_ui if k[0] == session_id]:
                 self._pending_ui.pop(key, None)
+            # ADR 0006 M1: the transcript is flushed and the turn is over
+            # — the safe moment to mirror a runner-hosted session.
+            self._maybe_mirror(session_id)
         self._fanout(session_id, {"type": "pi_event", "event": envelope})
 
     def _on_state_change(self, sess: SupervisedSession) -> None:

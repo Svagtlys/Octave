@@ -26,6 +26,7 @@ __all__ = [
     "classify_copy",
     "find_session_file",
     "head_sha256",
+    "rewrite_session_id",
     "validate_session_bytes",
 ]
 
@@ -114,3 +115,21 @@ def atomic_write(path: Path, data: bytes) -> None:
     tmp = path.parent / f".{path.name}.tmp-{secrets.token_hex(4)}"
     tmp.write_bytes(data)
     tmp.replace(path)
+
+
+def rewrite_session_id(data: bytes, new_id: str) -> bytes:
+    """Swap the ``id`` in the session header line (fork: the continued
+    copy gets a fresh uuid so it can live beside its parent). Entry
+    ids/parentIds inside the file are file-local and stay untouched.
+    Raises ValueError on unvalidatable input."""
+    if not _SAFE_ID.fullmatch(new_id):
+        raise ValueError(f"invalid session id: {new_id!r}")
+    lines = _complete_lines(data)
+    if not lines:
+        raise ValueError("empty session data")
+    head = json.loads(lines[0])
+    if not isinstance(head, dict) or head.get("type") != "session":
+        raise ValueError("not a session header")
+    head["id"] = new_id
+    lines[0] = json.dumps(head, separators=(",", ":")).encode()
+    return b"\n".join(lines) + b"\n"

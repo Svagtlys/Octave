@@ -108,8 +108,15 @@ class PiSupervisor:
         on_state_change: StateChangeCallback = lambda s: None,
         on_event: SessionEventCallback = lambda sid, ev: None,
         default_model: tuple[str, str] | None = None,
+        default_model_provider: (
+            Callable[[], Awaitable[tuple[str, str] | None]] | None
+        ) = None,
     ) -> None:
         self._default_model = default_model
+        # Async fallback when OCTAVE_PI_DEFAULT_MODEL is unset: read the
+        # saved InferenceConfig so a configured engine's default_model is
+        # actually used instead of pi silently picking catalog position 0.
+        self._default_model_provider = default_model_provider
         self._transport_factory = transport_factory
         self._on_event_sink = on_event
         self._idle_timeout = idle_timeout
@@ -214,7 +221,7 @@ class PiSupervisor:
         client = self._clients.get(session_id)
         if client is None or not client.alive:
             raise PiRpcError(f"session {session_id!r} has no live process")
-        if self._default_model is not None and name == "prompt":
+        if name == "prompt" and sess.model_ready is not None:
             # The user is here NOW; don't let the first prompt answer from
             # an "unknown" model just because discovery was slow. Join the
             # spawn-time retryer (it will have given up long before this
@@ -254,7 +261,8 @@ class PiSupervisor:
                 on_transport_exit=lambda rc: self._on_exit(session_id, rc),
             )
             state = await client.start(ready_timeout=self._ready_timeout)
-            if self._default_model is not None:
+            model = await self._resolve_default_model()
+            if model is not None:
                 # Determinism for FRESH homes (paired devices have no
                 # remembered model; a warm local home only looks fine).
                 # NOT awaited: extension discovery can take minutes when
@@ -262,7 +270,7 @@ class PiSupervisor:
                 # would hold the session SPAWNING for all of it. The
                 # prompt path (below) closes any remaining race.
                 sess.model_ready = asyncio.create_task(
-                    self._apply_default_model(session_id, client, attempts=10)
+                    self._apply_default_model(session_id, client, model, attempts=10)
                 )
         except Exception as exc:  # noqa: BLE001 - spawn boundary, report all
             if client is not None:
@@ -287,8 +295,30 @@ class PiSupervisor:
         )
         self._notify(sess)
 
+    async def _resolve_default_model(self) -> tuple[str, str] | None:
+        """Effective default model: env/settings override wins, else the
+        async provider (DB InferenceConfig), else None. A provider that
+        raises is treated as None — a session without a forced default is
+        degraded, not failed."""
+        if self._default_model is not None:
+            return self._default_model
+        if self._default_model_provider is None:
+            return None
+        try:
+            return await self._default_model_provider()
+        except Exception:  # noqa: BLE001 - provider is best-effort by design
+            log.warning(
+                "default_model_provider raised; no default forced", exc_info=True
+            )
+            return None
+
     async def _apply_default_model(
-        self, session_id: str, client: PiRpcClient, *, attempts: int
+        self,
+        session_id: str,
+        client: PiRpcClient,
+        model: tuple[str, str],
+        *,
+        attempts: int,
     ) -> None:
         """Best-effort set_model across extension registration latency.
 
@@ -297,8 +327,7 @@ class PiSupervisor:
         on spawn AND is joined (again, quickly) before the first prompt.
         Never raises: a session without the default model is degraded,
         not failed — pi can still answer with whatever it resolved."""
-        assert self._default_model is not None
-        provider, model_id = self._default_model
+        provider, model_id = model
         delay = 1.0
         for attempt in range(attempts):
             sess = self._sessions.get(session_id)

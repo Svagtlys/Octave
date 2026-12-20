@@ -144,6 +144,10 @@ class PiRuntime:
             on_state_change=self._on_state_change,
             on_event=self._on_event,
             default_model=_parse_default_model(settings.default_model),
+            # No env default → the saved InferenceConfig decides. Without
+            # this, a fresh container silently spawns pi on whatever the
+            # provider lists first (a music model, in Lemonade's case).
+            default_model_provider=self._db_default_model,
         )
 
     # -- wiring ---------------------------------------------------------------
@@ -460,6 +464,18 @@ class PiRuntime:
         row = await db.get(InferenceConfig, "default")
         return row.base_url if row and row.base_url else None
 
+    async def _db_default_model(self) -> tuple[str, str] | None:
+        """(provider, model_id) from the saved InferenceConfig: the model
+        the UI stores is an id in the pi-local-models provider's namespace
+        (everything the engine serves is registered under 'local-model')."""
+        from octave.db.models.inference import InferenceConfig
+
+        async with self._session_factory() as db:
+            row = await db.get(InferenceConfig, "default")
+        if row is None or not row.default_model:
+            return None
+        return ("local-model", row.default_model)
+
     async def list_models(self, owner: str) -> list[dict[str, Any]]:
         """The model catalog, answered by a THROWAWAY pi (Phase 5).
 
@@ -482,6 +498,13 @@ class PiRuntime:
             if base_url:
                 self._renderer.render_json(
                     catalog_id, LOCAL_MODELS_NAME, local_models_payload(base_url)
+                )
+                # The extension reads {cwd}/.pi/agent/ (catalog cwd = home
+                # root) — mirror it here too, exactly like _project_context.
+                self._renderer.render_agent_file(
+                    catalog_id,
+                    LOCAL_MODELS_NAME,
+                    _json_bytes(local_models_payload(base_url)),
                 )
             return await list_models_via_pi(
                 self._settings.bin, paths.root, home_env=paths.env()

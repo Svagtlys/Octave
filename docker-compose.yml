@@ -22,6 +22,13 @@ services:
       # spawns into), /data/pi-template (rendered template). Named so
       # they inherit the image's non-root ownership on first create.
       - octave-data:/data
+      # Self-signed inference engine (e.g. Lemonade via Caddy Local
+      # Authority)? Drop the CA root at /data/certs/ca-bundle.crt — the
+      # entrypoint exports NODE_EXTRA_CA_CERTS to every pi when present.
+      # Either mount a file there or a dir containing ca-bundle.crt:
+      #   - ./certs/ca-bundle.crt:/data/certs/ca-bundle.crt:ro
+      #   - ./certs:/data/certs:ro
+      - octave-certs:/data/certs
     environment:
       # Anything the image bakes can be overridden here, e.g.:
       # OCTAVE_PI_DEFAULT_MODEL: local-model/Qwen3-8B
@@ -32,3 +39,4 @@ services:
 
 volumes:
   octave-data:
+  octave-certs:

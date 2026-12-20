@@ -60,7 +60,7 @@ COPY --from=ui /fe/dist /app/static
 
 # Data layout. Volumes created here inherit this ownership — see compose.
 RUN useradd --create-home --uid 1000 octave \
-    && mkdir -p /data/db /data/pihomes /data/pi-template \
+    && mkdir -p /data/db /data/pihomes /data/pi-template /data/certs \
     && chown -R octave:octave /app /data
 USER octave
 
@@ -83,5 +83,8 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
 
 # Seed the template volume once (cp -n = never clobber operator edits),
-# then hand PID 1 to uvicorn.
-CMD ["/bin/sh", "-c", "cp -rn /app/pi-template/. /data/pi-template/ && exec /app/.venv/bin/uvicorn octave.app:app --host 0.0.0.0 --port 8000"]
+# export NODE_EXTRA_CA_CERTS only when the operator has dropped a CA bundle
+# (a self-signed Lemonade root, e.g. Caddy Local Authority) so every spawned
+# pi trusts it, then hand PID 1 to uvicorn. Missing file => untouched
+# (public-trust engines keep normal verification).
+CMD ["/bin/sh", "-c", "cp -rn /app/pi-template/. /data/pi-template/; if [ -f /data/certs/ca-bundle.crt ]; then export NODE_EXTRA_CA_CERTS=/data/certs/ca-bundle.crt; fi; exec /app/.venv/bin/uvicorn octave.app:app --host 0.0.0.0 --port 8000"]

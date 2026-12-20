@@ -78,6 +78,20 @@ class Session(Base):
     Octave container's sandbox) or a runner name resolved by the
     composition layer (pi-host daemon registry lands in Phase 2)."""
 
+    notebook_id: Mapped[str | None] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="SET NULL", name="fk_sessions_notebooks")
+    )
+    """The Notebook UI shelf this page sits on (plan 2026-12-29). SET NULL is
+    the hard floor — deleting a notebook never eats pages; the route refuses
+    non-empty deletes. NULL rows pre-date the swap; the migration backfills
+    every user a ``Loose pages`` notebook."""
+
+    pinned: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default="0"
+    )
+    """Ribbon tab (Notebook UI): pinned pages hang off the page edge. The
+    rail stays deliberately scarce — the UI caps what it renders."""
+
     title: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False

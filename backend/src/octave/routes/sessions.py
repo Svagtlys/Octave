@@ -42,6 +42,10 @@ class CreateSessionRequest(BaseModel):
     online-assigned, else this server); null or "server" = force this
     server; otherwise the named paired device. Unknown names fail loud
     at spawn (runtime contract), not here."""
+    notebook_id: str | None = None
+    """Shelf the page opens on (Notebook UI). Omitted = the owner's
+    default "Loose pages" shelf (created on demand); an id the caller
+    doesn't own is a 404."""
 
 
 class SessionResponse(BaseModel):
@@ -54,6 +58,10 @@ class SessionResponse(BaseModel):
     """The chat's chosen agent (issue #187); None = default fallback."""
     runtime_host: str | None = None
     """Runner name this session runs on; None = this server."""
+    notebook_id: str | None = None
+    """Notebook UI shelf; None = unshelved."""
+    pinned: bool = False
+    """Ribbon-tab flag (Notebook UI)."""
 
 
 class SessionListResponse(BaseModel):
@@ -137,6 +145,15 @@ async def create_session(
     # plain values only: rollback inside commit_writes expires ORM state,
     # and a lazy attribute load would detonate in the retry's greenlet.
     owner_id, part_id, title = user.id, participant_id, body.title
+    # Shelf resolution: explicit id (must be the caller's) else the default
+    # "Loose pages" notebook, created on demand. Plain values out of the
+    # transaction so the response never touches expired ORM state.
+    notebook_id = body.notebook_id
+    if notebook_id is not None:
+        from octave.db.notebook_store import NotebookStore
+
+        if await NotebookStore(session).get_for_user(notebook_id, user.id) is None:
+            raise HTTPException(status_code=404, detail="notebook not found")
     if "runtime_host" in body.model_fields_set:
         # Explicit choice: null/"server" = this box, else pin the device.
         chosen = body.runtime_host
@@ -149,11 +166,8 @@ async def create_session(
         host = device.name if device else None
     row = await commit_writes(
         session,
-        lambda: store.create_session(
-            owner_user_id=owner_id,
-            owner_participant_id=part_id,
-            title=title,
-            runtime_host=host,
+        lambda: _create_page(
+            session, store, owner_id, part_id, title, host, notebook_id
         ),
     )
     return SessionResponse(
@@ -164,6 +178,36 @@ async def create_session(
         last_message=None,
         agent_id=None,
         runtime_host=_external_host(row.runtime_host),
+        notebook_id=row.notebook_id,
+        pinned=bool(row.pinned),
+    )
+
+
+async def _create_page(
+    session: AsyncSession,
+    store: SessionStore,
+    owner_id: str,
+    part_id: str,
+    title: str | None,
+    host: str | None,
+    notebook_id: str | None,
+) -> Session:
+    """create_session + default-shelf ensure, in one re-runnable unit for
+    commit_writes (the shelf insert rolls back with the page on BUSY)."""
+    if notebook_id is None:
+        from octave.db.models.notebooks import DEFAULT_NOTEBOOK_NAME
+        from octave.db.notebook_store import NotebookStore
+
+        shelf = await NotebookStore(session).default_for_user(
+            owner_id, name=DEFAULT_NOTEBOOK_NAME
+        )
+        notebook_id = shelf.id
+    return await store.create_session(
+        owner_user_id=owner_id,
+        owner_participant_id=part_id,
+        title=title,
+        runtime_host=host,
+        notebook_id=notebook_id,
     )
 
 
@@ -176,6 +220,8 @@ def _to_response(row: SessionActivityRow) -> SessionResponse:
         last_message=_preview(row.last_message),
         agent_id=row.agent_id,
         runtime_host=_external_host(row.runtime_host),
+        notebook_id=row.notebook_id,
+        pinned=row.pinned,
     )
 
 
@@ -187,6 +233,37 @@ def _external_host(value: str | None) -> str | None:
 
 class RuntimeHostBody(BaseModel):
     runtime_host: str | None = None
+
+
+class PinBody(BaseModel):
+    pinned: bool
+
+
+@router.patch("/{session_id}/pin")
+async def set_pin(
+    session_id: str,
+    body: PinBody,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, bool]:
+    """Ribbon-tab toggle (Notebook UI). Owner/participant; 404 mirrors the
+    resolve_access verdicts (no existence leak)."""
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    await commit_writes(
+        session,
+        lambda: session.execute(
+            Session.__table__.update()
+            .where(Session.id == session_id)
+            .values(pinned=body.pinned)
+        ),
+    )
+    return {"pinned": body.pinned}
 
 
 @router.patch("/{session_id}/runtime-host")

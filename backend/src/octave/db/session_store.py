@@ -66,6 +66,11 @@ class SessionActivityRow:
     """Named pi runner this session runs on (ADR 0005 / pairing); None =
     this server. Surfaced so the chat UI can show and (while unused)
     choose where the session runs."""
+    notebook_id: str | None = None
+    """Notebook UI shelf (plan 2026-12-29); None = unshelved (should not
+    occur post-backfill; rendered under “Loose pages” if it does)."""
+    pinned: bool = False
+    """Ribbon tab flag (Notebook UI)."""
 
 
 @dataclass(frozen=True)
@@ -146,16 +151,19 @@ class SessionStore:
         owner_participant_id: str,
         title: str | None,
         runtime_host: str | None = None,
+        notebook_id: str | None = None,
     ) -> Session:
         """Insert the Session (status ``active``, uuid4-hex id) and the owner's
         membership row (role ``speaker``) in one flush. Never commits.
-        ``runtime_host`` names a pi runner (ADR 0005); None = local."""
+        ``runtime_host`` names a pi runner (ADR 0005); None = local.
+        ``notebook_id`` shelves the page; the route resolves the default."""
         row = Session(
             id=uuid.uuid4().hex,
             created_by_user_id=owner_user_id,
             status="active",
             title=title,
             runtime_host=runtime_host or "local",
+            notebook_id=notebook_id,
         )
         self._session.add(row)
         self._session.add(
@@ -206,6 +214,8 @@ class SessionStore:
                 last_message_payload,
                 Session.agent_id,
                 Session.runtime_host,
+                Session.notebook_id,
+                Session.pinned,
             )
             .where(Session.id.in_(membership))
             .order_by(last_activity.desc(), Session.id.desc())
@@ -233,6 +243,8 @@ class SessionStore:
                     last_message=content,
                     agent_id=row.agent_id,
                     runtime_host=row.runtime_host,
+                    notebook_id=row.notebook_id,
+                    pinned=bool(row.pinned),
                 )
             )
         return items, int(total or 0)

@@ -473,3 +473,184 @@ async def put_model_tag_assignments(
     await session.commit()
     tags = sorted(await store.tags_for(model_id=model_id))
     return AssignTagsResponse(model_id=model_id, tags=tags)
+
+
+# -- subscriptions (plans/subscription-providers.md, S1) ------------------------
+#
+# Per-user plan credentials (ChatGPT / Anthropic / ...): every user
+# connects THEIR OWN plan — the credential lands in that user's pi-home
+# auth.json (mode 0600), isolated by construction. Values never appear
+# in any response; the read side only reports which credential names are
+# set. Writes here, unlike the instance-wide inference row, are for the
+# requesting user, so get_current_user (not require_owner).
+#
+# Mechanism: pi's documented credential-env (providers.md) — a stored
+# credential's ``env`` object outranks the process environment for that
+# provider. Uniform path for plan API keys and the unofficial
+# ANTHROPIC_OAUTH_TOKEN route. Providers whose plans speak only OAuth
+# sign-in (ChatGPT, Copilot, Google) report mode "sign-in": pasting is
+# not possible, the S2 relay will drive ``pi login`` from this same
+# panel. They are listed so the UI shows the honest full picture today.
+
+SUBSCRIPTION_PROVIDERS: dict[str, dict[str, object]] = {
+    "anthropic": {
+        "label": "Anthropic",
+        "mode": "api-key",
+        "env": ("ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"),
+    },
+    "openai": {
+        "label": "ChatGPT plan — API models",
+        "mode": "sign-in",
+        "env": ("OPENAI_API_KEY",),
+    },
+    "openai-codex": {
+        "label": "ChatGPT plan — Codex models",
+        "mode": "sign-in",
+        "env": (),
+    },
+    "github-copilot": {"label": "GitHub Copilot", "mode": "sign-in", "env": ()},
+    "google-ai-ultra": {
+        "label": "Google AI Ultra plan",
+        "mode": "sign-in",
+        "env": (),
+    },
+    "xai": {
+        "label": "SuperGrok / X Premium",
+        "mode": "sign-in",
+        "env": ("XAI_API_KEY",),
+    },
+    "kimi-coding": {
+        "label": "Kimi Code",
+        "mode": "api-key",
+        "env": ("KIMI_API_KEY",),
+    },
+    "meta": {"label": "Meta Muse", "mode": "sign-in", "env": ("META_API_KEY",)},
+    "zai": {
+        "label": "Z.AI GLM Coding Plan",
+        "mode": "api-key",
+        "env": ("ZAI_API_KEY",),
+    },
+    "zai-coding-cn": {
+        "label": "Z.AI GLM Coding Plan (China)",
+        "mode": "api-key",
+        "env": ("ZAI_CODING_CN_API_KEY",),
+    },
+    "qwen-token-plan": {
+        "label": "Qwen Token Plan (Team)",
+        "mode": "api-key",
+        "env": ("QWEN_TOKEN_PLAN_TEAM_API_KEY",),
+    },
+    "qwen-token-plan-cn": {
+        "label": "Qwen Token Plan (Team, China)",
+        "mode": "api-key",
+        "env": ("QWEN_TOKEN_PLAN_TEAM_CN_API_KEY",),
+    },
+    "qwen-token-plan-individual": {
+        "label": "Qwen Token Plan (Personal)",
+        "mode": "api-key",
+        "env": ("QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY",),
+    },
+    "qwen-token-plan-individual-cn": {
+        "label": "Qwen Token Plan (Personal, China)",
+        "mode": "api-key",
+        "env": ("QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY",),
+    },
+    "xiaomi-token-plan-ams": {
+        "label": "Xiaomi MiMo Token Plan (Europe)",
+        "mode": "api-key",
+        "env": ("XIAOMI_TOKEN_PLAN_AMS_API_KEY",),
+    },
+    "xiaomi-token-plan-sgp": {
+        "label": "Xiaomi MiMo Token Plan (Singapore)",
+        "mode": "api-key",
+        "env": ("XIAOMI_TOKEN_PLAN_SGP_API_KEY",),
+    },
+    "xiaomi-token-plan-cn": {
+        "label": "Xiaomi MiMo Token Plan (China)",
+        "mode": "api-key",
+        "env": ("XIAOMI_TOKEN_PLAN_CN_API_KEY",),
+    },
+}
+
+
+class SubscriptionCredentialRequest(BaseModel):
+    provider: str
+    api_key: str | None = None
+    """Sugar for the provider's primary env name (empty string removes)."""
+    env: dict[str, str] = Field(default_factory=dict)
+    """Credential-env entries (e.g. ANTHROPIC_OAUTH_TOKEN). Names must be
+    whitelisted for the provider; empty value removes the name."""
+
+
+@router.get("/subscriptions")
+async def get_subscriptions(
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+) -> list[dict]:
+    """Per-provider status for THIS user — provider, label, mode, and
+    which whitelisted credential names are set. No values, ever."""
+    renderer = getattr(request.app.state, "pi_renderer", None)
+    if renderer is None:
+        raise HTTPException(status_code=503, detail="pi runtime not enabled")
+    auth = renderer.read_auth(user.id)
+    out: list[dict] = []
+    for provider, spec in SUBSCRIPTION_PROVIDERS.items():
+        entry = auth.get(provider)
+        env = entry.get("env") if isinstance(entry, dict) else None
+        set_names = (
+            [n for n in spec["env"] if isinstance(env, dict) and env.get(n)]
+            if spec["env"]
+            else []
+        )
+        # pi-owned oauth entries (S2) also count as connected.
+        pi_connected = isinstance(entry, dict) and entry.get("type") not in (
+            None,
+            "api_key",
+        )
+        out.append(
+            {
+                "provider": provider,
+                "label": spec["label"],
+                "mode": spec["mode"],
+                "credential_names": set_names,
+                "connected": bool(set_names) or pi_connected,
+            }
+        )
+    return out
+
+
+@router.put("/subscriptions")
+async def put_subscription(
+    request: Request,
+    body: SubscriptionCredentialRequest,
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Set/remove credential-env entries for one provider, in this
+    user's own pi home."""
+    renderer = getattr(request.app.state, "pi_renderer", None)
+    if renderer is None:
+        raise HTTPException(status_code=503, detail="pi runtime not enabled")
+    spec = SUBSCRIPTION_PROVIDERS.get(body.provider)
+    if spec is None:
+        raise HTTPException(status_code=400, detail="unknown provider")
+    allowed = set(spec["env"])
+    if any(name not in allowed for name in body.env):
+        raise HTTPException(
+            status_code=422,
+            detail=f"env names not accepted for {body.provider}: "
+            + ", ".join(sorted(set(body.env) - allowed)),
+        )
+    updates: dict[str, str | None] = dict(body.env)
+    if "api_key" in body.model_fields_set:
+        primary = spec["env"][0] if spec["env"] else None
+        if primary is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{body.provider} takes no pasteable key (sign-in only)",
+            )
+        updates[primary] = body.api_key
+    try:
+        renderer.update_auth_env(user.id, body.provider, updates)
+    except ValueError as exc:  # renderer's traversal/shape guards
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"provider": body.provider, "saved": True}

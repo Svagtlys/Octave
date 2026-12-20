@@ -62,6 +62,7 @@ async def pi_lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     registry = DeviceRegistry()
     app.state.pi_device_registry = registry
+    app.state.pi_renderer = renderer
     runtime = PiRuntime(
         settings=settings,
         session_factory=app.state.db_session_factory,

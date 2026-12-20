@@ -212,6 +212,69 @@ class PihomeRenderer:
         target.parent.mkdir(parents=True, exist_ok=True)
         self._write_atomic(target, data, secret=False)
 
+    # -- subscription credentials (plans/subscription-providers.md S1) ------
+    #
+    # auth.json is pi's own credential store. We touch it only through
+    # the documented credential-env mechanism (providers.md: a stored
+    # credential's ``env`` object outranks the process environment for
+    # that provider), one uniform path for plan API keys AND the
+    # unofficial ANTHROPIC_OAUTH_TOKEN route. OAuth sign-in (S2) lets
+    # pi write its own entries — read/merge here must preserve them.
+
+    _PROVIDER_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+    def read_auth(self, user_id: str) -> dict:
+        """The user's auth.json as a dict; ``{}`` when absent or
+        unreadable (never raise — status pages must not die on a
+        hand-mangled file; a spawn will fail loudly instead)."""
+        path = self.paths(user_id).root / "auth.json"
+        if not path.is_file():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def update_auth_env(
+        self, user_id: str, provider: str, updates: dict[str, str | None]
+    ) -> None:
+        """Merge credential-env entries for one provider (None/"" =
+        remove that name). Never touches sibling providers or pi's own
+        oauth entries beyond reading them back. Renders the home first
+        if it does not exist yet (user connects a key before first chat)."""
+        if not self._PROVIDER_RE.fullmatch(provider):
+            raise PihomeError(f"invalid provider name: {provider!r}")
+        root = self.paths(user_id).root
+        if not root.is_dir():
+            self.render(user_id)
+        auth = self.read_auth(user_id)
+        entry = auth.get(provider)
+        if not isinstance(entry, dict):  # unreadable shape: our entry wins,
+            entry = {}  # documented to clobber only that provider
+        env = entry.get("env") if isinstance(entry.get("env"), dict) else {}
+        for name, value in updates.items():
+            if value is None or value == "":
+                env.pop(name, None)
+            else:
+                env[name] = value
+        if env:
+            entry["env"] = env
+            entry.setdefault("type", "api_key")
+        else:
+            entry.pop("env", None)
+        husk = (
+            entry.get("type") == "api_key"
+            and "env" not in entry
+            and "key" not in entry
+        )
+        if entry and not husk:
+            auth[provider] = entry
+        else:
+            auth.pop(provider, None)
+        # auth.json ∈ DEFAULT_SECRET_FILES -> atomic write, mode 0600.
+        self.render_json(user_id, "auth.json", auth)
+
     def remove_file(self, user_id: str, rel: str) -> None:
         """Delete a generated file if present (a cleared prompt must not
         leave a stale SYSTEM.md shadowing pi's default forever)."""

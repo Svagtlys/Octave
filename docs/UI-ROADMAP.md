@@ -12,6 +12,10 @@ Three self-contained prototypes, openable side by side; each carries its own ann
 | **D1 Long Table** | `d1-long-table.html` | phone layout grown up: persistent ToC rail + one column; ribbons keep their exact phone position | plain; width under-used |
 | **D2 Reading Room** | `d2-reading-room.html` | the width buys an *organized margin*: pinned pages → flagged index cards, Now pile → docked card column; nothing ever floats over the page | loses the stuck-on-desk charm |
 | **D3 Studio** | `d3-studio.html` | desktop's payoff is **process visibility**: transcript column + live workbench (run steps, tool trace, steer box, artifacts); ToC is a hover-widening hairline | two panels compete; needs the run to justify it |
+| **D4 Quiet Room** ★ | `d4-quiet-room.html` | user direction after seeing D1–D3: **D2's content model, full-viewport**: quiet 52px ToC spine (color chips; swells on hover, `⌘K` pins open, `Esc` tucks — overlay, no layout jump), chat ~40vw centered, pins & Now as ~10vw edge margin | margin gets tight below ~1300px; workbench (D3) not represented — could dock into the margin when a run is live |
+
+**Decision (2026-08-11, user):** D2's model wins; D4 is its wide, quiet-ToC evolution — **build target**.
+All three earlier drafts stay for reference; `?wide` on D1–D3 toggles fluid-width variants.
 
 **Recommendation (mine, for your eyes later):** converge **D3's workbench + D1's rail** — the workbench
 is the only iteration that gives desktop a *capability* rather than just width; D2's margin is the calmest

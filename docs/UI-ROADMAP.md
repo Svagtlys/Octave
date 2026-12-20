@@ -25,6 +25,13 @@ flags); spine footer hints hidden-when-collapsed + platform-aware Ctrl/⌘; **pi
 page. D5 = current build target. Open from sketch: bottom desk stays empty (user OK), pins/Now stay
 far-right (user's "maybe move here?" left un-merged for now).
 
+**D5.2 refinement (user):** left gutter = **callback refs**, not margin notes — a saved response
+re-enters a future message as a ref chip (composer tray) and quotes itself into the transcript;
+hovering a quote highlights its source. Gutter width now mirrors the context dock
+(`clamp(300px,24vw,460px)` — symmetric bookends). Book-spine bars replaced letter tabs (letters
+read as keycaps). Spine overlap with the gutter was a real bug, fixed (layout insets past the
+fixed spine).
+
 **Recommendation (mine, for your eyes later):** converge **D3's workbench + D1's rail** — the workbench
 is the only iteration that gives desktop a *capability* rather than just width; D2's margin is the calmest
 Now-layer and its card format degrades well to a drawer on mobile. Keep ribbons (they work at every width).

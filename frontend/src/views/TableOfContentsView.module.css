@@ -236,18 +236,33 @@
 
 /* ---- housekeeping: rename + move (Notebook UI) ---- */
 
-.pageItem { position: relative; display: block; }
+.pageItem {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+/* The row claims the width; the ⋯ hugs its right edge on the SAME line,
+   so it reads as part of the entry rather than a detached control. */
+.pageItem .pageRow { flex: 1; min-width: 0; }
 
 .actionBtn {
+  flex: none;
+  align-self: center;
   border: 0;
   background: transparent;
   color: var(--text-dim, #8a8a9a);
-  font-size: 0.95rem;
-  padding: 2px 8px;
+  font-size: 1rem;
+  letter-spacing: 1px;
+  padding: 6px 8px;
   cursor: pointer;
   border-radius: 4px;
-  align-self: center;
+  opacity: 0.6;
+  transition: opacity 120ms ease;
 }
+
+.pageItem:hover .actionBtn,
+.actionBtn:focus-visible { opacity: 1; }
 
 .actionBtn:hover { color: var(--accent, #9a6b3f); }
 

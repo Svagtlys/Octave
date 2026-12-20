@@ -92,9 +92,10 @@ async def create_notebook(
     name = body.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="name must not be blank")
+    uid = user.id  # plain value (commit_writes rollback expires ORM state)
     nb = await commit_writes(
         session,
-        lambda: NotebookStore(session).create(owner_user_id=user.id, name=name),
+        lambda: NotebookStore(session).create(owner_user_id=uid, name=name),
     )
     return NotebookResponse(
         id=nb.id, name=nb.name, page_count=0, recent_pages=[]

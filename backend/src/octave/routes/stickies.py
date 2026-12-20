@@ -75,10 +75,14 @@ async def create_sticky(
     text = body.body.strip()
     if not text:
         raise HTTPException(status_code=422, detail="body must not be blank")
+    # Plain values only: a SQLITE_BUSY rollback inside commit_writes expires
+    # ORM state, and the retry's greenlet detonates on lazy attribute loads
+    # (see routes/sessions.py create_session).
+    uid = user.id
     row = await commit_writes(
         session,
         lambda: StickyStore(session).create(
-            user_id=user.id, body=text, source=body.source
+            user_id=uid, body=text, source=body.source
         ),
     )
     return _to_response(row)
@@ -95,9 +99,10 @@ async def move_sticky(
     no-op) UPDATE commits first; a False rowcount then rolls forward into a
     404 — committing nothing is harmless, skipping the commit is not."""
     store = StickyStore(session)
+    uid = user.id
     moved = await commit_writes(
         session,
-        lambda: store.move(sticky_id, user.id, pos_x=body.pos_x, pos_y=body.pos_y),
+        lambda: store.move(sticky_id, uid, pos_x=body.pos_x, pos_y=body.pos_y),
     )
     if not moved:
         raise HTTPException(status_code=404, detail="sticky not found")
@@ -112,8 +117,9 @@ async def dismiss_sticky(
     user: Annotated[User, Depends(get_current_user)],
     session: AsyncSession = Depends(get_db_session),
 ) -> None:
+    uid = user.id
     dismissed = await commit_writes(
-        session, lambda: StickyStore(session).dismiss(sticky_id, user.id)
+        session, lambda: StickyStore(session).dismiss(sticky_id, uid)
     )
     if not dismissed:
         raise HTTPException(status_code=404, detail="sticky not found")

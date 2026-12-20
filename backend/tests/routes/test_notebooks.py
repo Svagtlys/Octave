@@ -262,6 +262,41 @@ async def test_sticky_lifecycle(app_and_factory) -> None:
         assert move_gone.status_code == 404
 
 
+async def test_dismiss_survives_busy_retry(app_and_factory, monkeypatch) -> None:
+    """Regression (live 500): a SQLITE_BUSY rollback inside commit_writes
+    expires every ORM object in the session; the retry must not touch the
+    expired ``user`` (lazy load -> MissingGreenlet). Plain values only."""
+    from sqlalchemy.exc import OperationalError
+
+    from octave.db.sticky_store import StickyStore
+
+    real_dismiss = StickyStore.dismiss
+    attempts = {"n": 0}
+
+    async def flaky(self, sticky_id, user_id):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise OperationalError(
+                "DELETE FROM stickies",
+                {},
+                RuntimeError("database is locked"),
+            )
+        return await real_dismiss(self, sticky_id, user_id)
+
+    monkeypatch.setattr(StickyStore, "dismiss", flaky)
+
+    app, _factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = (
+            await client.post("/api/stickies", json={"body": "busy probe"})
+        ).json()["id"]
+        gone = await client.delete(f"/api/stickies/{sid}")
+        assert gone.status_code == 204  # pre-fix: 500 MissingGreenlet
+        assert attempts["n"] == 2
+        assert (await client.get("/api/stickies")).json() == []
+
+
 async def test_stickies_are_user_scoped(app_and_factory) -> None:
     app, factory = app_and_factory
     async with await _client(app) as client:

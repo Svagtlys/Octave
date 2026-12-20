@@ -154,3 +154,22 @@
 | Agent Manager | 6 |
 | Integration & Testing | 6 |
 | **Total** | **64** |
+
+## UI — Desktop layout (added 2027-01-01)
+
+The Notebook UI (E³) is phone-first and reads great there; on desktop
+it wastes width. Desktop-catered pass WITHOUT losing the paper skin or
+the mobile layout:
+
+- [ ] ≥1024px: ToC as a persistent left column (narrow, notebook
+      heads only) beside the current page — navigation stays the book,
+      just laid out for width
+- [ ] Chat transcript: two-column friendly (generous measure, readable
+      line length), composer not pinned to a phone-width column
+- [ ] Hover affordances (the ⋯/✎ controls currently rely on touch
+      targets): reveal-on-hover, keyboard shortcuts (n = new page,
+      / = focus composer, ⌘K = ToC)
+- [ ] Ribbon rail (pinned pages) — use the right edge properly at
+      desktop widths instead of the mobile fold
+- [ ] Breakpoint audit: Settings/Appendix tables on wide screens
+      (they currently stack like phone cards)

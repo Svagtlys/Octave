@@ -85,9 +85,15 @@ state (branch `pi-runtime`):
 
 **Next (Phase 5 tail)**
 - Multi-PC integration pass: reverse-SSH tunnel runbook + real
-  second-machine verification of `WsTransport` → PiHost
+  second-machine verification of `WsTransport` → PiHost — folded into
+  [ADR 0006 draft](docs/adr/0006-cross-machine-session-handoff.md)
+  (session handoff + failover reclaim between server and paired PCs)
 
 **Later (toward 1.0.0)**
+- Desktop-catered UI layout (current Notebook UI is optimized for
+  phone; desktop should use width — e.g. ToC sidebar + page column,
+  hover states, keyboard-first nav — without losing the mobile skin)
+- Multi-user owners UI (add/deactivate users; per-user scope checks)
 - Charts for structured tool output (needs an output schema to honor)
 - Runners settings UI
 - pgvector adapter; per-user OS-level isolation if a real use case appears

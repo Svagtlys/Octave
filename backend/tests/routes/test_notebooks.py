@@ -327,3 +327,90 @@ async def test_stickies_are_user_scoped(app_and_factory) -> None:
             f"/api/stickies/{sid}", json={"pos_x": 0, "pos_y": 0}
         )
         assert move.status_code == 404
+
+
+# ------------------------------------------------- page rename / re-shelve
+
+
+async def test_page_rename_persists_and_lists(app_and_factory) -> None:
+    app, _factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = (await client.post("/api/sessions", json={"title": "draft"})).json()["id"]
+
+        renamed = await client.patch(
+            f"/api/sessions/{sid}", json={"title": "Final title"}
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["title"] == "Final title"
+
+        listed = (await client.get("/api/sessions")).json()["items"]
+        assert next(s2 for s2 in listed if s2["id"] == sid)["title"] == "Final title"
+
+
+async def test_page_move_between_notebooks(app_and_factory) -> None:
+    app, _factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = (await client.post("/api/sessions", json={"title": "page"})).json()["id"]
+        home = (await client.get("/api/notebooks")).json()[0]  # default "Loose pages"
+        nb = await client.post("/api/notebooks", json={"name": "Gardening"})
+        target = nb.json()["id"]
+
+        moved = await client.patch(f"/api/sessions/{sid}", json={"notebook_id": target})
+        assert moved.status_code == 200
+        assert moved.json()["notebook_id"] == target
+
+        after = (await client.get("/api/notebooks")).json()
+        moved_home = next(n for n in after if n["id"] == home["id"])
+        assert all(p["id"] != sid for p in moved_home["recent_pages"])
+        detail = (await client.get(f"/api/notebooks/{target}")).json()
+        assert [p["id"] for p in detail["pages"]] == [sid]
+
+
+async def test_page_move_foreign_notebook_is_404(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = (await client.post("/api/sessions", json={}))
+        sid = sid.json()["id"]
+        # create bob, try to move alice's page into bob's notebook
+        async with factory() as session:
+            svc = AuthService(
+                store=AuthStore(session),
+                hasher=DummyHasher(),
+                settings=AuthSettings(cookie_secure=False),
+            )
+            bob = await svc.provision_user(
+                username="bob", display_name="Bob", password_hash="x"
+            )
+            await session.commit()
+            bob_id = bob.id
+        async with await _client(app) as c2:
+            async with factory() as session:
+                svc = AuthService(
+                    store=AuthStore(session),
+                    hasher=DummyHasher(),
+                    settings=AuthSettings(cookie_secure=False),
+                )
+                token = await svc.issue_session(bob_id, now=datetime.now(UTC))
+                await session.commit()
+            c2.cookies.set(SESSION_COOKIE, token)
+            nb2 = await c2.post("/api/notebooks", json={"name": "Bob private"})
+            bob_nb = nb2.json()["id"]
+            # alice (own page) cannot move into bob's notebook → 404
+            rejected = await client.patch(
+                f"/api/sessions/{sid}", json={"notebook_id": bob_nb}
+            )
+            assert rejected.status_code == 404
+            # bob cannot touch alice's page at all → 403
+            not_mine = await c2.patch(f"/api/sessions/{sid}", json={"title": "mine"})
+            assert not_mine.status_code == 403
+
+
+async def test_page_update_empty_body_is_422(app_and_factory) -> None:
+    app, _factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = (await client.post("/api/sessions", json={}))  .json()["id"]
+        assert (await client.patch(f"/api/sessions/{sid}", json={})).status_code == 422

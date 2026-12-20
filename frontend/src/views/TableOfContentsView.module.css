@@ -233,3 +233,83 @@
   font-size: 0.78rem;
   color: var(--color-text-dim);
 }
+
+/* ---- housekeeping: rename + move (Notebook UI) ---- */
+
+.pageItem { position: relative; display: block; }
+
+.actionBtn {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim, #8a8a9a);
+  font-size: 0.95rem;
+  padding: 2px 8px;
+  cursor: pointer;
+  border-radius: 4px;
+  align-self: center;
+}
+
+.actionBtn:hover { color: var(--accent, #9a6b3f); }
+
+.menuBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.pageMenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% - 4px);
+  z-index: 56;
+  display: flex;
+  flex-direction: column;
+  min-width: 11rem;
+  background: var(--panel, #fffdf7);
+  border: 1px solid var(--border, #d9cfba);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(35, 32, 28, 0.2);
+  padding: 4px;
+}
+
+.menuBtn {
+  border: 0;
+  background: transparent;
+  color: var(--ink, #23201c);
+  text-align: left;
+  font-size: 0.85rem;
+  padding: 8px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.menuBtn:hover:not(:disabled) { background: rgba(154, 107, 63, 0.1); }
+
+.menuBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.inlineRename {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.inlineRename .addInput { min-width: 0; }
+
+.moveRow { display: flex; align-items: center; gap: 6px; padding: 4px; }
+
+.moveSelect {
+  font: inherit;
+  font-size: 0.85rem;
+  max-width: 11rem;
+  background: transparent;
+  color: var(--ink, #23201c);
+  border: 1px solid var(--border, #d9cfba);
+  border-radius: 4px;
+  padding: 4px;
+}

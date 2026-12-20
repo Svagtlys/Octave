@@ -22,6 +22,7 @@ from octave.db.deps import get_db_session
 from octave.db.errors import OwnerParticipantMissingError
 from octave.db.locking import commit_writes
 from octave.db.models import Event, Session, User
+from octave.db.models.base import utcnow
 from octave.db.session_store import (
     SessionActivityRow,
     SessionStore,
@@ -237,6 +238,84 @@ class RuntimeHostBody(BaseModel):
 
 class PinBody(BaseModel):
     pinned: bool
+
+
+class UpdateSessionBody(BaseModel):
+    """Page housekeeping (Notebook UI): rename and/or re-shelve.
+
+    ``model_fields_set`` distinguishes 'absent' (no change) from explicit
+    null (clear): title:null clears the manual title; notebook_id:null
+    unshelves. The UI only ever sends concrete values."""
+
+    title: str | None = Field(default=None, max_length=200)
+    notebook_id: str | None = None
+
+
+@router.patch("/{session_id}")
+async def update_session(
+    session_id: str,
+    body: UpdateSessionBody,
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, object]:
+    """Rename a page and/or move it between notebooks (Notebook UI).
+
+    Owner or participant (resolve_access, same gate as pin). A foreign
+    target notebook 404s — no existence leak. When pi is live for the
+    page, the new title is also pushed as ``set_session_name`` so pi's
+    own listings agree; that push is best-effort, never failed here."""
+    fields = body.model_fields_set
+    if not fields & {"title", "notebook_id"}:
+        raise HTTPException(status_code=422, detail="nothing to update")
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    if "notebook_id" in fields and body.notebook_id is not None:
+        from octave.db.models import Notebook
+
+        nb = await session.get(Notebook, body.notebook_id)
+        if nb is None or nb.created_by_user_id != user.id:
+            raise HTTPException(status_code=404, detail="notebook not found")
+
+    values: dict[str, object] = {"updated_at": utcnow()}
+    if "title" in fields:
+        values["title"] = body.title
+    if "notebook_id" in fields:
+        values["notebook_id"] = body.notebook_id
+    await commit_writes(
+        session,
+        lambda: session.execute(
+            Session.__table__.update()
+            .where(Session.id == session_id)
+            .values(**values)
+        ),
+    )
+
+    if "title" in fields and body.title:
+        runtime = getattr(request.app.state, "pi_runtime", None)
+        client = runtime.supervisor.client(session_id) if runtime else None
+        if client is not None:
+            import asyncio
+
+            async def _tell_pi() -> None:
+                try:
+                    await client.request("set_session_name", name=body.title)
+                except Exception:  # noqa: BLE001 - pi naming is cosmetic here
+                    pass
+
+            asyncio.get_running_loop().create_task(_tell_pi())
+
+    row = await session.get(Session, session_id)
+    return {
+        "id": session_id,
+        "title": row.title if row else None,
+        "notebook_id": row.notebook_id if row else None,
+    }
 
 
 @router.patch("/{session_id}/pin")

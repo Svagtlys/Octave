@@ -100,6 +100,21 @@ export async function createSession(
 }
 
 /**
+ * Page housekeeping (Notebook UI): rename and/or re-shelve. Send ONLY the
+ * fields to change — the backend distinguishes absent from explicit null
+ * (title:null clears the manual title; notebook_id:null unshelves).
+ */
+export async function updateSession(
+  sessionId: string,
+  fields: { title?: string | null; notebook_id?: string | null },
+): Promise<{ id: string; title: string | null; notebook_id: string | null }> {
+  return patch<{ id: string; title: string | null; notebook_id: string | null }>(
+    `/api/sessions/${sessionId}`,
+    fields,
+  );
+}
+
+/**
  * Delete a session permanently (issue #160). Owner-only: 404 unknown id,
  * 403 exists-but-not-owner, 204 success (empty body). Child rows go via
  * FK cascade server-side.

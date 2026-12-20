@@ -6,9 +6,10 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   createNotebook,
   fetchNotebooks,
+  renameNotebook,
   type NotebookSummary,
 } from '../lib/api/notebooks';
-import { createSession } from '../lib/api/sessions';
+import { createSession, updateSession } from '../lib/api/sessions';
 import { useAuth } from '../lib/auth/useAuth';
 import HealthStatus from '../components/HealthStatus';
 import styles from './TableOfContentsView.module.css';
@@ -35,6 +36,12 @@ export default function TableOfContentsView() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  // Housekeeping (rename/move): one open notebook rename, one open page
+  // menu, and at most one page in edit mode. Transparent backdrop closes.
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [pageEdit, setPageEdit] = useState<{ id: string; value: string } | null>(null);
+  const [moveDraft, setMoveDraft] = useState<{ id: string; to: string } | null>(null);
   const navigate = useNavigate();
   const auth = useAuth();
 
@@ -67,6 +74,49 @@ export default function TableOfContentsView() {
       void navigate({ to: '/sessions/$sessionId', params: { sessionId: id } }),
     [navigate],
   );
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    setPageEdit(null);
+    setMoveDraft(null);
+  }, []);
+
+  const saveNotebookRename = useCallback(async () => {
+    if (!renaming) return;
+    const name = renaming.name.trim();
+    if (!name) return;
+    try {
+      await renameNotebook(renaming.id, name);
+      setRenaming(null);
+      load();
+    } catch {
+      /* keep the editor open with the draft */
+    }
+  }, [renaming, load]);
+
+  const savePageRename = useCallback(async () => {
+    if (!pageEdit) return;
+    const title = pageEdit.value.trim();
+    if (!title) return;
+    try {
+      await updateSession(pageEdit.id, { title });
+      closeMenu();
+      load();
+    } catch {
+      /* keep the editor open */
+    }
+  }, [pageEdit, closeMenu, load]);
+
+  const savePageMove = useCallback(async () => {
+    if (!moveDraft || !moveDraft.to) return;
+    try {
+      await updateSession(moveDraft.id, { notebook_id: moveDraft.to });
+      closeMenu();
+      load();
+    } catch {
+      /* keep the picker open */
+    }
+  }, [moveDraft, closeMenu, load]);
 
   const newPage = useCallback(
     async (notebookId: string) => {
@@ -121,43 +171,184 @@ export default function TableOfContentsView() {
         </p>
       )}
 
+      {menu !== null && (
+        <button
+          type="button"
+          className={styles.menuBackdrop}
+          aria-label="Close actions"
+          onClick={closeMenu}
+        />
+      )}
+
       {notebooks.map((nb) => (
         <section key={nb.id} className={styles.notebook}>
           <div className={styles.notebookHeadRow}>
-            <button
-              type="button"
-              className={styles.notebookHead}
-              onClick={() =>
-                void navigate({ to: '/n/$notebookId', params: { notebookId: nb.id } })
-              }
-            >
-              <span className={styles.notebookName}>{nb.name}</span>
-              <span className={styles.leaders} />
-              <span className={styles.pgcount}>{nb.page_count} pp.</span>
-            </button>
-            <button
-              type="button"
-              className={styles.newPageBtn}
-              aria-label={`New page in ${nb.name}`}
-              onClick={() => void newPage(nb.id)}
-            >
-              ＋ page
-            </button>
+            {renaming?.id === nb.id ? (
+              <span className={styles.inlineRename}>
+                <input
+                  autoFocus
+                  className={styles.addInput}
+                  value={renaming.name}
+                  maxLength={120}
+                  aria-label="Notebook name"
+                  onChange={(e) => setRenaming({ id: nb.id, name: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void saveNotebookRename();
+                    if (e.key === 'Escape') setRenaming(null);
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.linkish}
+                  onClick={() => void saveNotebookRename()}
+                >
+                  save
+                </button>
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.notebookHead}
+                  onClick={() =>
+                    void navigate({ to: '/n/$notebookId', params: { notebookId: nb.id } })
+                  }
+                >
+                  <span className={styles.notebookName}>{nb.name}</span>
+                  <span className={styles.leaders} />
+                  <span className={styles.pgcount}>{nb.page_count} pp.</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.actionBtn}
+                  aria-label={`Rename ${nb.name}`}
+                  title="Rename notebook"
+                  onClick={() => setRenaming({ id: nb.id, name: nb.name })}
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  className={styles.newPageBtn}
+                  aria-label={`New page in ${nb.name}`}
+                  onClick={() => void newPage(nb.id)}
+                >
+                  ＋ page
+                </button>
+              </>
+            )}
           </div>
           {nb.recent_pages.length > 0 && (
             <div className={styles.pageList}>
               {nb.recent_pages.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={styles.pageRow}
-                  onClick={() => openPage(p.id)}
-                >
-                  {p.pinned && <span className={styles.pinMark}>★</span>}
-                  <span>{p.title ?? 'Untitled page'}</span>
-                  <span className={styles.leaders} />
-                  <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>
-                </button>
+                <span key={p.id} className={styles.pageItem}>
+                  {pageEdit?.id === p.id ? (
+                    <span className={styles.inlineRename}>
+                      <input
+                        autoFocus
+                        className={styles.addInput}
+                        value={pageEdit.value}
+                        maxLength={200}
+                        aria-label="Page title"
+                        onChange={(e) => setPageEdit({ id: p.id, value: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void savePageRename();
+                          if (e.key === 'Escape') closeMenu();
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={styles.linkish}
+                        onClick={() => void savePageRename()}
+                      >
+                        save
+                      </button>
+                    </span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.pageRow}
+                        onClick={() => openPage(p.id)}
+                      >
+                        {p.pinned && <span className={styles.pinMark}>★</span>}
+                        <span>{p.title ?? 'Untitled page'}</span>
+                        <span className={styles.leaders} />
+                        <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        aria-label={`Actions for ${p.title ?? 'Untitled page'}`}
+                        onClick={() => setMenu(menu === p.id ? null : p.id)}
+                      >
+                        ⋯
+                      </button>
+                      {menu === p.id && (
+                        <span className={styles.pageMenu}>
+                          {moveDraft?.id === p.id ? (
+                            <span className={styles.moveRow}>
+                              <select
+                                autoFocus
+                                className={styles.moveSelect}
+                                aria-label="Move page to notebook"
+                                value={moveDraft.to}
+                                onChange={(e) =>
+                                  setMoveDraft({ id: p.id, to: e.target.value })
+                                }
+                              >
+                                <option value="" disabled>
+                                  Move to…
+                                </option>
+                                {notebooks
+                                  .filter((other) => other.id !== nb.id)
+                                  .map((other) => (
+                                    <option key={other.id} value={other.id}>
+                                      {other.name}
+                                    </option>
+                                  ))}
+                              </select>
+                              <button
+                                type="button"
+                                className={styles.linkish}
+                                disabled={!moveDraft.to}
+                                onClick={() => void savePageMove()}
+                              >
+                                go
+                              </button>
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className={styles.menuBtn}
+                                onClick={() => {
+                                  setMoveDraft(null);
+                                  setPageEdit({ id: p.id, value: p.title ?? '' });
+                                }}
+                              >
+                                ✎ rename
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.menuBtn}
+                                disabled={notebooks.length < 2}
+                                title={
+                                  notebooks.length < 2
+                                    ? 'Bind another notebook first'
+                                    : undefined
+                                }
+                                onClick={() => setMoveDraft({ id: p.id, to: '' })}
+                              >
+                                ⇄ move to…
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </span>
               ))}
             </div>
           )}

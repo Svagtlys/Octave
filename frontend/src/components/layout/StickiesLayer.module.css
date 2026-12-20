@@ -63,6 +63,22 @@
   z-index: 61;
 }
 
+/* Click-away layer while composing a note (mobile has no Escape). */
+.addBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.addForm {
+  position: relative;
+  z-index: 62; /* above the backdrop */
+}
+
 .addBtn {
   border: 1px solid var(--color-border);
   background: var(--color-panel);
@@ -109,4 +125,17 @@
   font-size: 0.9rem;
   padding: 6px 8px;
   cursor: pointer;
+}
+
+.addCancel {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-dim);
+  font-size: 0.9rem;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.addCancel:hover {
+  color: var(--color-text);
 }

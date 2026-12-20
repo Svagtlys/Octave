@@ -10,6 +10,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { useRouterState } from '@tanstack/react-router';
 import {
   createSticky,
   dismissSticky,
@@ -37,6 +38,12 @@ export default function StickiesLayer() {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
   const stickiesRef = useRef<PositionedSticky[]>([]);
+  // The chat composer owns the bottom-right corner (its send button lives
+  // there) — the note button and its form must never overlay it. Notes
+  // stay visible/draggable/dismissible in chat; they are added elsewhere.
+  const onChat = useRouterState({
+    select: (s) => s.location.pathname.startsWith('/sessions/'),
+  });
 
   const apply = useCallback((next: PositionedSticky[]) => {
     stickiesRef.current = next;
@@ -88,43 +95,69 @@ export default function StickiesLayer() {
           />
         ))}
       </div>
-      <div className={styles.addBox}>
-        {adding ? (
-          <div className={styles.addForm}>
-            <input
-              autoFocus
-              className={styles.addInput}
-              placeholder="Pin a note to the pile…"
-              value={draft}
-              maxLength={500}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handleAdd();
-                if (e.key === 'Escape') {
-                  setAdding(false);
-                  setDraft('');
-                }
-              }}
-            />
+      {onChat ? null : (
+        <>
+          {adding && (
             <button
               type="button"
-              className={styles.addInk}
-              onClick={() => void handleAdd()}
-            >
-              Pin it
-            </button>
+              className={styles.addBackdrop}
+              aria-label="Cancel note"
+              onClick={() => {
+                setAdding(false);
+                setDraft('');
+              }}
+            />
+          )}
+          <div className={styles.addBox}>
+            {adding ? (
+              <div className={styles.addForm}>
+                <input
+                  autoFocus
+                  className={styles.addInput}
+                  placeholder="Pin a note to the pile…"
+                  value={draft}
+                  maxLength={500}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleAdd();
+                    if (e.key === 'Escape') {
+                      setAdding(false);
+                      setDraft('');
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.addInk}
+                  onClick={() => void handleAdd()}
+                >
+                  Pin it
+                </button>
+                <button
+                  type="button"
+                  className={styles.addCancel}
+                  aria-label="Cancel note"
+                  onClick={() => {
+                    setAdding(false);
+                    setDraft('');
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={styles.addBtn}
+                aria-label="New sticky note"
+                onClick={() => setAdding(true)}
+              >
+                ✎ note
+              </button>
+            )}
           </div>
-        ) : (
-          <button
-            type="button"
-            className={styles.addBtn}
-            aria-label="New sticky note"
-            onClick={() => setAdding(true)}
-          >
-            ✎ note
-          </button>
-        )}
-      </div>
+        </>
+      )}
     </>
   );
 }

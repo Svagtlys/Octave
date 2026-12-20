@@ -142,7 +142,11 @@ describe('App routing', () => {
   it('renders the table of contents at / (notebooks + recent pages)', async () => {
     renderAt('/');
     expect(await screen.findByText('Kitchen renovation')).toBeDefined();
-    expect(await screen.findByRole('button', { name: /Hub conversation/ })).toBeDefined();
+    // Prefix match: the page row starts with the title; the ⋯ actions
+    // button ("Actions for …") must not collide.
+    expect(
+      await screen.findByRole('button', { name: /^Hub conversation/ })
+    ).toBeDefined();
     expect(await screen.findByText('Appendix')).toBeDefined();
   });
 

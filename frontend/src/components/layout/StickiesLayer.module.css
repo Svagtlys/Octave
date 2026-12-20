@@ -139,3 +139,7 @@
 .addCancel:hover {
   color: var(--color-text);
 }
+
+@media (min-width: 1400px) {
+  .layer { display: none; } /* Now lives in SideRail (D5) */
+}

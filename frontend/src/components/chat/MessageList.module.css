@@ -120,3 +120,23 @@
   border-radius: 6px;
   display: block;
 }
+
+/* D5: hover "pin to margin" affordance */
+.row { position: relative; }
+.pinAct {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+  border: 1px solid var(--color-border);
+  background: #fffdf7;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 0.68rem;
+  color: var(--color-accent);
+  cursor: pointer;
+  padding: 2px 7px;
+  z-index: 2;
+}
+.row:hover .pinAct,
+.pinAct:focus-visible { opacity: 1; }

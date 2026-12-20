@@ -1,0 +1,52 @@
+/* ContextDock: the context dock (D5) — what this page touches, right here.
+ * In-flow column at ≥1400px; overlay sheet below (edge tab opens it). */
+.panel {
+  width: clamp(240px, 20vw, 420px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px;
+  background: transparent;
+}
+
+@media (max-width: 1399px) {
+  .panel {
+    position: fixed;
+    right: 0;
+    top: 0;
+    height: 100vh;
+    z-index: 60;
+    background: var(--color-panel);
+    border-left: 1px solid var(--color-border);
+    box-shadow: -8px 0 24px rgba(35, 32, 28, 0.18);
+    transform: translateX(105%);
+    transition: transform 0.2s ease;
+  }
+  .panelOpen { transform: none; }
+}
+
+.sect { font-size: 0.62rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--color-text-dim); font-weight: 600; margin-bottom: 8px; }
+
+.runRow { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--color-ember); animation: pulse 1.4s infinite; flex: none; }
+.pulseIdle { background: #999; animation: none; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+
+.card {
+  background: #fffdf7;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+}
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 0.78rem; }
+.kvK { color: var(--color-text-dim); }
+
+.empty { font-size: 0.76rem; font-style: italic; color: var(--color-text-dim); }
+
+@media (min-width: 1400px) {
+  .drawerClose { display: none; }
+}

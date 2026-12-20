@@ -67,3 +67,7 @@
     white-space: nowrap;
   }
 }
+
+@media (min-width: 1400px) {
+  .rail { display: none; } /* SideRail docks instead (D5) */
+}

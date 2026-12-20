@@ -5,6 +5,8 @@ import styles from './MessageList.module.css';
 
 export interface MessageListProps {
   messages: TranscriptMessage[];
+  /** Hover "pin to margin" (D5 margin notes). Absent = button not shown. */
+  onPin?: (message: TranscriptMessage) => void;
 }
 
 /**
@@ -49,7 +51,7 @@ function initials(author: string | null): string {
  * anything unexpected degrades to the neutral (user) rendering rather than
  * crashing — the endpoint is the filter authority.
  */
-export function MessageList({ messages }: MessageListProps) {
+export function MessageList({ messages, onPin }: MessageListProps) {
   if (messages.length === 0) {
     return (
       <p className={styles.empty} role="status">
@@ -120,6 +122,17 @@ export function MessageList({ messages }: MessageListProps) {
             key={message.seq}
             className={[styles.row, isAgent ? styles.agentRow : styles.userRow].join(' ')}
           >
+            {onPin && message.content && (
+              <button
+                type="button"
+                className={styles.pinAct}
+                title="Pin to margin"
+                aria-label={`Pin this ${isAgent ? 'response' : 'message'} to the margin`}
+                onClick={() => onPin(message)}
+              >
+                ✎ pin
+              </button>
+            )}
             <span
               className={[styles.avatar, isAgent ? styles.avatarAgent : styles.avatarUser].join(
                 ' '

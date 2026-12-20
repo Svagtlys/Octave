@@ -1,0 +1,69 @@
+/* SideRail: pinned pages + Now, docked on the right at ≥1400px (D5).
+ * Replaces the floating RibbonRail + StickiesLayer on wide screens. */
+.rail {
+  display: none;
+  width: 210px;
+  flex: none;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 20px 4px;
+  overflow-y: auto;
+  border-left: 1px solid var(--color-border);
+  background: #f3ecdd;
+}
+
+@media (min-width: 1400px) {
+  .rail { display: flex; }
+}
+
+.sect { font-size: 0.62rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--color-text-dim); font-weight: 600; }
+
+.tab {
+  display: block;
+  width: 100%;
+  background: #fffdf7;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 3px;
+  padding: 9px 11px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.tab:hover { transform: translateX(-3px); box-shadow: -3px 3px 0 rgba(35, 32, 28, 0.12); }
+.tabNo { border-left-color: #a8a294; }
+
+.tabName { font-size: 0.82rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.tabNote { font-size: 0.68rem; font-style: italic; color: var(--color-text-dim); }
+
+.sticky {
+  position: relative;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px 20px;
+  background: #fdf2cf;
+  border: 1px solid rgba(35, 32, 28, 0.14);
+  box-shadow: 0 2px 4px rgba(35, 32, 28, 0.14);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.stickyGreen { background: #e4eed6; }
+.stickyBlue { background: #dbe8ee; }
+
+.x {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 0.72rem;
+  color: rgba(35, 32, 28, 0.5);
+  padding: 2px 4px;
+}
+.x:hover { color: var(--color-danger); }
+
+.empty { font-size: 0.72rem; font-style: italic; color: var(--color-text-dim); }

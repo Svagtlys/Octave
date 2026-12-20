@@ -1,0 +1,88 @@
+/* MarginNotesPanel: the reading margin (D5). In-flow column at ≥1760px;
+ * an overlay sheet (drawer) below that. */
+.panel {
+  width: clamp(240px, 20vw, 420px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px;
+  background: transparent;
+}
+
+/* drawer behavior (<1760): fixed overlay from the left */
+@media (max-width: 1759px) {
+  .panel {
+    position: fixed;
+    left: 0;
+    top: 0;
+    height: 100vh;
+    z-index: 60;
+    background: var(--color-panel);
+    border-right: 1px solid var(--color-border);
+    box-shadow: 8px 0 24px rgba(35, 32, 28, 0.18);
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+  }
+  .panelOpen { transform: none; }
+}
+
+@media (min-width: 1760px) {
+  .handle { display: none; }
+}
+
+.sect { font-size: 0.62rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--color-text-dim); font-weight: 600; margin-bottom: 10px; }
+
+.note {
+  border-bottom: 1px dotted var(--color-border);
+  padding: 10px 2px;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.notePin { border-left: 2px solid var(--color-accent); padding-left: 10px; }
+.noteMeta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 0.68rem; color: var(--color-text-dim); }
+
+.citeBtn {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 0.68rem;
+  color: var(--color-accent);
+  cursor: pointer;
+  padding: 0;
+}
+.citeBtn:hover { text-decoration: underline; }
+.cited { color: var(--color-ember); font-weight: 600; }
+
+.delBtn { margin-left: auto; border: 0; background: none; cursor: pointer; color: rgba(35, 32, 28, 0.4); font-size: 0.7rem; }
+.delBtn:hover { color: var(--color-danger); }
+
+.addRow { display: flex; gap: 6px; margin-top: 12px; }
+.addInput {
+  flex: 1;
+  border: 1px dashed var(--color-border);
+  background: transparent;
+  border-radius: 3px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  color: inherit;
+}
+.addBtn {
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+  border-radius: 3px;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.addBtn:disabled { opacity: 0.4; cursor: default; }
+
+.empty { font-size: 0.76rem; font-style: italic; color: var(--color-text-dim); }
+
+@media (min-width: 1760px) {
+  .drawerClose { display: none; } /* docked: no drawer to close */
+}

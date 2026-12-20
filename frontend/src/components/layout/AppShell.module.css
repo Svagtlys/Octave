@@ -28,3 +28,18 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
+
+/* D5 desktop: make room for the 52px spine strip; the chat page uses the
+   extra canvas (wide max), non-chat pages stay centered at 680 via their
+   own inner widths. */
+@media (min-width: 1024px) {
+  .pageColumn {
+    margin-left: 52px;
+    max-width: min(1560px, calc(100vw - 52px));
+  }
+}
+
+/* ≥1400: SideRail (docked) replaces the floating ribbon + sticky layer */
+@media (min-width: 1400px) {
+  :global(body) .hideWide { display: none; }
+}

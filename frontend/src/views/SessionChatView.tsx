@@ -16,6 +16,14 @@ import {
   type PiTurnState,
 } from '../lib/chat/piTranscript';
 import { MessageList } from '../components/chat/MessageList';
+import {
+  composeWithCitations,
+  createMargin,
+  type MarginNoteT,
+} from '../lib/api/margins';
+import MarginNotesPanel from '../components/chat/MarginNotesPanel';
+import ContextDock from '../components/chat/ContextDock';
+import SideRail from '../components/layout/SideRail';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { PiDialog } from '../components/chat/PiDialog';
@@ -321,10 +329,51 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     }
   }, [status, loadLatest]);
 
+  // D5 desktop chrome: margin notes + ref tray + drawers (edge tabs below
+  // the docking breakpoints; panels are in-flow above them via CSS).
+  const [marginRefs, setMarginRefs] = useState<MarginNoteT[]>([]);
+  const [marginOpen, setMarginOpen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(false);
+  // Only mount the docked panels when their breakpoint is active, so
+  // narrow viewports (and jsdom) don't carry duplicate page chrome.
+  const [wide, setWide] = useState(() =>
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1400px)').matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1400px)');
+    const onChange = (e: MediaQueryListEvent) => setWide(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const toggleCite = useCallback((note: MarginNoteT) => {
+    setMarginRefs((prev) =>
+      prev.some((r) => r.id === note.id)
+        ? prev.filter((r) => r.id !== note.id)
+        : [...prev, note]
+    );
+  }, []);
+
+  const handlePinToMargin = useCallback(
+    (m: TranscriptMessage) => {
+      if (!m.content) return;
+      createMargin(sessionId, m.content, 'pin', m.seq)
+        .then((row) => setMarginRefs((prev) => (prev.some((r) => r.id === row.id) ? prev : [...prev, row])))
+        .catch(() => undefined);
+      setMarginOpen(true);
+    },
+    [sessionId]
+  );
+
   const handleSend = useCallback(
-    (text: string, images: ImageAttachment[] = []) => {
+    (rawText: string, images: ImageAttachment[] = []) => {
       setError(null);
+      const text = composeWithCitations(marginRefs, rawText);
       sendUserMessage(text, images);
+      setMarginRefs([]);
       setProvisional(EMPTY_PROVISIONAL);
       piTurnRef.current = { ...EMPTY_PI_TURN, harness: piTurnRef.current.harness };
       setPiTurn(piTurnRef.current);
@@ -346,7 +395,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         ]);
       }
     },
-    [sendUserMessage, piMode, applyMessages]
+    [sendUserMessage, piMode, applyMessages, marginRefs]
   );
 
   // Page header data (Notebook UI): the summary carries title/notebook/pin;
@@ -411,8 +460,25 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     [sessionId, conversations]
   );
 
+  const pinnedPages = conversations.sessions.filter((c) => c.pinned);
+
   return (
     <div className={styles.layout}>
+      <button
+        type="button"
+        className={styles.edgeTabMargin}
+        aria-label="Open margin"
+        onClick={() => setMarginOpen(true)}
+      >
+        ✎ margin
+      </button>
+      <MarginNotesPanel
+        sessionId={sessionId}
+        open={marginOpen}
+        onClose={() => setMarginOpen(false)}
+        citedIds={new Set(marginRefs.map((r) => r.id))}
+        onToggleCite={toggleCite}
+      />
       <div className={styles.chatColumn}>
         <header className={styles.pageHeader}>
           <button
@@ -491,7 +557,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 {piTurn.compactionNote}
               </p>
             )}
-            <MessageList messages={messages} />
+            <MessageList messages={messages} onPin={handlePinToMargin} />
             {awaitingReply &&
               !provisional.thinking &&
               !provisional.text &&
@@ -555,6 +621,22 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                   <span className={styles.hostHint}>Pick before the first message</span>
                 </div>
               )}
+              {marginRefs.length > 0 && (
+                <div className={styles.refTray} aria-label="Citing from the margin">
+                  {marginRefs.map((r) => (
+                    <span key={r.id} className={styles.refChip}>
+                      ❝ {r.body.slice(0, 46)}
+                      <button
+                        type="button"
+                        aria-label="Stop citing"
+                        onClick={() => toggleCite(r)}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className={styles.composerRow}>
                 {piMode && awaitingReply && (
                   <Button variant="ghost" size="sm" onClick={() => sendPiAbort()}>
@@ -578,6 +660,26 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
           </>
         )}
       </div>
+      <button
+        type="button"
+        className={styles.edgeTabDock}
+        aria-label="Open page context"
+        onClick={() => setDockOpen(true)}
+      >
+        ⋯ page
+      </button>
+      {(wide || dockOpen) && (
+        <>
+          <ContextDock
+            session={summary}
+            running={awaitingReply}
+            connected={status === 'open'}
+            open={dockOpen}
+            onClose={() => setDockOpen(false)}
+          />
+          <SideRail pinnedPages={pinnedPages} />
+        </>
+      )}
     </div>
   );
 }

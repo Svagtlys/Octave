@@ -1,6 +1,7 @@
 import { Outlet } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import RibbonRail from './RibbonRail';
+import SpineNav from './SpineNav';
 import StickiesLayer from './StickiesLayer';
 import TopBar from './TopBar';
 import styles from './AppShell.module.css';
@@ -16,7 +17,9 @@ export default function AppShell({ children }: { children?: ReactNode }) {
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
+      <SpineNav />
       <RibbonRail />
+      {/* SideRail is composed inside SessionChatView (page-scoped). */}
       <div className={styles.pageColumn}>
         <TopBar />
         <main id="main-content" className={styles.content}>

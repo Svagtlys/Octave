@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import type { SessionSummary } from '../../lib/api/sessions';
+import { dismissSticky, fetchStickies, type Sticky } from '../../lib/api/stickies';
+import styles from './SideRail.module.css';
+
+/**
+ * The docked right rail (D5): pinned pages as card-tabs + the Now layer.
+ * Rendered next to the page column at ≥1400px (CSS-gated); the floating
+ * RibbonRail/StickiesLayer cover smaller screens.
+ */
+export default function SideRail({ pinnedPages }: { pinnedPages: SessionSummary[] }) {
+  const [stickies, setStickies] = useState<Sticky[]>([]);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    fetchStickies().then((all) => setStickies(all.slice(0, 8))).catch(() => setStickies([]));
+  }, []);
+
+  return (
+    <aside className={styles.rail} aria-label="Pinned pages and Now">
+      <div className={styles.sect}>Pinned</div>
+      {pinnedPages.length === 0 && <p className={styles.empty}>Nothing pinned — ☆ on a page.</p>}
+      {pinnedPages.slice(0, 4).map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          className={`${styles.tab} ${styles.tabNo}`}
+          onClick={() =>
+            void navigate({ to: '/sessions/$sessionId', params: { sessionId: p.id } })
+          }
+        >
+          <span className={styles.tabName}>{p.title ?? 'Untitled'}</span>
+          <span className={styles.tabNote}>opened {relativeTime(p.last_activity)}</span>
+        </button>
+      ))}
+
+      <div className={styles.sect}>Now</div>
+      {stickies.length === 0 && <p className={styles.empty}>Quiet right now.</p>}
+      {stickies.map((s, i) => (
+        <div
+          key={s.id}
+          className={`${styles.sticky} ${i % 3 === 1 ? styles.stickyGreen : i % 3 === 2 ? styles.stickyBlue : ''}`}
+        >
+          {s.body}
+          <button
+            type="button"
+            className={styles.x}
+            aria-label="Dismiss note"
+            onClick={() => {
+              setStickies((prev) => prev.filter((x) => x.id !== s.id));
+              void dismissSticky(s.id).catch(() => undefined);
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+    </aside>
+  );
+}
+
+function relativeTime(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(ms)) return '?';
+  const mins = Math.floor(ms / 60000);
+  if (mins < 60) return `${Math.max(mins, 1)}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}

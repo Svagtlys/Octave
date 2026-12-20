@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import uuid
 from collections import deque
 from collections.abc import Callable
 from typing import Any
@@ -66,6 +67,7 @@ class DeviceConnection:
         self._on_exit: ExitCallback = lambda rc: None
         self._ready: asyncio.Future[None] | None = None
         self._send_lock = asyncio.Lock()
+        self._file_waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
     def set_callbacks(self, *, on_line: LineCallback, on_exit: ExitCallback) -> None:
         self._on_line = on_line
@@ -106,6 +108,29 @@ class DeviceConnection:
             except DeviceOffline:
                 pass
 
+    async def request_files(
+        self, frame: dict[str, Any], *, timeout: float = 60.0
+    ) -> dict[str, Any]:
+        """Send a ``_host_files`` op on the live control channel and
+        await its matching ``_host_files_resp`` (ADR 0006 M0). Works
+        while idle — no pi involved. Raises DeviceOffline when the link
+        dies before the answer."""
+        req_id = frame.get("req") or uuid.uuid4().hex
+        frame = {"type": "_host_files", "req": req_id, **frame}
+        fut: asyncio.Future[dict[str, Any]] = (
+            asyncio.get_running_loop().create_future()
+        )
+        self._file_waiters[req_id] = fut
+        try:
+            await self.send(frame)
+            return await asyncio.wait_for(fut, timeout=timeout)
+        except TimeoutError as exc:
+            raise DeviceOffline(
+                f"device {self.runner_name} did not answer the file request"
+            ) from exc
+        finally:
+            self._file_waiters.pop(req_id, None)
+
     def dispatch(self, text: str) -> None:
         """One inbound frame from the device (endpoint read loop)."""
         import json
@@ -116,7 +141,11 @@ class DeviceConnection:
             self._on_line(text)  # not JSON: pi protocol line
             return
         ctype = rec.get("type") if isinstance(rec, dict) else None
-        if ctype == "_host_ready":
+        if ctype == "_host_files_resp":
+            fut = self._file_waiters.get(str(rec.get("req", "")))
+            if fut is not None and not fut.done():
+                fut.set_result(rec)
+        elif ctype == "_host_ready":
             self.pid = rec.get("pid")
             self.state = "active"
             if self._ready is not None and not self._ready.done():
@@ -147,6 +176,12 @@ class DeviceConnection:
                 DeviceOffline(f"device {self.runner_name} vanished")
             )
         self._ready = None
+        for fut in list(self._file_waiters.values()):
+            if not fut.done():
+                fut.set_exception(
+                    DeviceOffline(f"device {self.runner_name} vanished")
+                )
+        self._file_waiters.clear()
         if was_live:
             self._on_exit(code)
 

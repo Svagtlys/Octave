@@ -64,14 +64,22 @@ Sheet-music variants (G/H) shelved. Three phases, sequential; commit per phase-s
 - [x] Runbook: docs/DEPLOY.md (CA placement, model picking, troubleshooting).
 - [ ] Actual deploy to thought: next step (needs repo/image on thought).
 
-## Phase 3 — Multi-user (owner creates users)
-- Backend HTTP surface already exists: POST /auth/users, GET /auth/users, PATCH role/status
-  (owner-only, last-owner guard). Verify + fill gaps: password reset (add PATCH password),
-  "first login must change password" (skip — homelab), per-user resource scoping audit
-  (sessions/devices already owner-scoped? audit notebook/sticky scoping).
-- Frontend: Appendix → Household section (list users, add user w/ password, deactivate/reactivate).
-- Trust model (from AGENTS): view-scoping, not isolation; sessions/notebooks per user,
-  inference config is shared (global) — document.
+## Phase 3 — Multi-user ✅ (2026-12-21)
+- [x] Scoping audit: notebooks user-scoped (`list_for_user`), stickies 404-not-403 cross-user,
+      margins via session access, deactivation revokes all auth_sessions. Solid — no gaps found.
+- [x] Gap filled: `PATCH /auth/users/{id}/password` — owner-initiated reset (hasher path,
+      revokes the member's sessions instantly; 403 non-owner, 404 unknown).
+- [x] Frontend: Appendix → Household already shipped with E³ (list/add/deactivate/reactivate);
+      added inline "reset pw" per member.
+- [x] First-login: no forced password-change flow exists (trust model) — nothing to skip.
+
+## Deployed to thought ✅ (2026-12-21)
+Repo shipped via `git archive` → `thought:~/octave` (the `/srv` path is root-owned);
+`OCTAVE_PORT=8100` (8000 taken); build + up via compose. A prior attempt had already
+bootstrapped owner `momo` with inference → `http://192.168.0.51:13305/api/v1` (direct,
+bypasses Caddy) and the Chat recipe default — volumes reused, data intact. Verified on
+the rig: pi spawns in-container, 22 models discovered (throwaway token, deleted after).
+URL: `http://192.168.0.51:8100`. NOTE: overwrote `~/octave/.env` with `OCTAVE_PORT=8100`.
 
 ## Definition of done
 All tests green both suites; container boots and serves the new UI from a single image;

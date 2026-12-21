@@ -28,7 +28,7 @@ from octave.auth.deps import (
     get_current_user,
     require_owner,
 )
-from octave.auth.errors import AuthError, http_status_of
+from octave.auth.errors import AuthError, UserNotFound, http_status_of
 from octave.auth.service import AuthService
 from octave.auth.store import AuthStore
 from octave.db.deps import get_db_session
@@ -101,6 +101,10 @@ class _Bootstrap(_CreateUser):
 class _PatchUser(BaseModel):
     role: UserRole | None = None
     status: UserStatus | None = None
+
+
+class _ResetPassword(BaseModel):
+    password: str = Field(min_length=1)
 
 
 def _identity(user: User) -> dict[str, str]:
@@ -238,3 +242,20 @@ async def patch_user(
     user = await AuthStore(session).get_user_by_id(user_id)
     assert user is not None
     return _identity(user)
+
+
+@router.patch("/users/{user_id}/password", status_code=204)
+async def reset_user_password(
+    user_id: str,
+    body: _ResetPassword,
+    _owner: Annotated[User, Depends(require_owner)],
+    session: AsyncSession = Depends(get_db_session),
+    service: AuthService = Depends(get_auth_service),
+) -> None:
+    """Owner-initiated password reset. Logs the target out everywhere;
+    404 mirrors the service's UserNotFound (no existence leak)."""
+    try:
+        await service.admin_set_password(user_id, body.password)
+    except UserNotFound as exc:
+        raise HTTPException(status_code=404, detail="user not found") from exc
+    await session.commit()

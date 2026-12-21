@@ -31,3 +31,9 @@ export async function setUserStatus(
     status,
   });
 }
+
+// Owner-initiated reset: sets a new password and logs the member out
+// everywhere (backend revokes their sessions).
+export async function resetUserPassword(userId: string, password: string): Promise<void> {
+  await patch<void>(`/api/auth/users/${encodeURIComponent(userId)}/password`, { password });
+}

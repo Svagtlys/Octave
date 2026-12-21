@@ -346,3 +346,60 @@ def test_every_non_public_route_requires_identity() -> None:
         if not _depends_on_current_user(dependant):
             offenders.append(path)
     assert offenders == []
+
+
+# -- owner password reset (Phase 3) -----------------------------------------
+
+async def _make_user(client: AsyncClient, username: str, password: str) -> str:
+    r = await client.post(
+        "/api/auth/users",
+        json={"username": username, "password": password, "display_name": username.title()},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_owner_reset_password_revokes_sessions(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as owner:
+        await _bootstrap(owner)
+        uid = await _make_user(owner, "carol", "first-pass")
+
+        async with await _client(app) as carol:
+            r = await carol.post("/api/auth/login", json={"username": "carol", "password": "first-pass"})
+            assert r.status_code == 200
+            carol_cookie = r.cookies.get("octave_session")
+            assert carol_cookie
+
+            r = await owner.patch(f"/api/auth/users/{uid}/password", json={"password": "second-pass"})
+            assert r.status_code == 204, r.text
+
+            # carol's old session is dead instantly
+            r = await carol.get("/api/auth/me")
+            assert r.status_code == 401
+
+            # old password rejected, new one accepted
+            r = await carol.post("/api/auth/login", json={"username": "carol", "password": "first-pass"})
+            assert r.status_code == 401
+            r = await carol.post("/api/auth/login", json={"username": "carol", "password": "second-pass"})
+            assert r.status_code == 200
+
+
+async def test_password_reset_requires_owner(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as owner:
+        await _bootstrap(owner)
+        uid = await _make_user(owner, "dave", "dave-pass")
+
+    async with await _client(app) as dave:
+        await dave.post("/api/auth/login", json={"username": "dave", "password": "dave-pass"})
+        r = await dave.patch(f"/api/auth/users/{uid}/password", json={"password": "sneaky"})
+        assert r.status_code == 403
+
+
+async def test_password_reset_unknown_user_404(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as owner:
+        await _bootstrap(owner)
+        r = await owner.patch("/api/auth/users/ghost/password", json={"password": "x"})
+        assert r.status_code == 404

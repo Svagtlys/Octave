@@ -8,6 +8,7 @@ import { useAuth } from '../lib/auth/useAuth';
 import {
   createUser,
   fetchUsers,
+  resetUserPassword,
   setUserStatus,
   type HouseholdUser,
 } from '../lib/api/users';
@@ -102,6 +103,11 @@ function Household() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ username: '', display_name: '', password: '' });
   const [busy, setBusy] = useState(false);
+  // Owner password reset: which user the inline form is open for, and a
+  // brief success flash (their sessions die with the reset).
+  const [resetFor, setResetFor] = useState<string | null>(null);
+  const [newPw, setNewPw] = useState('');
+  const [flash, setFlash] = useState<string | null>(null);
 
   const load = useCallback(() => {
     fetchUsers()
@@ -141,11 +147,29 @@ function Household() {
     [load],
   );
 
+  const doReset = useCallback(
+    async (u: HouseholdUser) => {
+      setBusy(true);
+      try {
+        await resetUserPassword(u.id, newPw);
+        setResetFor(null);
+        setNewPw('');
+        setFlash(`Password reset for @${u.username} — they are logged out everywhere.`);
+      } catch {
+        setError('The password reset failed.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [newPw],
+  );
+
   return (
     <section className={styles.section}>
       <h2 className={styles.sectionHead}>Household</h2>
       {users === null && !error && <p className={styles.fine}>…</p>}
       {error && <p className={styles.errorRow} role="alert">{error}</p>}
+      {flash && <p className={styles.fine}>{flash}</p>}
       {users?.map((u) => (
         <div key={u.id} className={styles.row}>
           <span className={styles.rowKey}>{u.display_name}</span>
@@ -155,14 +179,55 @@ function Household() {
           </span>
           <span className={styles.leaders} />
           {u.role !== 'owner' && (
-            <button
-              type="button"
-              className={styles.rowAction}
-              disabled={busy}
-              onClick={() => void toggle(u)}
-            >
-              {u.status === 'active' ? 'deactivate' : 'reactivate'}
-            </button>
+            <>
+              <button
+                type="button"
+                className={styles.rowAction}
+                disabled={busy}
+                onClick={() => void toggle(u)}
+              >
+                {u.status === 'active' ? 'deactivate' : 'reactivate'}
+              </button>{' '}
+              {resetFor === u.id ? (
+                <>
+                  <input
+                    autoFocus
+                    className={styles.input}
+                    type="password"
+                    placeholder="new password"
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && newPw && void doReset(u)}
+                  />{' '}
+                  <button
+                    type="button"
+                    className={styles.rowAction}
+                    disabled={busy || !newPw}
+                    onClick={() => void doReset(u)}
+                  >
+                    set
+                  </button>{' '}
+                  <button
+                    type="button"
+                    className={styles.linkish}
+                    onClick={() => setResetFor(null)}
+                  >
+                    cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.linkish}
+                  onClick={() => {
+                    setFlash(null);
+                    setResetFor(u.id);
+                  }}
+                >
+                  reset pw
+                </button>
+              )}
+            </>
           )}
         </div>
       ))}

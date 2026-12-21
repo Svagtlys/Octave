@@ -183,6 +183,17 @@ class AuthService:
         await self._store.set_password_hash(user, self._hasher.hash(password))
         return user
 
+    async def admin_set_password(self, user_id: str, password: str) -> None:
+        """Owner-initiated password reset: sets the credential and logs the
+        user out everywhere (their tokens are deleted). Reactivates nothing
+        — a reset on a deactivated account is allowed but does not
+        re-enable it."""
+        user = await self._store.get_user_by_id(user_id)
+        if user is None:
+            raise UserNotFound(user_id)
+        await self._store.set_password_hash(user, self._hasher.hash(password))
+        await self._store.delete_sessions_for_user(user_id)
+
     async def reactivate_user(self, user_id: str) -> None:
         """Restore a deactivated account. Data was deliberately preserved at
         deactivation (spec) so this is a status flip; no sessions are

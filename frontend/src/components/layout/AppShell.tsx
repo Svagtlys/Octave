@@ -40,24 +40,32 @@ function Desk({ children }: { children?: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const sessionId = sessionIdFromPath(path);
   const wide = useMedia('(min-width: 1460px)');
-  const { marginOpen, setMarginOpen, dockOpen, setDockOpen } = useShellChrome();
+  const {
+    marginOpen,
+    setMarginOpen,
+    dockOpen,
+    setDockOpen,
+    focus,
+    setFocus,
+    focusReason,
+  } = useShellChrome();
 
   return (
-    <div className={styles.desk}>
+    <div className={[styles.desk, focus ? styles.focus : ''].filter(Boolean).join(' ')}>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      <SpineNav />
-      <RibbonRail />
+      {!focus && <SpineNav />}
+      {!focus && <RibbonRail />}
 
-      {(wide || marginOpen) && (
+      {!focus && (wide || marginOpen) && (
         <MarginNotesPanel
           sessionId={sessionId}
           open={marginOpen}
           onClose={() => setMarginOpen(false)}
         />
       )}
-      {!wide && sessionId && (
+      {!focus && !wide && sessionId && (
         <button
           type="button"
           className={styles.edgeTabMargin}
@@ -75,14 +83,14 @@ function Desk({ children }: { children?: ReactNode }) {
         </main>
       </div>
 
-      {sessionId && (wide || dockOpen) && (
+      {!focus && sessionId && (wide || dockOpen) && (
         <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
       )}
       {/* The dock slot is reserved on every wide page (same width the
           ContextDock occupies on chat) so the middle column is pixel-
           identical everywhere. Must match ContextDock.module.css .panel. */}
-      {wide && !sessionId && <div className={styles.dockSlot} aria-hidden="true" />}
-      {sessionId && !wide && (
+      {!focus && wide && !sessionId && <div className={styles.dockSlot} aria-hidden="true" />}
+      {!focus && sessionId && !wide && (
         <button
           type="button"
           className={styles.edgeTabDock}
@@ -93,8 +101,22 @@ function Desk({ children }: { children?: ReactNode }) {
         </button>
       )}
 
-      {wide && <SideRail />}
-      <StickiesLayer />
+      {!focus && wide && <SideRail />}
+      {!focus && <StickiesLayer />}
+
+      {/* Focus chip: always reachable, always escapable — the model may
+          ask for focus, only the user can hold or release it. */}
+      <button
+        type="button"
+        className={[styles.focusChip, focus ? styles.focusChipOn : ''].filter(Boolean).join(' ')}
+        onClick={() => setFocus(!focus)}
+        title={focus ? 'Leave focus mode (Esc)' : 'Focus mode (f) — hide the furniture'}
+      >
+        {focus ? '✕ focus' : '⌗'}
+      </button>
+      {focus && focusReason && (
+        <div className={styles.focusHint}>the model asked to focus: {focusReason}</div>
+      )}
     </div>
   );
 }

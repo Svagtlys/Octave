@@ -116,6 +116,11 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       .then((page) => {
         if (requestRef.current !== requestId) return;
         applyMessages(() => page.items);
+        // Focus triggers only apply to events after the page we load —
+        // reopening an old chat must not resurrect yesterday's focus.
+        // (Assignment, not max: this replaces the transcript, and the
+        // ref must follow session switches.)
+        lastFocusSeqRef.current = page.items.at(-1)?.seq ?? 0;
         setPrevCursor(page.prev_cursor);
         setState('ready');
       })
@@ -285,7 +290,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
             kind: frame.kind,
             author: frame.author,
             content: frame.content,
-            ...(frame.kind === 'tool_result'
+            ...(frame.kind === 'tool_result' || frame.kind === 'tool_call'
               ? {
                   call_id: frame.call_id,
                   server_id: frame.server_id,
@@ -329,6 +334,75 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // D5: the margin panel itself lives in the AppShell (all routes); this
   // view keeps the composer ref tray and the page-context drawer.
   const chrome = useShellChrome();
+
+  // Focus-mode trigger: the model may call the set_focus_mode MCP tool;
+  // its tool_call row lands in the transcript like any other. Obey the
+  // request — the user keeps the veto (chip, f, Esc, and any manual
+  // toggle outrank later model calls just as easily).
+  const lastFocusSeqRef = useRef(0);
+  // Focus trigger, path A: committed transcript frames (the server echoes
+  // tool rows as typed events; tool fields now ride both kinds). Rows at
+  // load are seeded away in loadLatest, so only fresh calls trigger.
+  useEffect(() => {
+    for (const m of messages) {
+      if (
+        m.kind === 'tool_call' &&
+        m.seq > lastFocusSeqRef.current &&
+        (m.tool ?? m.exposed_tool ?? '').endsWith('set_focus_mode')
+      ) {
+        lastFocusSeqRef.current = m.seq;
+        let on = true;
+        let reason: string | undefined;
+        try {
+          const args = JSON.parse(m.arguments ?? '{}') as {
+            on?: boolean;
+            reason?: string;
+          };
+          on = args.on !== false;
+          reason = typeof args.reason === 'string' ? args.reason.slice(0, 200) : undefined;
+        } catch {
+          /* malformed args: treat as focus-on, no reason */
+        }
+        chrome.setFocus(on, reason);
+      }
+    }
+  }, [messages, chrome]);
+  // Focus trigger, path B: provisional cards during a live turn (name at
+  // start, args streamed, done at result). Dedup'd per call_id so the
+  // two paths cannot double-toggle.  (setFocus is idempotent anyway.)
+  // Focus trigger: the model's set_focus_mode tool. During a live turn,
+  // tool activity surfaces as provisional cards (name at start, args
+  // streamed, done at result) — those are the signal; committed
+  // transcript rows only settle later.
+  // Focus trigger, path B: pi-mode live turns — tool cards live in the
+  // pi-turn reducer state (never as transcript rows until ingest
+  // settles, and settled turns re-render from the server). Dedup'd per
+  // call_id; setFocus is idempotent anyway.
+  const handledFocusCalls = useRef(new Set<string>());
+  useEffect(() => {
+    for (const card of piTurn.cards) {
+      if (
+        card.done &&
+        card.name.endsWith('set_focus_mode') &&
+        !handledFocusCalls.current.has(card.callId)
+      ) {
+        handledFocusCalls.current.add(card.callId);
+        let on = true;
+        let reason: string | undefined;
+        try {
+          const args = JSON.parse(card.args || '{}') as {
+            on?: boolean;
+            reason?: string;
+          };
+          on = args.on !== false;
+          reason = typeof args.reason === 'string' ? args.reason.slice(0, 200) : undefined;
+        } catch {
+          /* malformed args: treat as focus-on, no reason */
+        }
+        chrome.setFocus(on, reason);
+      }
+    }
+  }, [piTurn, chrome]);
   const { cited: marginRefs, toggleCite, clearCites, bumpMargin, setMarginOpen, setPageRun } =
     chrome;
   // The shell's context dock can't see this view's socket — publish the

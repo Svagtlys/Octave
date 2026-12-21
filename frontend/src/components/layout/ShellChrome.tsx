@@ -2,7 +2,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -36,9 +38,36 @@ interface ShellChrome {
   jumpSeq: number | null;
   requestJump: (seq: number) => void;
   clearJump: () => void;
+  /** Focus mode: transcript only, chrome folded away (persisted). The
+   * model can request it via the set_focus_mode tool; the user always
+   * wins — manual toggle, Esc, and the chip. */
+  focus: boolean;
+  setFocus: (on: boolean, reason?: string) => void;
+  /** Why the model asked (shown in the chip), user-initiated = null. */
+  focusReason: string | null;
 }
 
 const ShellChromeCtx = createContext<ShellChrome | null>(null);
+
+const FOCUS_KEY = 'octave.focus';
+
+function initialFocus(): boolean {
+  try {
+    return localStorage.getItem(FOCUS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function isTypingTarget(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  return (
+    t.tagName === 'INPUT' ||
+    t.tagName === 'TEXTAREA' ||
+    t.tagName === 'SELECT' ||
+    t.isContentEditable
+  );
+}
 
 export function ShellChromeProvider({ children }: { children: ReactNode }) {
   const [cited, setCited] = useState<MarginNoteT[]>([]);
@@ -47,6 +76,44 @@ export function ShellChromeProvider({ children }: { children: ReactNode }) {
   const [dockOpen, setDockOpen] = useState(false);
   const [pageRun, setPageRunState] = useState<[boolean, boolean]>([false, false]);
   const [jumpSeq, setJumpSeq] = useState<number | null>(null);
+  const [focus, setFocusState] = useState<boolean>(initialFocus);
+  const [focusReason, setFocusReason] = useState<string | null>(null);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
+
+  const setFocus = useCallback((on: boolean, reason?: string) => {
+    setFocusState(on);
+    focusRef.current = on;
+    setFocusReason(on ? (reason ?? null) : null);
+    try {
+      if (on) localStorage.setItem(FOCUS_KEY, '1');
+      else localStorage.removeItem(FOCUS_KEY);
+    } catch {
+      /* private mode: session-only focus is fine */
+    }
+  }, []);
+
+  // Global keys: f toggles (never while typing), Esc leaves focus.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        // Only claim Esc while focused; panels keep it otherwise.
+        if (focusRef.current) setFocus(false);
+        return;
+      }
+      if (
+        e.key === 'f' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isTypingTarget(e.target)
+      ) {
+        setFocus(!focusRef.current);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setFocus]);
 
   const toggleCite = useCallback((note: MarginNoteT) => {
     setCited((prev) =>
@@ -80,8 +147,11 @@ export function ShellChromeProvider({ children }: { children: ReactNode }) {
       jumpSeq,
       requestJump: (seq: number) => setJumpSeq(seq),
       clearJump: () => setJumpSeq(null),
+      focus,
+      setFocus,
+      focusReason,
     }),
-    [cited, toggleCite, marginOpen, marginVersion, dockOpen, pageRun, setPageRun, jumpSeq]
+    [cited, toggleCite, marginOpen, marginVersion, dockOpen, pageRun, setPageRun, jumpSeq, focus, setFocus, focusReason]
   );
 
   return <ShellChromeCtx.Provider value={value}>{children}</ShellChromeCtx.Provider>;
@@ -107,6 +177,9 @@ export function useShellChrome(): ShellChrome {
       jumpSeq: null,
       requestJump: () => undefined,
       clearJump: () => undefined,
+      focus: false,
+      setFocus: () => undefined,
+      focusReason: null,
     };
   }
   return ctx;

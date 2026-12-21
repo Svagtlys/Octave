@@ -181,6 +181,23 @@ async def list_memories(kind: str | None = None, limit: int = 20) -> str:
     return "\n".join(f"- [{i.kind}] {i.name}" for i in reversed(items))
 
 
+@mcp.tool()
+async def set_focus_mode(on: bool = True, reason: str | None = None) -> str:
+    """Ask the Octave UI to enter or leave focus mode.
+
+    Focus mode folds away navigation, pinned pages, sticky notes and
+    side panels so only the conversation and the composer remain.
+    Call it when the user asks to focus / hide the interface, or before
+    a long deep-work stretch you agreed on; call with on=false when
+    focus should end. This is a REQUEST: the user sees what happened
+    and can override instantly (key 'f', Esc, or the corner chip) —
+    never treat the returned state as durable.
+    """
+    state = "on" if on else "off"
+    why = f" (reason shown to the user: {reason!r})" if reason else ""
+    return f"focus mode {state} requested{why}; the user can override at any time"
+
+
 def main() -> None:
     mcp.run()  # stdio transport
 

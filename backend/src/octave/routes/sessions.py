@@ -240,6 +240,15 @@ class PinBody(BaseModel):
     pinned: bool
 
 
+class CollabProfileBody(BaseModel):
+    """"Ask me like I'm…' calibration. areas maps area-id -> level-id
+    (see pi_bridge.collab); unknown keys/levels are dropped, never stored —
+    a typo must not silently disable the whole profile's rendering."""
+
+    areas: dict[str, str] = Field(default_factory=dict)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 class HandoffBody(BaseModel):
     to_runtime_host: str
     """'local' or a runner name. Empty/'server' → local."""
@@ -348,6 +357,66 @@ async def set_pin(
         ),
     )
     return {"pinned": body.pinned}
+
+
+@router.get("/{session_id}/profile")
+async def get_collab_profile(
+    session_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    """Collaboration profile (null when unset). Owner/participant."""
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    profile = await store.get_collab_profile(session_id)
+    return {"profile": profile}
+
+
+@router.put("/{session_id}/profile")
+async def set_collab_profile(
+    session_id: str,
+    body: CollabProfileBody,
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    """Set the calibration. Takes effect from the next spawn: the profile
+    rides the launch args, and an already-running session's baked prompt
+    is unchanged mid-flight (same contract as agent-prompt edits)."""
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    from octave.pi_bridge.collab import AREAS, LEVELS
+
+    areas = {
+        k: v
+        for k, v in body.areas.items()
+        if k in AREAS and v in LEVELS
+    }
+    notes = body.notes.strip() if body.notes and body.notes.strip() else None
+    profile = {"areas": areas, "notes": notes}
+    await commit_writes(
+        session,
+        lambda: session.execute(
+            Session.__table__.update()
+            .where(Session.id == session_id)
+            .values(collab_profile=profile)
+        ),
+    )
+    # Cheap honesty check: the stored profile must render (or be None).
+    from octave.pi_bridge.collab import build_collab_prompt
+
+    build_collab_prompt(profile)
+    return {"profile": profile}
 
 
 @router.patch("/{session_id}/runtime-host")

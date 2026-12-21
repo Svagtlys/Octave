@@ -92,6 +92,13 @@ class Session(Base):
     """Ribbon tab (Notebook UI): pinned pages hang off the page edge. The
     rail stays deliberately scarce — the UI caps what it renders."""
 
+    collab_profile: Mapped[dict | None] = mapped_column(JSON)
+    """Collaboration calibration ("ask me like I'm…"): per-area experience
+    levels + freeform notes. Rendered into the session's appended system
+    prompt at spawn (pi_bridge.collab) so the agent aims its questions and
+    explanations at the human who's actually there. NULL = unset; the chat
+    then runs on the house baseline alone."""
+
     title: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False

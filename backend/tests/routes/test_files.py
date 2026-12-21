@@ -16,7 +16,6 @@ from octave.auth.passwords import DummyHasher
 from octave.db._bootstrap import create_sqlite_engine
 from octave.db.models import Base, Participant, Session
 from octave.db.models.sessions import SessionParticipant
-from octave.db.session_store import SessionStore
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
 from octave.routes.files import router as files_router
@@ -128,7 +127,9 @@ async def test_foreign_session_404(env, tmp_path: Path) -> None:
         json={"username": "bob", "password": "pw", "display_name": "Bob"},
     )
     assert r.status_code == 201
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as bob:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as bob:
         await bob.post("/api/auth/login", json={"username": "bob", "password": "pw"})
         assert (
             await bob.post(
@@ -191,7 +192,6 @@ async def test_participant_may_read(env) -> None:
     )
     carol_id = r.json()["id"]
     async with factory() as db:
-        store = SessionStore(db)
         part = (
             await db.execute(
                 select(Participant.id).where(Participant.user_id == carol_id)
@@ -199,9 +199,11 @@ async def test_participant_may_read(env) -> None:
         ).scalar_one()
         db.add(SessionParticipant(session_id="s1", participant_id=part))
         await db.commit()
-    from httpx import ASGITransport as _T
-
-    async with AsyncClient(transport=_T(app=app), base_url="http://test") as carol:
-        await carol.post("/api/auth/login", json={"username": "carol", "password": "pw"})
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as carol:
+        await carol.post(
+            "/api/auth/login", json={"username": "carol", "password": "pw"}
+        )
         raw = await carol.get(f"/api/files/{fid}")
         assert raw.status_code == 200  # joined participant may view

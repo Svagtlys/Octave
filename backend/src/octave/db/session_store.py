@@ -303,6 +303,18 @@ class SessionStore:
             raise LookupError(f"session {session_id!r} not found")
         return str(row[0]), row[1]
 
+    async def get_collab_profile(self, session_id: str) -> dict | None:
+        """Collaboration profile for spawn injection (pi_bridge.collab).
+        NULL/unset -> None. Never raises on absence — a profile lookup
+        must never block a spawn; get_pi_runtime owns existence."""
+        row = (
+            await self._session.execute(
+                select(Session.collab_profile).where(Session.id == session_id)
+            )
+        ).first()
+        value = row[0] if row is not None else None
+        return value if isinstance(value, dict) else None
+
     async def set_pi_session(self, session_id: str, pi_session_id: str) -> None:
         """Record pi's session id after a re-ID (fork/new_session, P1-5).
         Bulk UPDATE; the caller owns the commit. Overwrites are allowed by

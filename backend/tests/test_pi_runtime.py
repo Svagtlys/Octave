@@ -82,6 +82,7 @@ class FakeStore:
     host = "local"
     pi_session_id: str | None = None
     owner = "alice"
+    collab_profile: dict | None = None
 
     def __init__(self, db) -> None:
         pass
@@ -91,6 +92,9 @@ class FakeStore:
 
     async def get_session_owner(self, session_id):
         return self.owner
+
+    async def get_collab_profile(self, session_id):
+        return self.collab_profile
 
 
 class _EmptyResult:
@@ -140,6 +144,7 @@ def make_runtime(renderer, monkeypatch):
     FakeStore.host = "local"
     FakeStore.pi_session_id = None
     FakeStore.owner = "alice"
+    FakeStore.collab_profile = None
     monkeypatch.setattr(runtime_module, "SessionStore", FakeStore)
 
     def _make() -> PiRuntime:
@@ -167,6 +172,20 @@ async def test_transport_for_local_builds_pinned_argv(make_runtime) -> None:
     assert "--session-id" in transport._cmd
     assert transport._cmd[transport._cmd.index("--session-id") + 1] == "sess-1"
     assert "PI_CODING_AGENT_DIR" in transport._env
+    # uncalibrated session: no append flag, default prompt untouched
+    assert "--append-system-prompt" not in transport._cmd
+
+
+async def test_transport_for_appends_collab_profile(make_runtime) -> None:
+    rt = make_runtime()
+    FakeStore.collab_profile = {"areas": {"code": "just-do-it"}, "notes": "no popups"}
+    transport = await rt._transport_for("sess-1")
+    cmd = transport._cmd
+    assert "--append-system-prompt" in cmd
+    text = cmd[cmd.index("--append-system-prompt") + 1]
+    assert "Collaboration profile" in text
+    assert "Code & technical" in text
+    assert "no popups" in text
 
 
 async def test_transport_for_honors_recorded_pi_id(make_runtime) -> None:

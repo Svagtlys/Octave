@@ -53,6 +53,7 @@ from octave.mcp.config_store import McpConfigStore, McpServerEntry, to_server_co
 from octave.mcp.errors import McpConfigError
 
 from .client import PiRpcClient, PiRpcError
+from .collab import build_collab_prompt
 from .config import PiRuntimeSettings
 from .context_render import (
     DEFAULT_SYSTEM_PROMPT,
@@ -303,6 +304,7 @@ class PiRuntime:
             store = SessionStore(db)
             host, pi_session_id = await store.get_pi_runtime(session_id)
             owner = await store.get_session_owner(session_id)
+            profile = await store.get_collab_profile(session_id)
             fleet_rows = await McpConfigStore(db).list_rows()
             runner = (
                 None if host == _LOCAL_HOST else await RunnerStore(db).get_by_name(host)
@@ -347,11 +349,21 @@ class PiRuntime:
         # works in a brand-new session. Budgeted + advisory: broken
         # ingest must never block chat.
         await self._ingest_safe(owner, paths)
+        # Collaboration profile ("ask me like I'm…"): rendered per spawn
+        # so editing the profile lands on the next turn after a restart.
+        # Only the local subprocess path (runner/device homes bake their
+        # own config; extending it there is the follow-up).
+        collab_text = build_collab_prompt(profile)
         plan = build_spawn_plan(
             pi_bin=self._settings.bin,
             pihome=paths,
             session_id=session_id,
             pi_session_id=pi_session_id,
+            extra_args=(
+                ("--append-system-prompt", collab_text)
+                if collab_text is not None and host == _LOCAL_HOST
+                else ()
+            ),
         )
         return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
 

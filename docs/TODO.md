@@ -289,12 +289,9 @@ that isn't (LLM-as-target automations) is called out honestly below.
 ### B. Gmail MCP, multiple accounts at once  — *MCP-shaped, one new bit*
 - [ ] Add a Gmail MCP server (`@mcpjs/gmail` / `gmail-mcp-server`
       family). Reads/sends/search across labels.
-- [ ] **Multiple accounts:** verify the existing MCP config supports N
-      instances of the *same* server type with distinct credentials
-      (per-account `gmail-work`, `gmail-personal` rows). If server identity
-      is currently keyed by command rather than a per-instance label, add
-      an instance-name column so two Gmail rows don't collide in the
-      registry. (This is the one small backend task in this section.)
+- [x] **Multiple accounts:** resolved by inspection — `mcp_servers.name` is
+      already UNIQUE and the registry keys by server row, so `gmail-work`
+      and `gmail-personal` are just two rows. No backend task needed.
 - [ ] OAuth token custody: tokens go in the requesting user's pi home
       (0600), mirroring the subscription-credential isolation that already
       exists — never global. Re-use the Appendix credential surface.
@@ -333,9 +330,15 @@ anyway, let the agent *run to completion on its own recommendations*
 instead of stopping for each "want me to do X?" This is an agent-control
 policy, and the riskiest item here — it's one bad auto-`rm -rf` from a
 bad day. Design for it explicitly rather than removing all the brakes.
-- [ ] **Auto-continue mode:** a per-session toggle where, when pi proposes
-      the next step, Octave accepts the *recommended* option and continues
-      without waiting — bounded, not infinite.
+- [x] **Calibration first (shipped 2026-12-22):** user redirected: start
+      with a per-session *profile* the agent aims at ("ask me like I'm…")
+      instead of an auto-accept engine. Landed: 6 areas × 4 levels
+      (just-do-it / working / teach-me / expert) + notes, stored on the
+      session, injected via `--append-system-prompt` at spawn — the
+      just-do-it level already delivers most of the felt need ("stop
+      asking me code questions I can't answer") with zero new runtime
+      machinery. The engine below remains the follow-up for full
+      unattended runs.
   - [ ] **Budget as the primary brake:** max turns / tokens / wall-clock /
         $ per run; hitting any cap pauses and surfaces to the user. This
         is the thing that makes "keep going" safe enough to turn on.

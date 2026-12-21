@@ -140,6 +140,6 @@
   color: var(--color-text);
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1460px) {
   .layer { display: none; } /* Now lives in SideRail (D5) */
 }

@@ -68,6 +68,6 @@
   }
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1460px) {
   .rail { display: none; } /* SideRail docks instead (D5) */
 }

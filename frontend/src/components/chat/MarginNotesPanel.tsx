@@ -58,6 +58,12 @@ export default function MarginNotesPanel({
 
   const citedIds = new Set(cited.map((r) => r.id));
 
+  // Not a page (ToC, notebook, appendix…): the column stands empty —
+  // furniture, not decoration. No header, no hints.
+  if (!sessionId) {
+    return <aside className={styles.panel} aria-hidden="true" />;
+  }
+
   return (
     <aside
       className={`${styles.panel} ${open ? styles.panelOpen : ''}`}
@@ -75,19 +81,14 @@ export default function MarginNotesPanel({
         </button>
       </div>
 
-      {!sessionId ? (
-        <p className={styles.empty}>
-          The margin belongs to a page — open one to pin answers or jot.
-        </p>
-      ) : (
-        <>
-          {notes.length === 0 && (
-            <p className={styles.empty}>
-              Pin answers you keep needing — hover a response.
-            </p>
-          )}
+      <>
+        {notes.length === 0 && (
+          <p className={styles.empty}>
+            Pin answers you keep needing — hover a response.
+          </p>
+        )}
 
-          {notes.map((n) => (
+        {notes.map((n) => (
             <div
               key={n.id}
               className={`${styles.note} ${n.kind === 'pin' ? styles.notePin : ''}`}
@@ -137,8 +138,7 @@ export default function MarginNotesPanel({
               +
             </button>
           </div>
-        </>
-      )}
+      </>
     </aside>
   );
 }

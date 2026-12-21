@@ -2,7 +2,7 @@
  * Replaces the floating RibbonRail + StickiesLayer on wide screens. */
 .rail {
   display: none;
-  width: 210px;
+  width: clamp(190px, 15vw, 230px);
   flex: none;
   flex-direction: column;
   gap: 14px;
@@ -12,7 +12,7 @@
   background: #f3ecdd;
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1460px) {
   .rail { display: flex; }
 }
 

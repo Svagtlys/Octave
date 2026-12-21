@@ -20,7 +20,6 @@ import {
   composeWithCitations,
   createMargin,
 } from '../lib/api/margins';
-import ContextDock from '../components/chat/ContextDock';
 import { useShellChrome } from '../components/layout/ShellChrome';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
@@ -330,8 +329,14 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // D5: the margin panel itself lives in the AppShell (all routes); this
   // view keeps the composer ref tray and the page-context drawer.
   const chrome = useShellChrome();
-  const { cited: marginRefs, toggleCite, clearCites, bumpMargin, setMarginOpen } = chrome;
-  const [dockOpen, setDockOpen] = useState(false);
+  const { cited: marginRefs, toggleCite, clearCites, bumpMargin, setMarginOpen, setPageRun } =
+    chrome;
+  // The shell's context dock can't see this view's socket — publish the
+  // run state up so it can show working/idle honestly.
+  useEffect(() => {
+    setPageRun(awaitingReply, status === 'open');
+  }, [awaitingReply, status, setPageRun]);
+
 
   const handlePinToMargin = useCallback(
     (m: TranscriptMessage) => {
@@ -619,23 +624,6 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
           </>
         )}
       </div>
-      <button
-        type="button"
-        className={styles.edgeTabDock}
-        aria-label="Open page context"
-        onClick={() => setDockOpen(true)}
-      >
-        ⋯ page
-      </button>
-      {dockOpen && (
-        <ContextDock
-          session={summary}
-          running={awaitingReply}
-          connected={status === 'open'}
-          open={dockOpen}
-          onClose={() => setDockOpen(false)}
-        />
-      )}
     </div>
   );
 }

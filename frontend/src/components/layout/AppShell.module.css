@@ -33,13 +33,13 @@
 
 /* Spine strip: the desk (not the page) pays for it, so the column stays
    centered in what's left of the viewport. */
-@media (min-width: 1024px) {
+@media (min-width: 960px) {
   .desk { padding-left: 52px; }
 }
 
 /* Three-column desk: [margin] [page] [rail]. The page column keeps a
    readable cap and floats centered between the furniture. */
-@media (min-width: 1400px) {
+@media (min-width: 1460px) {
   .desk { display: flex; align-items: stretch; }
   .pageColumn {
     flex: 1;
@@ -68,6 +68,24 @@
   border-radius: 4px 0 0 4px;
   box-shadow: 0 2px 6px rgba(35, 32, 28, 0.14);
 }
-@media (min-width: 1024px) {
+@media (min-width: 960px) {
   .edgeTabMargin { left: 52px; }
+}
+
+.edgeTabDock {
+  position: fixed;
+  right: 0;
+  top: 38%;
+  z-index: 55;
+  border: 1px solid var(--color-border);
+  background: #f6efe1;
+  color: #6b6152;
+  font-family: inherit;
+  font-size: 0.68rem;
+  padding: 10px 6px;
+  cursor: pointer;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.1em;
+  border-radius: 0 4px 4px 0;
+  box-shadow: 0 2px 6px rgba(35, 32, 28, 0.14);
 }

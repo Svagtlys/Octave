@@ -69,3 +69,11 @@ to a ShellChrome context; SessionChatView keeps only the ref tray + the
 page-context drawer (now a drawer at all widths). ChatInput wrapper fills
 its row; stickies never overlap the composer (bottom clamp on chat pages);
 spine inset moved from page margin to desk padding (column stays centered).
+
+**D5.2 (2026-12-21, user):** 1) non-chat pages: margin column is BARE
+(no header/hint — furniture). 2) spine hover actually widens now (was
+opacity-only). 3) context dock back as the desk's 4th column on chat
+pages (state published up via ShellChrome). 4) **100% = 150%**: html
+zoom applied pre-paint (localStorage `octave.uiZoom` to override, phone
+excluded); breakpoints re-read as physical px — desk row >=1460,
+spine >=960 (layout budget = physical / zoom).

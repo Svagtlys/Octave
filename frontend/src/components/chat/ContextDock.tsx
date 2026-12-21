@@ -1,40 +1,52 @@
-import type { SessionSummary } from '../../lib/api/sessions';
+import { useConversations } from '../../lib/api/useConversations';
+import { useShellChrome } from '../layout/ShellChrome';
 import styles from './ContextDock.module.css';
 
 /**
- * Context dock for one page (D5): live status of this run, where it
- * runs, and what it touches. Related-pages will land here when recall
- * is real — honest empty state until then.
+ * Context dock for one page (D5): live status of this run, where it runs,
+ * and what it touches. Mounted by the AppShell for chat routes only; the
+ * running/connected state is published by SessionChatView through the
+ * shell context (the dock outlives nothing it can see on its own).
+ * Related-pages will land here when recall is real — honest empty state.
  */
 export default function ContextDock({
-  session,
-  running,
-  connected,
+  sessionId,
   open,
   onClose,
 }: {
-  session: SessionSummary | undefined;
-  running: boolean;
-  connected: boolean;
+  sessionId: string;
+  /** Drawer state below the dock breakpoint (ignored when docked). */
   open: boolean;
   onClose: () => void;
 }) {
+  const { pageRun } = useShellChrome();
+  const conversations = useConversations();
+  const session = conversations.sessions.find((c) => c.id === sessionId);
+  const [running, connected] = pageRun;
+
   return (
-    <aside className={`${styles.panel} ${open ? styles.panelOpen : ''}`} aria-label="Page context">
+    <aside
+      className={`${styles.panel} ${open ? styles.panelOpen : ''}`}
+      aria-label="Page context"
+    >
       <div className={styles.sect}>
         This page{' '}
-        <button type="button" className={`${styles.empty} ${styles.drawerClose}`} onClick={onClose} aria-label="Close context">
+        <button
+          type="button"
+          className={`${styles.closeBtn} ${styles.drawerClose}`}
+          onClick={onClose}
+          aria-label="Close context"
+        >
           ✕
         </button>
       </div>
 
       <div className={styles.runRow}>
-        <span className={`${styles.pulse} ${running ? '' : styles.pulseIdle}`} aria-hidden="true" />
-        {!connected
-          ? 'reconnecting…'
-          : running
-            ? 'working'
-            : 'idle'}
+        <span
+          className={`${styles.pulse} ${running ? '' : styles.pulseIdle}`}
+          aria-hidden="true"
+        />
+        {!connected ? 'reconnecting…' : running ? 'working' : 'idle'}
       </div>
 
       <div className={styles.card}>

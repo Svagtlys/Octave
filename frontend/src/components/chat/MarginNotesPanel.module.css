@@ -1,7 +1,7 @@
 /* MarginNotesPanel: the reading margin (D5). In-flow column at ≥1400px;
  * an overlay sheet (drawer) below that. */
 .panel {
-  width: clamp(240px, 20vw, 420px);
+  width: clamp(220px, 18vw, 380px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -12,7 +12,7 @@
 }
 
 /* drawer behavior (<1400): fixed overlay from the left */
-@media (max-width: 1399px) {
+@media (max-width: 1459px) {
   .panel {
     position: fixed;
     left: 0;
@@ -81,6 +81,6 @@
 
 .empty { font-size: 0.76rem; font-style: italic; color: var(--color-text-dim); }
 
-@media (min-width: 1400px) {
+@media (min-width: 1460px) {
   .drawerClose { display: none; } /* docked: no drawer to close */
 }

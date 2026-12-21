@@ -25,6 +25,12 @@ interface ShellChrome {
   /** Bump to tell a mounted margin panel to refetch (new pin landed). */
   marginVersion: number;
   bumpMargin: () => void;
+  /** Page-context drawer (<1400). */
+  dockOpen: boolean;
+  setDockOpen: (open: boolean) => void;
+  /** [working, connected] published by the chat view; the dock reads it. */
+  pageRun: [boolean, boolean];
+  setPageRun: (running: boolean, connected: boolean) => void;
 }
 
 const ShellChromeCtx = createContext<ShellChrome | null>(null);
@@ -33,12 +39,22 @@ export function ShellChromeProvider({ children }: { children: ReactNode }) {
   const [cited, setCited] = useState<MarginNoteT[]>([]);
   const [marginOpen, setMarginOpen] = useState(false);
   const [marginVersion, setMarginVersion] = useState(0);
+  const [dockOpen, setDockOpen] = useState(false);
+  const [pageRun, setPageRunState] = useState<[boolean, boolean]>([false, false]);
 
   const toggleCite = useCallback((note: MarginNoteT) => {
     setCited((prev) =>
       prev.some((r) => r.id === note.id)
         ? prev.filter((r) => r.id !== note.id)
         : [...prev, note]
+    );
+  }, []);
+
+  // Same values must not churn the identity, or the chat view's publish
+  // effect would re-render the desk every tick.
+  const setPageRun = useCallback((running: boolean, connected: boolean) => {
+    setPageRunState((prev) =>
+      prev[0] === running && prev[1] === connected ? prev : [running, connected]
     );
   }, []);
 
@@ -51,8 +67,12 @@ export function ShellChromeProvider({ children }: { children: ReactNode }) {
       setMarginOpen,
       marginVersion,
       bumpMargin: () => setMarginVersion((v) => v + 1),
+      dockOpen,
+      setDockOpen,
+      pageRun,
+      setPageRun,
     }),
-    [cited, toggleCite, marginOpen, marginVersion]
+    [cited, toggleCite, marginOpen, marginVersion, dockOpen, pageRun, setPageRun]
   );
 
   return <ShellChromeCtx.Provider value={value}>{children}</ShellChromeCtx.Provider>;
@@ -71,6 +91,10 @@ export function useShellChrome(): ShellChrome {
       setMarginOpen: () => undefined,
       marginVersion: 0,
       bumpMargin: () => undefined,
+      dockOpen: false,
+      setDockOpen: () => undefined,
+      pageRun: [false, false],
+      setPageRun: () => undefined,
     };
   }
   return ctx;

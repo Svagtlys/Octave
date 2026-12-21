@@ -1,5 +1,6 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
+import ContextDock from '../chat/ContextDock';
 import MarginNotesPanel from '../chat/MarginNotesPanel';
 import RibbonRail from './RibbonRail';
 import SideRail from './SideRail';
@@ -38,8 +39,8 @@ function useMedia(query: string, fallback = false): boolean {
 function Desk({ children }: { children?: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const sessionId = sessionIdFromPath(path);
-  const wide = useMedia('(min-width: 1400px)');
-  const { marginOpen, setMarginOpen } = useShellChrome();
+  const wide = useMedia('(min-width: 1460px)');
+  const { marginOpen, setMarginOpen, dockOpen, setDockOpen } = useShellChrome();
 
   return (
     <div className={styles.desk}>
@@ -73,6 +74,20 @@ function Desk({ children }: { children?: ReactNode }) {
           {children ?? <Outlet />}
         </main>
       </div>
+
+      {sessionId && (wide || dockOpen) && (
+        <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
+      )}
+      {sessionId && !wide && (
+        <button
+          type="button"
+          className={styles.edgeTabDock}
+          aria-label="Open page context"
+          onClick={() => setDockOpen(true)}
+        >
+          ⋯ page
+        </button>
+      )}
 
       {wide && <SideRail />}
       <StickiesLayer />

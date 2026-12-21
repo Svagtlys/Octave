@@ -18,12 +18,12 @@ export default function SpineNav() {
   // single-sourced; jsdom without matchMedia = hidden).
   const [visible, setVisible] = useState(() =>
     typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 1024px)').matches
+      ? window.matchMedia('(min-width: 960px)').matches
       : false
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(min-width: 1024px)');
+    const mq = window.matchMedia('(min-width: 960px)');
     const onChange = (e: MediaQueryListEvent) => setVisible(e.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);

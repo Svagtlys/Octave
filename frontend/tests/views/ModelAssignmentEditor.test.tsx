@@ -73,8 +73,7 @@ it('adding a tag PUTs the full replacement list', async () => {
   // document.body, so query them screen-wide (ui.test.tsx pattern); the open
   // row's option name is unique. selectOptions does not work on Radix.
   const row = screen.getByText('llama3.1').parentElement as HTMLElement;
-  await userEvent.click(within(row).getByRole('combobox'));
-  await userEvent.click(await screen.findByRole('option', { name: 'thinking' }));
+  await userEvent.selectOptions(within(row).getByRole('combobox'), 'thinking');
   await waitFor(() =>
     expect(tagApi.assignModelTags).toHaveBeenCalledWith('llama3.1', [
       'coding',

@@ -1,4 +1,4 @@
-import * as RadixSelect from '@radix-ui/react-select';
+import type { ChangeEvent } from 'react';
 import styles from './Select.module.css';
 
 export interface SelectOption {
@@ -33,8 +33,12 @@ function ChevronDown() {
 }
 
 /**
- * Enum selector (Radix behavior: typeahead, keyboard navigation, ARIA combobox).
- * Maps directly onto MCP elicitation enum fields.
+ * Enum selector. Intentionally the *native* `<select>`: the app chrome
+ * applies html{zoom} for reading comfort, and portalled JS popovers
+ * (Radix "popper") mis-position under CSS zoom — the OS-rendered popup
+ * anchors correctly everywhere, keeps full keyboard/screen-reader
+ * behavior, and the option list stays themable enough (colors inherit
+ * the trigger). API-compatible with the old Radix wrapper.
  */
 export function Select({
   id,
@@ -46,39 +50,55 @@ export function Select({
   invalid = false,
   onValueChange,
 }: SelectProps) {
+  const controlled = value !== undefined;
+  const selectProps = {
+    id,
+    className: [styles.trigger, invalid && styles.invalid].filter(Boolean).join(' '),
+    disabled,
+    onChange: (event: ChangeEvent<HTMLSelectElement>) =>
+      onValueChange?.(event.target.value),
+  };
   return (
-    <RadixSelect.Root
-      value={value}
-      defaultValue={defaultValue}
-      disabled={disabled}
-      onValueChange={onValueChange}
-    >
-      <RadixSelect.Trigger
-        id={id}
-        aria-invalid={invalid || undefined}
-        className={[styles.trigger, invalid && styles.invalid].filter(Boolean).join(' ')}
-      >
-        <RadixSelect.Value placeholder={placeholder} />
-        <RadixSelect.Icon className={styles.icon}>
-          <ChevronDown />
-        </RadixSelect.Icon>
-      </RadixSelect.Trigger>
-      <RadixSelect.Portal>
-        <RadixSelect.Content className={styles.content} position="popper" sideOffset={4}>
-          <RadixSelect.Viewport className={styles.viewport}>
-            {options.map((opt) => (
-              <RadixSelect.Item
-                key={opt.value}
-                value={opt.value}
-                disabled={opt.disabled}
-                className={styles.item}
-              >
-                <RadixSelect.ItemText>{opt.label}</RadixSelect.ItemText>
-              </RadixSelect.Item>
-            ))}
-          </RadixSelect.Viewport>
-        </RadixSelect.Content>
-      </RadixSelect.Portal>
-    </RadixSelect.Root>
+    <div className={styles.wrap}>
+      {controlled ? (
+        <select {...selectProps} value={value ?? ''}>
+          <Placeholder placeholder={placeholder} options={options} />
+          {options.map((opt) => (
+            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <select {...selectProps} defaultValue={defaultValue ?? ''}>
+          <Placeholder placeholder={placeholder} options={options} />
+          {options.map((opt) => (
+            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <span className={styles.icon} aria-hidden>
+        <ChevronDown />
+      </span>
+    </div>
+  );
+}
+
+function Placeholder({
+  placeholder,
+  options,
+}: {
+  placeholder: string;
+  options: SelectOption[];
+}) {
+  // Only show the placeholder row when nothing meaningful is selected
+  // (empty value) — same contract the Radix version had.
+  if (options.some((o) => o.value === '')) return null;
+  return (
+    <option value="" disabled>
+      {placeholder}
+    </option>
   );
 }

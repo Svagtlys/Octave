@@ -2,7 +2,7 @@
 // links into the machinery pages, and the Household (owner: add members,
 // deactivate). Settings are a once-a-year page, so they live here as a line
 // item rather than persistent chrome.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useAuth } from '../lib/auth/useAuth';
 import {
@@ -14,7 +14,10 @@ import {
 } from '../lib/api/users';
 import {
   fetchSubscriptions,
+  pollChatGptSignIn,
   setProviderEnv,
+  startChatGptSignIn,
+  type ChatGptDeviceLogin,
   type SubscriptionStatus,
 } from '../lib/api/subscriptions';
 import styles from './AppendixView.module.css';
@@ -306,6 +309,59 @@ function Providers() {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [gpt, setGpt] = useState<ChatGptDeviceLogin | null>(null);
+  const [gptBusy, setGptBusy] = useState(false);
+  const gptTimer = useRef<number | null>(null);
+
+  const stopGpt = useCallback(() => {
+    if (gptTimer.current !== null) window.clearTimeout(gptTimer.current);
+    gptTimer.current = null;
+    setGpt(null);
+  }, []);
+
+  const pollGpt = useCallback(async () => {
+    try {
+      const r = await pollChatGptSignIn();
+      if (r.status === 'pending') {
+        gptTimer.current = window.setTimeout(() => void pollGpt(), 3000);
+        return;
+      }
+      gptTimer.current = null;
+      setGpt(null);
+      if (r.status === 'connected') {
+        setFlash('ChatGPT connected — pick a Codex pen under Pens & Machines.');
+        load();
+      } else {
+        setFlash(`ChatGPT sign-in ${r.status} — start it again.`);
+      }
+    } catch {
+      gptTimer.current = window.setTimeout(() => void pollGpt(), 5000);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const beginGpt = useCallback(async () => {
+    setGptBusy(true);
+    setError(null);
+    setFlash(null);
+    try {
+      const d = await startChatGptSignIn();
+      setGpt(d);
+      gptTimer.current = window.setTimeout(() => void pollGpt(), 3500);
+    } catch {
+      setError('Could not start ChatGPT sign-in — try again shortly.');
+    } finally {
+      setGptBusy(false);
+    }
+  }, [pollGpt]);
+
+  // never leave a poll timer running after the view unmounts
+  useEffect(
+    () => () => {
+      if (gptTimer.current !== null) window.clearTimeout(gptTimer.current);
+    },
+    [],
+  );
 
   const load = useCallback(() => {
     fetchSubscriptions()
@@ -377,9 +433,13 @@ function Providers() {
           <span className={styles.rowHint}>
             {s.connected
               ? s.credential_names.join(', ') || 'signed in'
-              : s.env_names.length === 0
-                ? 'browser sign-in flow — coming soon'
-                : 'not connected'}
+              : s.provider === 'openai-codex'
+                ? gpt
+                  ? 'approve the code in the tab you opened…'
+                  : 'sign in with ChatGPT'
+                : s.env_names.length === 0
+                  ? 'browser sign-in flow — coming soon'
+                  : 'not connected'}
           </span>
           <span className={styles.leaders} />
           {s.env_names.length > 0 &&
@@ -439,6 +499,39 @@ function Providers() {
                   {s.connected ? 'replace key' : 'connect'}
                 </button>
               </>
+            ))}
+          {s.provider === 'openai-codex' &&
+            (gpt ? (
+              <span className={styles.fine}>
+                <a href={gpt.verification_uri} target="_blank" rel="noreferrer">
+                  open ChatGPT sign-in
+                </a>{' '}
+                and enter{' '}
+                <code
+                  style={{ cursor: 'copy', letterSpacing: '0.06em' }}
+                  title="click to copy"
+                  onClick={() => void navigator.clipboard?.writeText(gpt.user_code)}
+                >
+                  {gpt.user_code}
+                </code>{' '}
+                …
+                <button
+                  type="button"
+                  className={styles.linkish}
+                  onClick={stopGpt}
+                >
+                  cancel
+                </button>
+              </span>
+            ) : !s.connected && (
+              <button
+                type="button"
+                className={styles.rowAction}
+                disabled={gptBusy}
+                onClick={() => void beginGpt()}
+              >
+                sign in
+              </button>
             ))}
         </div>
       ))}

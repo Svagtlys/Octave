@@ -96,9 +96,8 @@ describe('DevicesCard', () => {
   it('assign passes the chosen user id', async () => {
     render(<DevicesCard />);
     await waitFor(() => screen.getByText('laptop'));
-    // Radix Select: open the trigger, pick the option (no native select).
-    await userEvent.click(screen.getByRole('combobox'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Bob' }));
+    // Native <select> (zoom-proof): set the option directly.
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'Bob');
     await waitFor(() => expect(api.assignDevice).toHaveBeenCalledWith('d1', 'u2'));
   });
 

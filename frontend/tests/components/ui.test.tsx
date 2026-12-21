@@ -80,9 +80,7 @@ describe('Select', () => {
         ]}
       />
     );
-    const trigger = screen.getByRole('combobox');
-    await userEvent.click(trigger);
-    await userEvent.click(await screen.findByRole('option', { name: 'Banana' }));
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'Banana');
     expect(onValueChange).toHaveBeenCalledWith('b');
   });
 
@@ -95,9 +93,10 @@ describe('Select', () => {
         ]}
       />
     );
-    await userEvent.click(screen.getByRole('combobox'));
-    const durian = await screen.findByRole('option', { name: 'Durian' });
-    expect(durian.getAttribute('aria-disabled')).toBe('true');
+    const durian = screen.getByRole('option', {
+      name: 'Durian',
+    }) as HTMLOptionElement;
+    expect(durian.disabled).toBe(true);
   });
 });
 

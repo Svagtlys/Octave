@@ -222,14 +222,13 @@ to touch — with the user always holding veto.
 
 ## Voice I/O (added 2026-12-21)
 
-- [ ] **Speech-to-text user input** — mic key on the composer: capture →
-      transcribe → text lands in the composer *editable before send*
-      (never hot-send). Backend seam: `POST /api/speech/transcribe` proxying
-      to a configurable engine. Probe first: current Lemonade proxy exposes
-      **no** `tts/stt` endpoints (checked 2026-12-21) — options: check
-      lemonade-server for whisper/Kokoro-ASR recipes behind a flag, or run a
-      small whisper.cpp (or sherpa-onnx) sidecar on thought; STT is small
-      enough to live beside a big recipe.
+- [x] **Speech-to-text user input** (2026-12-21) — 🎙 key on the composer;
+      browser records 16k mono WAV (Web Audio — Lemonade's whisper backend
+      can't demux webm/opus and the container has no ffmpeg), `POST
+      /api/speech/transcribe` proxies to the engine, text lands editable.
+      Engine probe: Lemonade has the WHOLE whisper family + Moonshine +
+      Kokoro/moss TTS registered (`models?show_all=true`) — no sidecar
+      needed. Default `Whisper-Small`, `OCTAVE_SPEECH_MODEL` to change.
 - [ ] **Text-to-speech output** — a `🔊 read aloud` action per assistant
       message + a global auto-read toggle (Off / last message / all). Stream
       sentence chunks so voice starts before the reply finishes. Same engine

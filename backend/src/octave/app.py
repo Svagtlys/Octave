@@ -19,6 +19,7 @@ from octave.routes.runners import router as runners_router
 from octave.routes.sessions import router as sessions_router
 from octave.routes.settings_inference import router as settings_inference_router
 from octave.routes.settings_mcp import router as settings_mcp_router
+from octave.routes.speech import router as speech_router
 from octave.routes.stickies import router as stickies_router
 from octave.routes.summaries import router as summaries_router
 from octave.websocket.connection import router as ws_router
@@ -71,6 +72,7 @@ app.include_router(summaries_router, prefix="/api")
 app.include_router(devices_router, prefix="/api")
 app.include_router(notebooks_router, prefix="/api")
 app.include_router(stickies_router, prefix="/api")
+app.include_router(speech_router, prefix="/api")
 app.include_router(ws_router)
 app.include_router(pi_host_ws_router)
 

@@ -1,0 +1,123 @@
+"""Speech transcription route: proxy contract, limits, auth."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from octave.auth.config import AuthSettings
+from octave.auth.passwords import DummyHasher
+from octave.db._bootstrap import create_sqlite_engine
+from octave.db.models import Base
+from octave.middleware import add_error_handlers
+from octave.routes.auth import router as auth_router
+from octave.routes.speech import router as speech_router
+
+
+async def _make_env(tmp_path: Path, transcriber=None):
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'speech.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    app = FastAPI()
+    app.state.db_session_factory = factory
+    app.state.auth_hasher = DummyHasher()
+    app.state.auth_settings = AuthSettings(cookie_secure=False)
+    if transcriber is not None:
+        app.state.speech_transcriber = transcriber
+    add_error_handlers(app)
+    app.include_router(auth_router, prefix="/api")
+    app.include_router(speech_router, prefix="/api")
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    r = await client.post(
+        "/api/auth/bootstrap",
+        json={"username": "alice", "password": "pw", "display_name": "Alice"},
+    )
+    assert r.status_code == 201
+    return client
+
+
+CLIP = b"fake-webm-bytes"
+
+
+async def test_transcribe_roundtrip(tmp_path: Path) -> None:
+    seen: dict[str, object] = {}
+
+    async def fake(data: bytes, filename: str, model: str) -> str:
+        seen.update(size=len(data), filename=filename, model=model)
+        return "  hello from the mic  "
+
+    client = await _make_env(tmp_path, transcriber=fake)
+    r = await client.post(
+        "/api/speech/transcribe",
+        files={"file": ("clip.webm", CLIP, "audio/webm")},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"text": "hello from the mic"}
+    assert seen["size"] == len(CLIP)
+    assert seen["model"] == "Whisper-Small"  # documented default
+    await client.aclose()
+
+
+async def test_model_override_reaches_engine(tmp_path: Path) -> None:
+    captured: list[str] = []
+
+    async def fake(data: bytes, filename: str, model: str) -> str:
+        captured.append(model)
+        return "ok"
+
+    client = await _make_env(tmp_path, transcriber=fake)
+    r = await client.post(
+        "/api/speech/transcribe",
+        files={"file": ("clip.webm", CLIP, "audio/webm")},
+        data={"model": "Whisper-Large-v3-Turbo"},
+    )
+    assert r.status_code == 200
+    assert captured == ["Whisper-Large-v3-Turbo"]
+    await client.aclose()
+
+
+async def test_transcribe_requires_auth(tmp_path: Path) -> None:
+    client = await _make_env(tmp_path, transcriber=lambda *a: "")  # not awaited
+    # fresh client without the bootstrap cookie session state:
+    transport = ASGITransport(app=client._transport.app)  # type: ignore[attr-defined]
+    async with AsyncClient(transport=transport, base_url="http://test") as anon:
+        r = await anon.post(
+            "/api/speech/transcribe",
+            files={"file": ("clip.webm", CLIP, "audio/webm")},
+        )
+        assert r.status_code == 401
+    await client.aclose()
+
+
+async def test_transcribe_rejects_junk(tmp_path: Path) -> None:
+    async def fake(data: bytes, filename: str, model: str) -> str:
+        return "ok"
+
+    client = await _make_env(tmp_path, transcriber=fake)
+    r = await client.post(
+        "/api/speech/transcribe",
+        files={"file": ("x.txt", b"hello", "text/plain")},
+    )
+    assert r.status_code == 415
+    r = await client.post(
+        "/api/speech/transcribe",
+        files={"file": ("clip.webm", b"", "audio/webm")},
+    )
+    assert r.status_code == 422
+    r = await client.post("/api/speech/transcribe", data={"nope": "1"})
+    assert r.status_code == 422
+    await client.aclose()
+
+
+async def test_no_engine_configured_is_503(tmp_path: Path) -> None:
+    client = await _make_env(tmp_path)  # no seam, no InferenceConfig row
+    r = await client.post(
+        "/api/speech/transcribe",
+        files={"file": ("clip.webm", CLIP, "audio/webm")},
+    )
+    assert r.status_code == 503
+    await client.aclose()

@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, KeyboardEvent, ClipboardEvent } from 'react';
 import { Button, Textarea } from '../ui';
 import type { ImageAttachment } from '../../lib/api/useSessionSocket';
+import { transcribeClip } from '../../lib/api/speech';
+import { MicRecorder } from '../../lib/audio/wavrecorder';
 import styles from './ChatInput.module.css';
 
 /** ~6 visible rows before the textarea stops growing and scrolls. */
@@ -57,6 +59,61 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
   const [dragOver, setDragOver] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Dictation: record → upload → text lands in the textarea, editable.
+  // Never auto-sent; the user always reads it first.
+  const [micState, setMicState] = useState<'idle' | 'recording' | 'uploading'>('idle');
+  const mediaRef = useRef<MicRecorder | null>(null);
+
+  useEffect(
+    () => () => {
+      // unmount mid-recording: drop the mic, quietly
+      mediaRef.current?.stop();
+      mediaRef.current = null;
+    },
+    []
+  );
+
+  const startRecording = useCallback(async () => {
+    try {
+      mediaRef.current = await MicRecorder.open();
+      setMicState('recording');
+      setNotice(null);
+    } catch {
+      setNotice('Microphone blocked — allow mic access in the browser, then try again.');
+      setMicState('idle');
+    }
+  }, []);
+
+  const stopRecording = useCallback(() => {
+    const rec = mediaRef.current;
+    mediaRef.current = null;
+    if (!rec) return;
+    const blob = rec.stop();
+    setMicState('uploading');
+    void (async () => {
+      try {
+        const heard = await transcribeClip(blob);
+        if (heard.trim()) {
+          setText((prev) => (prev.trim() ? `${prev.trim()} ${heard.trim()}` : heard.trim()));
+          const el = textareaRef.current;
+          if (el) {
+            el.focus();
+            el.style.height = 'auto';
+            el.style.height = `${Math.min(el.scrollHeight, MAX_GROW_PX)}px`;
+          }
+        } else {
+          setNotice('No speech heard — try again closer to the mic.');
+        }
+      } catch (err) {
+        setNotice(
+          `Transcription failed: ${err instanceof Error ? err.message : 'engine error'}`
+        );
+      } finally {
+        setMicState('idle');
+      }
+    })();
+  }, []);
 
   const clearText = useCallback(() => {
     setText('');
@@ -213,6 +270,26 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
             e.target.value = '';
           }}
         />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={[styles.attachBtn, micState === 'recording' ? styles.micRec : '']
+            .filter(Boolean)
+            .join(' ')}
+          aria-label={micState === 'recording' ? 'Stop dictation' : 'Dictate a message'}
+          title={
+            micState === 'recording'
+              ? 'Stop dictation'
+              : micState === 'uploading'
+                ? 'Transcribing…'
+                : 'Dictate (speech to text)'
+          }
+          disabled={disabled || micState === 'uploading'}
+          onClick={() => (micState === 'recording' ? stopRecording() : void startRecording())}
+        >
+          {micState === 'recording' ? '🔴' : micState === 'uploading' ? '…' : '🎙'}
+        </Button>
         <Textarea
           ref={textareaRef}
           className={styles.textarea}

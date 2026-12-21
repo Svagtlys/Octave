@@ -101,3 +101,14 @@
   pointer-events: none;
   z-index: 10;
 }
+
+/* dictation recording: slow red pulse */
+.micRec {
+  animation: micPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes micPulse {
+  50% {
+    opacity: 0.35;
+  }
+}

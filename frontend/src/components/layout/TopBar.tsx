@@ -1,6 +1,8 @@
 // Paper title strip for the machine pages (/settings, /mcp, /agents,
 // /vault). The Notebook surfaces (/ , /n/*, /sessions/*, /apx, /devices)
-// render their own headers, so this returns null for them.
+// render their own headers, so this returns null for them. Everything
+// that DOES get a bar here hangs off the appendix — the back link
+// returns to the appendix front matter, not the table of contents.
 import { Link, useRouterState } from '@tanstack/react-router';
 import styles from './TopBar.module.css';
 
@@ -21,8 +23,8 @@ export default function TopBar() {
 
   return (
     <header className={styles.bar}>
-      <Link to="/" className={styles.back}>
-        ← contents
+      <Link to="/apx" className={styles.back}>
+        ← appendix
       </Link>
       <h1 className={styles.title}>{title}</h1>
     </header>

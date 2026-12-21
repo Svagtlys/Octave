@@ -14,6 +14,7 @@ export default function SetupView() {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -80,14 +81,24 @@ export default function SetupView() {
         </label>
         <label style={styles.label}>
           Password
-          <input
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            style={styles.input}
-          />
+          <span style={styles.pwWrap}>
+            <input
+              name="password"
+              type={showPw ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              style={{ ...styles.input, paddingRight: 62 }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              aria-pressed={showPw}
+              style={styles.pwToggle}
+            >
+              {showPw ? 'hide' : 'show'}
+            </button>
+          </span>
         </label>
         {error !== null && (
           <p role="alert" style={styles.error}>
@@ -103,6 +114,19 @@ export default function SetupView() {
 }
 
 const styles: Record<string, CSSProperties> = {
+  pwWrap: { position: 'relative', display: 'block' },
+  pwToggle: {
+    position: 'absolute',
+    right: 8,
+    bottom: 5,
+    border: 0,
+    background: 'none',
+    color: colors.textDim,
+    fontSize: '0.75rem',
+    cursor: 'pointer',
+    padding: '2px 6px',
+    fontFamily: 'inherit',
+  },
   card: {
     maxWidth: 360,
     margin: '60px auto',

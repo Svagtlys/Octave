@@ -56,6 +56,7 @@ export default function SettingsView() {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const [showKey, setShowKey] = useState(false);
   const [keySet, setKeySet] = useState(false);
   const [adapters, setAdapters] = useState<string[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -222,7 +223,7 @@ export default function SettingsView() {
                 <div className={styles.keyRow}>
                   <Input
                     id="inference-key"
-                    type="password"
+                    type={showKey ? 'text' : 'password'}
                     autoComplete="off"
                     value={form.apiKey}
                     placeholder={keySet ? '••••••••' : ''}
@@ -230,6 +231,14 @@ export default function SettingsView() {
                       setForm((f) => ({ ...f, apiKey: e.target.value, clearApiKey: false }))
                     }
                   />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowKey((v) => !v)}
+                    aria-pressed={showKey}
+                  >
+                    {showKey ? 'Hide' : 'Show'}
+                  </Button>
                   {keySet && !form.clearApiKey && (
                     <Button
                       variant="ghost"

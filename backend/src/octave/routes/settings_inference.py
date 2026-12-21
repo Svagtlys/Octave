@@ -631,6 +631,7 @@ async def get_subscriptions(
                 "provider": provider,
                 "label": spec["label"],
                 "mode": spec["mode"],
+                "env_names": list(spec["env"]),
                 "credential_names": set_names,
                 "connected": bool(set_names) or pi_connected,
             }

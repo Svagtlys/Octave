@@ -12,6 +12,11 @@ import {
   setUserStatus,
   type HouseholdUser,
 } from '../lib/api/users';
+import {
+  fetchSubscriptions,
+  setProviderEnv,
+  type SubscriptionStatus,
+} from '../lib/api/subscriptions';
 import styles from './AppendixView.module.css';
 
 interface AppendixViewProps {
@@ -59,6 +64,8 @@ export default function AppendixView({ version }: AppendixViewProps) {
           <div className={styles.fine}>octave {version}</div>
         ) : null}
       </section>
+
+      <Providers />
 
       {isOwner ? <Household /> : (
         <section className={styles.section}>
@@ -278,6 +285,157 @@ function Household() {
           </button>
         )}
       </div>
+    </section>
+  );
+}
+
+// — Remote providers (Anthropic/ChatGPT/…) — credentials land in this
+// user's own pi home; values never come back from the server.
+const ENV_LABELS: Record<string, string> = {
+  ANTHROPIC_API_KEY: 'API key (metered billing)',
+  ANTHROPIC_OAUTH_TOKEN: 'Claude Pro/Max OAuth token — experimental',
+};
+const envLabel = (name: string) => ENV_LABELS[name] ?? name.toLowerCase().replaceAll('_', ' ');
+
+function Providers() {
+  const [subs, setSubs] = useState<SubscriptionStatus[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    fetchSubscriptions()
+      .then(setSubs)
+      .catch(() => setError('Could not load providers.'));
+  }, []);
+  useEffect(() => load(), [load]);
+
+  const save = useCallback(
+    async (s: SubscriptionStatus) => {
+      const entries = Object.entries(draft).filter(([, v]) => v.trim());
+      if (!entries.length) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await setProviderEnv(
+          s.provider,
+          Object.fromEntries(entries.map(([k, v]) => [k, v.trim()])),
+        );
+        setOpenFor(null);
+        setDraft({});
+        setFlash('Saved — new pages pick it up.');
+        load();
+      } catch {
+        setError('Saving that credential failed.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [draft, load],
+  );
+
+  const clear = useCallback(
+    async (s: SubscriptionStatus) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await setProviderEnv(
+          s.provider,
+          Object.fromEntries(s.credential_names.map((n) => [n, ''])),
+        );
+        setFlash('Credential removed.');
+        load();
+      } catch {
+        setError('Could not clear that credential.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [load],
+  );
+
+  return (
+    <section className={styles.section}>
+      <h2 className={styles.sectionHead}>Remote providers</h2>
+      <p className={styles.fine}>
+        Bring your own model: keys and plan tokens live only in your own pi
+        home. Claude Pro/Max rides the bundled pi-claude-pro extension —
+        experimental, Anthropic may change things without notice.
+      </p>
+      {subs === null && !error && <p className={styles.fine}>…</p>}
+      {error && <p className={styles.errorRow} role="alert">{error}</p>}
+      {flash && <p className={styles.fine}>{flash}</p>}
+      {subs?.map((s) => (
+        <div key={s.provider} className={styles.row}>
+          <span className={styles.rowKey}>
+            {s.connected ? '●' : '○'} {s.label}
+          </span>
+          <span className={styles.rowHint}>
+            {s.connected
+              ? s.credential_names.join(', ') || 'signed in'
+              : s.env_names.length === 0
+                ? 'browser sign-in flow — coming soon'
+                : 'not connected'}
+          </span>
+          <span className={styles.leaders} />
+          {s.env_names.length > 0 &&
+            (openFor === s.provider ? (
+              <>
+                {s.env_names.map((name) => (
+                  <input
+                    key={name}
+                    className={styles.input}
+                    type="password"
+                    placeholder={
+                      s.credential_names.includes(name)
+                        ? `replace ${envLabel(name)}`
+                        : envLabel(name)
+                    }
+                    value={draft[name] ?? ''}
+                    onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}
+                  />
+                ))}
+                <button
+                  type="button"
+                  className={styles.rowAction}
+                  disabled={busy || !Object.values(draft).some((v) => v.trim())}
+                  onClick={() => void save(s)}
+                >
+                  save
+                </button>{' '}
+                <button type="button" className={styles.linkish} onClick={() => setOpenFor(null)}>
+                  cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {s.connected && (
+                  <button
+                    type="button"
+                    className={styles.linkish}
+                    disabled={busy}
+                    onClick={() => void clear(s)}
+                  >
+                    remove
+                  </button>
+                )}{' '}
+                <button
+                  type="button"
+                  className={styles.rowAction}
+                  onClick={() => {
+                    setFlash(null);
+                    setDraft({});
+                    setOpenFor(s.provider);
+                  }}
+                >
+                  {s.connected ? 'replace key' : 'connect'}
+                </button>
+              </>
+            ))}
+        </div>
+      ))}
     </section>
   );
 }

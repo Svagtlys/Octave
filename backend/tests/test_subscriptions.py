@@ -206,3 +206,17 @@ async def test_503_without_runtime(tmp_path: Path) -> None:
         )
         r = await c.get("/api/settings/inference/subscriptions")
         assert r.status_code == 503
+
+
+def test_template_bundles_pi_claude_pro() -> None:
+    """The Claude-subscription bridge ships in the baked pi template —
+    settings.json activates it for every home, npm manifest pre-resolves
+    it so no home installs at spawn."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "runtime" / "pi-template"
+    pkg = json.loads((root / "npm" / "package.json").read_text())
+    assert pkg["dependencies"].get("pi-claude-pro"), "extension not pinned"
+    settings = json.loads((root / "settings.json").read_text())
+    assert "npm:pi-claude-pro" in settings["packages"]

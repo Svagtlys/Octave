@@ -100,6 +100,8 @@ export interface AuthUser {
 
 export interface AuthStatusResponse {
   setup_required: boolean;
+  /** SSO (OIDC) is configured server-side — render the provider button. */
+  oidc_enabled?: boolean;
 }
 
 export async function fetchAuthStatus(): Promise<AuthStatusResponse> {

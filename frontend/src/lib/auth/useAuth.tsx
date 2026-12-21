@@ -36,6 +36,7 @@ export type AuthStatus = 'loading' | 'anonymous' | 'authed' | 'setup_required';
 export interface AuthContextValue {
   user: AuthUser | null;
   status: AuthStatus;
+  oidcEnabled: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   bootstrap: (input: { username: string; password: string; display_name: string }) => Promise<void>;
@@ -46,13 +47,15 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
+  const [oidcEnabled, setOidcEnabled] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const { setup_required } = await fetchAuthStatus();
+        const { setup_required, oidc_enabled } = await fetchAuthStatus();
         if (cancelled) return;
+        setOidcEnabled(Boolean(oidc_enabled));
         if (setup_required) {
           setStatus('setup_required');
           return;
@@ -105,8 +108,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ user, status, login, logout, bootstrap }),
-    [user, status, login, logout, bootstrap]
+    () => ({ user, status, oidcEnabled, login, logout, bootstrap }),
+    [user, status, oidcEnabled, login, logout, bootstrap]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -15,6 +15,12 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    # Host-side config drops (.env: OIDC client creds, overrides) flow
+    # into the container — compose substitution alone would only feed
+    # ${OCTAVE_PORT}. Missing file is fine (all keys have defaults).
+    env_file:
+      - path: .env
+        required: false
     ports:
       - "${OCTAVE_PORT:-8000}:8000"
     volumes:

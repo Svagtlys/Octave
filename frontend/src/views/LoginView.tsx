@@ -7,16 +7,33 @@ import { Navigate, useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { useAuth } from '../lib/auth/useAuth';
 import { useNativeZoom } from '../lib/useNativeZoom';
+import { EyeIcon, EyeOffIcon } from '../components/ui/icons';
 import { colors } from '../theme';
 
 export default function LoginView() {
-  const { login, status } = useAuth();
+  const { login, status, oidcEnabled } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // SSO round-trip failures come back as /login?oidc=<reason> —
+  // map them to plain words; anything unknown gets the generic line.
+  const oidcNotice = (() => {
+    const reason = new URLSearchParams(window.location.search).get('oidc');
+    if (!reason) return null;
+    const byReason: Record<string, string> = {
+      denied: 'Sign-in was cancelled at the provider.',
+      unverified: 'Your provider account has no verified email.',
+      notallowed: 'That account is not allowed in this household.',
+      noprovision: 'Ask the owner to enable first sign-in for your account.',
+      disabled: 'This account is disabled.',
+      failed: 'Sign-in at the provider did not complete — try again.',
+    };
+    return byReason[reason] ?? 'Single sign-in did not complete — try again.';
+  })();
 
   // Password managers mis-anchor their dropdown under the app's
   // html{zoom}; drop it on this credential screen (see useNativeZoom).
@@ -53,6 +70,25 @@ export default function LoginView() {
   return (
     <div style={styles.card}>
       <h2 style={styles.heading}>Sign in</h2>
+      {oidcNotice !== null && (
+        <p role="alert" style={styles.error}>
+          {oidcNotice}
+        </p>
+      )}
+      {oidcEnabled && (
+        <>
+          <button
+            type="button"
+            style={styles.ssoButton}
+            onClick={() => window.location.assign('/api/auth/oidc/login')}
+          >
+            Sign in with authentik
+          </button>
+          <div style={styles.divider} aria-hidden>
+            or
+          </div>
+        </>
+      )}
       <form onSubmit={onSubmit} style={styles.form}>
         <label style={styles.label}>
           Username
@@ -80,9 +116,11 @@ export default function LoginView() {
               type="button"
               onClick={() => setShowPw((v) => !v)}
               aria-pressed={showPw}
+              aria-label={showPw ? 'Hide password' : 'Show password'}
+              title={showPw ? 'Hide password' : 'Show password'}
               style={styles.pwToggle}
             >
-              {showPw ? 'hide' : 'show'}
+              {showPw ? <EyeOffIcon /> : <EyeIcon />}
             </button>
           </span>
         </label>
@@ -131,17 +169,38 @@ const styles: Record<string, CSSProperties> = {
   pwWrap: { position: 'relative', display: 'block' },
   pwToggle: {
     position: 'absolute',
-    right: 10,
-    bottom: 8,
+    right: 8,
+    top: '50%',
+    transform: 'translateY(-50%)',
     border: 0,
     background: 'none',
     color: colors.textDim,
-    fontSize: '0.95rem',
     cursor: 'pointer',
-    padding: '2px 8px',
-    fontFamily: 'inherit',
+    padding: '4px 8px',
+    lineHeight: 0,
+    display: 'inline-flex',
   },
   error: { color: colors.err, fontSize: '1.05rem', margin: 0 },
+  ssoButton: {
+    background: colors.bg,
+    color: colors.text,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 9,
+    padding: '13px 16px',
+    fontSize: '1.1rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    marginBottom: 4,
+  },
+  divider: {
+    textAlign: 'center',
+    fontSize: '0.95rem',
+    color: colors.textDim,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    margin: '2px 0 6px',
+  },
   button: {
     marginTop: 6,
     background: colors.accent,

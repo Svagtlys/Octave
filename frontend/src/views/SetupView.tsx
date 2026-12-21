@@ -8,6 +8,7 @@ import { Navigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { useAuth } from '../lib/auth/useAuth';
 import { useNativeZoom } from '../lib/useNativeZoom';
+import { EyeIcon, EyeOffIcon } from '../components/ui/icons';
 import { colors } from '../theme';
 
 export default function SetupView() {
@@ -96,9 +97,11 @@ export default function SetupView() {
               type="button"
               onClick={() => setShowPw((v) => !v)}
               aria-pressed={showPw}
+              aria-label={showPw ? 'Hide password' : 'Show password'}
+              title={showPw ? 'Hide password' : 'Show password'}
               style={styles.pwToggle}
             >
-              {showPw ? 'hide' : 'show'}
+              {showPw ? <EyeOffIcon /> : <EyeIcon />}
             </button>
           </span>
         </label>
@@ -120,14 +123,15 @@ const styles: Record<string, CSSProperties> = {
   pwToggle: {
     position: 'absolute',
     right: 8,
-    bottom: 5,
+    top: '50%',
+    transform: 'translateY(-50%)',
     border: 0,
     background: 'none',
     color: colors.textDim,
-    fontSize: '0.75rem',
     cursor: 'pointer',
-    padding: '2px 6px',
-    fontFamily: 'inherit',
+    padding: '4px 8px',
+    lineHeight: 0,
+    display: 'inline-flex',
   },
   card: {
     maxWidth: 360,

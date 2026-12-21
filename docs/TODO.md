@@ -258,3 +258,101 @@ viewer→ink→sketchpad staircase.
 Ordering thought: ledger-viewer → ink-on-ledger → sketch composer is one
 progressive staircase (same viewer/ink code); artifacts + the two
 model-control tools are independent and can interleave.
+
+---
+
+## Gorim's requests (added 2026-12-22)
+
+Four asks, triaged by how much is *already* an MCP config vs. needs
+Octave code. The MCP connector (transports, per-server supervisors, tool
+registry + tagging, DB-backed config) is production-solid, so three of
+these are mostly "add a server + tags," not "build a subsystem." The one
+that isn't (LLM-as-target automations) is called out honestly below.
+
+### A. Browser driving / web control  — *MCP-shaped*
+- [ ] Add a **Chrome/Playwright MCP** server as a first-class Appendix
+      option. Candidates: `@playwright/mcp` (Microsoft, maintained,
+      a11y-tree based) or `chrome-devtools-mcp`. Stdio transport → the
+      existing MCP Connector path already runs these today; the work is
+      packaging + a curated tool-tag set, not new runtime.
+  - [ ] Decide the profile story: shared headless Chromium container
+        (`--isolated`, no user logins) vs. per-user persistent profile
+        (real cookies/logins — powerful, needs isolation + a consent
+        story). Default to isolated headless; document the opt-in.
+  - [ ] Tag the browser tools (`browser.*`) so agents get them by policy
+        and the UI can group/throttle them (see #8–10 tool tagging).
+- [ ] Sandbox note: browser automation + web content is untrusted-input
+      → prompt-injection surface. Needs the same "external content is
+      data" boundary the recall bridge uses; worth a short ADR before
+      enabling per-user by default.
+
+### B. Gmail MCP, multiple accounts at once  — *MCP-shaped, one new bit*
+- [ ] Add a Gmail MCP server (`@mcpjs/gmail` / `gmail-mcp-server`
+      family). Reads/sends/search across labels.
+- [ ] **Multiple accounts:** verify the existing MCP config supports N
+      instances of the *same* server type with distinct credentials
+      (per-account `gmail-work`, `gmail-personal` rows). If server identity
+      is currently keyed by command rather than a per-instance label, add
+      an instance-name column so two Gmail rows don't collide in the
+      registry. (This is the one small backend task in this section.)
+- [ ] OAuth token custody: tokens go in the requesting user's pi home
+      (0600), mirroring the subscription-credential isolation that already
+      exists — never global. Re-use the Appendix credential surface.
+- [ ] Scope default: read + search on; **send requires an explicit
+      per-account toggle** (an LLM that can mail from your account on a
+      loop is a loud mistake waiting to happen).
+
+### C. Automations — n8n / Node-RED as MCP  — *half MCP, half new*
+Two directions here; don't conflate them.
+- [ ] **C1 — LLM drives the automation tool (MCP, easy):** expose an
+      n8n or Node-RED instance to the agent as an MCP server so the LLM
+      can *trigger/list/inspect* existing workflows. Node-RED has MCP
+      community nodes; n8n exposes webhooks → an HTTP-transport MCP shim
+      or a thin `n8n-mcp`. Either lands on the existing connector.
+- [ ] **C2 — Automations trigger an LLM session (NOT MCP — new):** MCP is
+      LLM→tool (outbound). "A cron/webhook should *wake an agent with a
+      prompt*" is inbound and needs a real Octave endpoint:
+  - [ ] Design a **headless run** API: `POST /api/automations/:id/run`
+        that spins a session, sends a stored prompt to pi, streams to the
+        ledger, and (optionally) notifies — no browser attached. The pi
+        supervisor already spawns browser-less host sessions (pi-host
+        sidecar), so the runtime exists; what's missing is the trigger +
+        a stored-prompt + run-record model.
+  - [ ] Model: an `automation` row (name, owner, prompt, schedule/source,
+        notebook to land in, notify-to) + an `automation_run` history
+        table. Owner-scoped like everything else.
+  - [ ] Guardrails: per-automation budget + max-run-time caps, and a
+        dead-man (a failing automation posts its own error to the ledger —
+        silent failure is the worst outcome).
+  - [ ] Sources: Node-RED/n8n webhook → the run API; later Octave-native
+        cron so it works headless without a separate automation server.
+
+### D. "Just keep going" on coding projects  — *policy, not MCP*
+The itch: kick off a coding task, and since Gorim can't judge the code
+anyway, let the agent *run to completion on its own recommendations*
+instead of stopping for each "want me to do X?" This is an agent-control
+policy, and the riskiest item here — it's one bad auto-`rm -rf` from a
+bad day. Design for it explicitly rather than removing all the brakes.
+- [ ] **Auto-continue mode:** a per-session toggle where, when pi proposes
+      the next step, Octave accepts the *recommended* option and continues
+      without waiting — bounded, not infinite.
+  - [ ] **Budget as the primary brake:** max turns / tokens / wall-clock /
+        $ per run; hitting any cap pauses and surfaces to the user. This
+        is the thing that makes "keep going" safe enough to turn on.
+  - [ ] **Danger allow-list:** auto-accept only *non-destructive* actions;
+        file deletion, git push/force, network egress, package installs
+        that run post-scripts stay gated behind an explicit yes. Reuse the
+        permission model the browser tools need.
+  - [ ] **Checkpoint cadence:** every N steps, commit to a scratch branch
+        / snapshot the workspace so a runaway run is a rewind, not a loss.
+  - [ ] **Steer-anytime invariant:** user input mid-run interrupts cleanly
+        (the focus-mode steer path already exists); "keep going" must
+        never mean "uninterruptible."
+  - [ ] Surface run state in the context dock (steps done, budget spent,
+        next-action preview) so it stays legible while unattended.
+
+**Suggested ordering:** A and B ship almost immediately on the current MCP
+stack (small tagging/instance work + a sandbox decision). C1 rides along.
+Then C2 (inbound run API) — it's the unlock that makes D and scheduled
+automations real. Do D last, and only with the budget + allow-list brakes
+built in from the first commit.

@@ -7,6 +7,8 @@ export interface MessageListProps {
   messages: TranscriptMessage[];
   /** Hover "pin to margin" (D5 margin notes). Absent = button not shown. */
   onPin?: (message: TranscriptMessage) => void;
+  /** Row to flash after a margin-pin jump request. */
+  targetSeq?: number | null;
 }
 
 /**
@@ -51,7 +53,7 @@ function initials(author: string | null): string {
  * anything unexpected degrades to the neutral (user) rendering rather than
  * crashing — the endpoint is the filter authority.
  */
-export function MessageList({ messages, onPin }: MessageListProps) {
+export function MessageList({ messages, onPin, targetSeq }: MessageListProps) {
   if (messages.length === 0) {
     return (
       <p className={styles.empty} role="status">
@@ -120,7 +122,14 @@ export function MessageList({ messages, onPin }: MessageListProps) {
         return (
           <li
             key={message.seq}
-            className={[styles.row, isAgent ? styles.agentRow : styles.userRow].join(' ')}
+            className={[
+              styles.row,
+              isAgent ? styles.agentRow : styles.userRow,
+              message.seq === targetSeq ? styles.rowTarget : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            data-seq={message.seq}
           >
             {onPin && message.content && (
               <button

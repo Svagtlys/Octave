@@ -13,6 +13,7 @@ export default function LoginView() {
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -61,14 +62,24 @@ export default function LoginView() {
         </label>
         <label style={styles.label}>
           Password
-          <input
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            style={styles.input}
-          />
+          <span style={styles.pwWrap}>
+            <input
+              name="password"
+              type={showPw ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              style={{ ...styles.input, paddingRight: 62 }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              aria-pressed={showPw}
+              style={styles.pwToggle}
+            >
+              {showPw ? 'hide' : 'show'}
+            </button>
+          </span>
         </label>
         {error !== null && (
           <p role="alert" style={styles.error}>
@@ -108,6 +119,19 @@ const styles: Record<string, CSSProperties> = {
     padding: '9px 12px',
     color: colors.text,
     fontSize: '0.9rem',
+  },
+  pwWrap: { position: 'relative', display: 'block' },
+  pwToggle: {
+    position: 'absolute',
+    right: 8,
+    bottom: 5,
+    border: 0,
+    background: 'none',
+    color: colors.textDim,
+    fontSize: '0.75rem',
+    cursor: 'pointer',
+    padding: '2px 6px',
+    fontFamily: 'inherit',
   },
   error: { color: colors.err, fontSize: '0.85rem', margin: 0 },
   button: {

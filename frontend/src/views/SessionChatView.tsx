@@ -337,6 +337,43 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     setPageRun(awaitingReply, status === 'open');
   }, [awaitingReply, status, setPageRun]);
 
+  // Margin-pin "jump": the shell panel asks for a transcript seq; scroll
+  // it into view and flash it. If the message is older than the loaded
+  // window, page backwards (bounded) and retry.
+  const { jumpSeq, clearJump } = chrome;
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const [jumpTarget, setJumpTarget] = useState<number | null>(null);
+  // Latest values for the retry loop without re-arming the effect.
+  const pagerRef = useRef({ prevCursor, prepending, loadOlder });
+  pagerRef.current = { prevCursor, prepending, loadOlder };
+  useEffect(() => {
+    if (jumpSeq == null) return;
+    let cancelled = false;
+    let tries = 0;
+    const attempt = () => {
+      if (cancelled) return;
+      const el = transcriptRef.current?.querySelector(`[data-seq="${jumpSeq}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setJumpTarget(jumpSeq);
+        clearJump();
+        window.setTimeout(() => !cancelled && setJumpTarget(null), 2200);
+        return;
+      }
+      const pager = pagerRef.current;
+      if (tries < 4 && pager.prevCursor !== null && !pager.prepending) {
+        tries += 1;
+        void pager.loadOlder().then(() => window.setTimeout(attempt, 250));
+      } else {
+        clearJump(); // never on this page (or paged out beyond the cap)
+      }
+    };
+    attempt();
+    return () => {
+      cancelled = true;
+    };
+  }, [jumpSeq, clearJump]);
+
 
   const handlePinToMargin = useCallback(
     (m: TranscriptMessage) => {
@@ -521,7 +558,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 {piTurn.compactionNote}
               </p>
             )}
-            <MessageList messages={messages} onPin={handlePinToMargin} />
+                        <div ref={transcriptRef}>
+              <MessageList messages={messages} onPin={handlePinToMargin} targetSeq={jumpTarget} />
+            </div>
             {awaitingReply &&
               !provisional.thinking &&
               !provisional.text &&

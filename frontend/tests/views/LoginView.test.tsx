@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   createMemoryHistory,
   createRouter,
@@ -112,5 +113,20 @@ describe('LoginView', () => {
         await screen.findByText('Octave')
       ).toBeDefined();
     });
+  });
+});
+
+describe('LoginView password visibility', () => {
+  it('toggles the password field type', async () => {
+    vi.mocked(fetchMe).mockRejectedValue(new apiMocks.ApiError(401, 'nope'));
+    renderAt('/login');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    const input = document.querySelector('input[name="password"]') as HTMLInputElement;
+    expect(input.type).toBe('password');
+    const toggle = screen.getByRole('button', { name: /show|hide/i });
+    await userEvent.click(toggle);
+    expect(input.type).toBe('text');
+    await userEvent.click(screen.getByRole('button', { name: /show|hide/i }));
+    expect(input.type).toBe('password');
   });
 });

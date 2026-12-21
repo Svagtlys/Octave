@@ -23,3 +23,15 @@ describe('MessageList pin affordance', () => {
     expect(screen.queryByRole('button', { name: /margin/i })).toBeNull();
   });
 });
+
+describe('MessageList jump target', () => {
+  it('stamps rows with data-seq and flashes the target', () => {
+    const { rerender } = render(<MessageList messages={[msg]} targetSeq={null} />);
+    let li = document.querySelector('[data-seq="3"]');
+    expect(li).toBeTruthy();
+    expect(li?.className).not.toContain('rowTarget');
+    rerender(<MessageList messages={[msg]} targetSeq={3} />);
+    li = document.querySelector('[data-seq="3"]');
+    expect(li?.className).toContain('rowTarget');
+  });
+});

@@ -140,3 +140,11 @@
 }
 .row:hover .pinAct,
 .pinAct:focus-visible { opacity: 1; }
+
+/* margin-pin jump target: a brief ember glow while the reader orients */
+.rowTarget {
+  background: rgba(179, 84, 30, 0.1);
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px rgba(179, 84, 30, 0.4);
+  transition: box-shadow 0.4s ease;
+}

@@ -25,7 +25,7 @@ export default function MarginNotesPanel({
   open: boolean;
   onClose: () => void;
 }) {
-  const { cited, toggleCite, marginVersion } = useShellChrome();
+  const { cited, toggleCite, marginVersion, requestJump } = useShellChrome();
   const [notes, setNotes] = useState<MarginNoteT[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -104,6 +104,19 @@ export default function MarginNotesPanel({
                 >
                   {citedIds.has(n.id) ? '✓ citing' : 'cite →'}
                 </button>
+                {n.kind === 'pin' && n.source_seq != null && (
+                  <button
+                    type="button"
+                    className={styles.citeBtn}
+                    title="Jump to the message this was pinned from"
+                    onClick={() => {
+                      requestJump(n.source_seq as number);
+                      if (open) onClose();
+                    }}
+                  >
+                    ↖ jump
+                  </button>
+                )}
                 <button
                   type="button"
                   className={styles.delBtn}

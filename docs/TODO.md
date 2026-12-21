@@ -239,12 +239,22 @@ to touch — with the user always holding veto.
 
 ## Remote providers (Anthropic / OpenAI)
 
-- [ ] Subscription/API providers + seamless switching — **researched, planned,
-      unbuilt**: see `plans/subscription-providers.md` (pi 1.10 support
-      matrix, ChatGPT sign-in flows, Anthropic = API key/OAuth token not a
-      supported subscription, key storage via Vault, model-catalog merging).
-      Wire-in points already exist: settings_inference routes + the
-      default_model_known guard generalize to remote catalogs.
+- [ ] **Claude Pro/Max/Ultra via `pi-claude-pro`** (pi.dev registry) — sends
+      every request with the Claude Code identity (UA, `x-app`, session +
+      billing headers, pinned CC version w/ retry-on-named-version), no
+      Claude Code install, no API key, usage footers; keeps API-key traffic
+      untouched. Unofficial/ToS-gray + server-contract-fragile → ship as an
+      **experimental, off-by-default** provider toggle. Integration sketch +
+      alternatives (`pi-claude-oauth`, `@gotgenes/pi-anthropic-auth`,
+      `@justjoshn/pi-anthropic-oauth-v2`) in `plans/subscription-providers.md`.
+- [ ] ChatGPT/Codex/Copilot subscriptions — pi-native `/login` flows (see the
+      plan's support matrix); same Appendix login-paste surface as above.
+- [ ] Seamless switching — already real (`pi_set_model`); virtual-model
+      router (`router/auto`) remains the phase-3 option for policy routing.
+
+**Ordering (2026-12-21):** the numbered build order for everything above
+lives in the README Roadmap — provider first, focus mode second, then the
+viewer→ink→sketchpad staircase.
 
 Ordering thought: ledger-viewer → ink-on-ledger → sketch composer is one
 progressive staircase (same viewer/ink code); artifacts + the two

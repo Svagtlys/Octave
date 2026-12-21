@@ -77,23 +77,51 @@ state (branch `pi-runtime`):
 - Transcript ingest → memory without being asked
 - Session summaries rebuilt on pi transcripts
 - Model catalog + capability tags served by pi; Settings drives pi's model
-  discovery (`local-models.json` projection)
+  discovery (`local-models.json` projection) + cold-boot retry hardening
+  and the `default_model_known` guard
 - Split-runtime transport seam (`SubprocessTransport` / `WsTransport` +
   PiHost) with a `pi_runners` registry
 - Multi-user auth, tool-call gate extension, form round-trips, table
   rendering for structured tool output
+- Notebook UI swap (E³): paper skin, ToC-first nav, notebooks/pages/
+  ribbon pins/Now pile/margin notes/Appendix, desktop margin column
+- Household UI (add/deactivate/reactivate members) + owner password
+  reset (`PATCH /auth/users/{id}/password`, instant session revoke)
+- Container E2E (fresh-volume browser test) + deployed to `thought`
+  (runbook: [docs/DEPLOY.md](docs/DEPLOY.md))
 
-**Next (Phase 5 tail)**
+**Up next (ordered 2026-12-21)**
+1. **Claude Pro/Max/Ultra provider** via
+   [`pi-claude-pro`](https://pi.dev/packages/pi-claude-pro) — research +
+   integration sketch in
+   [plans/subscription-providers.md](plans/subscription-providers.md).
+   Biggest unlock (a strong generalist beside the local rig); baking,
+   Appendix login-paste flow, experimental toggle. Seamless switching
+   (`pi_set_model`) already ships.
+2. **Focus mode for chat, model-triggerable** — the first "model-control
+   tool + transcript card" seam; items 9–10 reuse it. Smallest win.
+3. **Speech-to-text input** — mic key → editable composer text; whisper
+   sidecar probe on `thought` first (no TTS/STT on the Lemonade proxy
+   today).
+4. **Ledger item viewers** — PDFs/images inline (lightbox/reader). First
+   rung of the ink staircase (4 → 5 → 7 → 8).
+5. **Sketchpad composer attachment** — draw in Octave, submit via chat.
+6. **LLM web-page artifacts** — sandboxed iframe, versioned, openable
+   as pages.
+7. **Ink on ledger items** — annotations as first-class objects, flow
+   back into context.
+8. **Ink on artifacts** — screenshot→drawable route (see TODO).
+9. **LLM settings tool** (allowlisted, before→after card + undo) —
+   reuses seam from 2.
+10. **LLM agent creation** (propose → diff card → approve) — reuses
+    seam from 2; last until the review-card UX is battle-tested.
+11. **Text-to-speech output** — read-aloud, sentence-chunked; shares the
+    engine probe from 3.
+
+**Still parked**
 - Multi-PC integration pass: reverse-SSH tunnel runbook + real
-  second-machine verification of `WsTransport` → PiHost — folded into
-  [ADR 0006 draft](docs/adr/0006-cross-machine-session-handoff.md)
-  (session handoff + failover reclaim between server and paired PCs)
-
-**Later (toward 1.0.0)**
-- Desktop-catered UI layout (current Notebook UI is optimized for
-  phone; desktop should use width — e.g. ToC sidebar + page column,
-  hover states, keyboard-first nav — without losing the mobile skin)
-- Multi-user owners UI (add/deactivate users; per-user scope checks)
+  second-machine verification of `WsTransport` → PiHost
+  ([ADR 0006 draft](docs/adr/0006-cross-machine-session-handoff.md))
 - Charts for structured tool output (needs an output schema to honor)
 - Runners settings UI
 - pgvector adapter; per-user OS-level isolation if a real use case appears

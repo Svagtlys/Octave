@@ -16,7 +16,26 @@ credentials in `<agent-dir>/auth.json`, auto-renewal where the provider allows:
 | Google AI Ultra | `google-ai-ultra` | browser | **7-day expiry** |
 | SuperGrok/X Premium, Kimi, Meta, Z.AI, Qwen/Xiaomi token plans | various | sign-in or API key | varies (Meta manual) |
 
-**Anthropic Claude Pro/Max: NOT a supported subscription in pi.**
+> **UPDATE 2026-12-21 — this is now a solved problem upstream.** `pi-claude-pro`
+> (pi.dev/npm, MIT, HugoLopes45/pi-extensions) turns a Claude Pro/Max/Ultra plan
+> into working pi models with **no API key and no Claude Code install**: every
+> request is sent with the Claude Code identity (user-agent, `x-app`, session
+> header, billing block), claims a pinned CC version (auto-retries the version
+> Anthropic names in an error), moves Pi's `<docs>` block out of the system
+> prompt (so Anthropic doesn't bill extra usage), shows 5h/weekly usage in the
+> footer, and leaves API-key traffic untouched. Pi's built-in Anthropic OAuth
+> login still does the token dance. Related: `pi-claude-oauth` (same author,
+> requires a local `claude --version`), `@gotgenes/pi-anthropic-auth`,
+> `@justjoshn/pi-anthropic-oauth-v2` — pi-claude-pro is the most complete.
+> Octave integration: bake `pi install npm:pi-claude-pro` into the pi-home
+> template; auth.json stays per-user (already true); surface a login-paste
+> flow in Appendix → providers (the OAuth URL dance happens in the user's
+> browser, token lands in their pi home). Same ToS/server-contract caveats
+> below — flag it **experimental** in the UI, off by default, one toggle.
+
+**Anthropic Claude Pro/Max: NOT a supported subscription in pi** (upstream) —
+bridged by `pi-claude-pro`, see update above.
+(Original analysis kept below for the record.)
 pi accepts `ANTHROPIC_API_KEY` (API billing) and recognizes
 `ANTHROPIC_OAUTH_TOKEN` (docs/providers.md:71) — so a Claude-plan OAuth
 token (`claude setup-token`, `sk-ant-oat…`) mechanically works and pi will

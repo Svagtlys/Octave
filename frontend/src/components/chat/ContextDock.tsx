@@ -1,5 +1,6 @@
 import { useConversations } from '../../lib/api/useConversations';
 import { useShellChrome } from '../layout/ShellChrome';
+import LedgerStrip from './LedgerStrip';
 import styles from './ContextDock.module.css';
 
 /**
@@ -63,6 +64,8 @@ export default function ContextDock({
           <span>{session ? new Date(session.last_activity).toLocaleString() : '—'}</span>
         </div>
       </div>
+
+      <LedgerStrip sessionId={sessionId} />
 
       <div>
         <div className={styles.sect}>Related</div>

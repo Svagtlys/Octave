@@ -166,6 +166,59 @@ def _sanitize_images(raw: object) -> list[dict] | None:
     return out or None
 
 
+async def _mirror_chat_images(
+    app_state: object, session_id: str, user_id: str, images: list[dict]
+) -> None:
+    """Copy inbound chat images into the page ledger (session_files).
+
+    Best-effort by design: a ledger hiccup must never sink the user's
+    prompt. Transcript ingest stays text-only; this is the only place
+    the bytes survive a reload."""
+    import base64
+    import logging
+
+    from octave.db.file_store import SessionFileStore, resolve_files_root
+    from octave.db.models.files import VIEWABLE_MIMES
+
+    log = logging.getLogger(__name__)
+    factory = getattr(app_state, "db_session_factory", None)
+    if factory is None:
+        return
+    try:
+        root = getattr(app_state, "files_root", None)
+        if root is None:
+            async with factory() as probe:
+                url = str(probe.get_bind().url)
+            root = resolve_files_root(url)
+            app_state.files_root = root  # cheap one-shot cache
+        async with factory() as db:
+            store = SessionFileStore(db)
+            for i, img in enumerate(images):
+                mime = str(img.get("mimeType", ""))
+                if mime not in VIEWABLE_MIMES:
+                    continue
+                data = base64.b64decode(img.get("data", ""))
+                if not data:
+                    continue
+                ext = {
+                    "image/png": ".png",
+                    "image/webp": ".webp",
+                    "image/gif": ".gif",
+                }.get(mime, ".jpg")
+                await store.add(
+                    session_id=session_id,
+                    user_id=user_id,
+                    data=data,
+                    filename=f"image-{i + 1}{ext}",
+                    mime=mime,
+                    source="chat",
+                    files_root=root,
+                )
+            await db.commit()
+    except Exception:  # noqa: BLE001 — ledger is never fatal
+        log.warning("chat image ledger failed for %s", session_id, exc_info=True)
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     user_id = await _resolve_identity(websocket)
@@ -207,6 +260,19 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     await websocket.close(code=4403)
                     return
                 runtime = getattr(websocket.app.state, "pi_runtime", None)
+                # Ledger mirroring precedes the runtime check: images
+                # belong to the page even when no agent is configured.
+                try:
+                    images = _sanitize_images(message.get("images"))
+                except ValueError as exc:
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "error": str(exc)})
+                    )
+                    continue
+                if images:
+                    await _mirror_chat_images(
+                        websocket.app.state, session_id, user_id, images
+                    )
                 if runtime is None:
                     await websocket.send_text(
                         json.dumps(
@@ -221,15 +287,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     # Fire-and-forget prompt; the answer streams back to
                     # every joined socket as pi_event frames (P1-6/7).
                     try:
-                        images = _sanitize_images(message.get("images"))
                         if images:
                             await runtime.prompt(session_id, content, images=images)
                         else:
                             await runtime.prompt(session_id, content)
-                    except ValueError as exc:
-                        await websocket.send_text(
-                            json.dumps({"type": "error", "error": str(exc)})
-                        )
                     except Exception as exc:  # noqa: BLE001
                         await websocket.send_text(
                             json.dumps({"type": "error", "error": str(exc)})

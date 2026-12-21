@@ -11,6 +11,7 @@ from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router
 from octave.routes.devices import router as devices_router
 from octave.routes.devices import ws_router as pi_host_ws_router
+from octave.routes.files import router as files_router
 from octave.routes.frontend import mount_frontend
 from octave.routes.health import router as health_router
 from octave.routes.mcp_servers import router as mcp_servers_router
@@ -70,6 +71,7 @@ app.include_router(settings_inference_router, prefix="/api")
 app.include_router(settings_mcp_router, prefix="/api")
 app.include_router(summaries_router, prefix="/api")
 app.include_router(devices_router, prefix="/api")
+app.include_router(files_router, prefix="/api")
 app.include_router(notebooks_router, prefix="/api")
 app.include_router(stickies_router, prefix="/api")
 app.include_router(speech_router, prefix="/api")

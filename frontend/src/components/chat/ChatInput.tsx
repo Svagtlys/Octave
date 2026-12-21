@@ -3,6 +3,7 @@ import type { ChangeEvent, DragEvent, KeyboardEvent, ClipboardEvent } from 'reac
 import { Button, Textarea } from '../ui';
 import type { ImageAttachment } from '../../lib/api/useSessionSocket';
 import { transcribeClip } from '../../lib/api/speech';
+import { notifyLedgerChanged } from '../../lib/api/files';
 import { MicRecorder } from '../../lib/audio/wavrecorder';
 import styles from './ChatInput.module.css';
 
@@ -148,6 +149,9 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     setImages([]);
     setNotice(null);
     onSend(trimmed, out);
+    // The server mirrors chat images into the page ledger as it sends;
+    // give open ledger strips a nudge to pick them up.
+    if (out.length > 0) notifyLedgerChanged();
   }, [text, images, disabled, onSend, clearText]);
 
   const handleChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {

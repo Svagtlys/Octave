@@ -58,6 +58,11 @@ async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db_adapter = adapter
         app.state.db_engine = engine
         app.state.db_session_factory = adapter.make_session_factory(engine)
+        # Page-ledger blob root (env OCTAVE_FILES_ROOT wins; else beside
+        # the SQLite file). Resolved once, read by the files routes.
+        from octave.db.file_store import resolve_files_root
+
+        app.state.files_root = resolve_files_root(config.sync_url)
         logger.info(
             "database ready: adapter=%s dim=%s",
             config.adapter,

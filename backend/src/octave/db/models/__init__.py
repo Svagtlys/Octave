@@ -8,6 +8,7 @@ are TEXT with app-level validation so the enums can grow without migrations.
 from octave.db.models.auth import AuthSession
 from octave.db.models.base import Base, utcnow
 from octave.db.models.core import Agent, Participant, User
+from octave.db.models.files import SessionFile
 from octave.db.models.inference import InferenceConfig, ModelTagDef
 from octave.db.models.ingest import IngestCursor
 from octave.db.models.margins import MarginNote
@@ -36,6 +37,7 @@ __all__ = [
     "SessionParticipant",
     "Sticky",
     "MarginNote",
+    "SessionFile",
     "User",
     "VaultItem",
     "utcnow",

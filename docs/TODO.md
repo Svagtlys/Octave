@@ -173,3 +173,53 @@ the mobile layout:
       desktop widths instead of the mobile fold
 - [ ] Breakpoint audit: Settings/Appendix tables on wide screens
       (they currently stack like phone cards)
+
+## Artifacts, Ink & LLM Control (added 2026-12-21)
+
+A cluster: the model gets hands on Octave's surfaces, and Octave gets a
+drawing layer. Anything the user can point at, the model should be able
+to touch — with the user always holding veto.
+
+- [ ] **LLM web-page artifacts** — assistant emits self-contained HTML/CSS/JS
+      artifacts (dashboards, mockups, one-page tools) rendered in an
+      Octave artifact pane (sandboxed iframe), versioned per turn,
+      openable as notebook pages. Start: artifact fence convention in the
+      transcript (` ```artifact `) → store → viewer route.
+- [ ] **LLM can change Octave settings** — expose a narrow, allowlisted
+      settings tool (MCP or built-in) over the settings the model
+      legitimately steers (default model, focus mode on/off, inference
+      params). Every write surfaces a settings-change card in the
+      transcript with before→after and a one-click undo. Never exposes
+      secrets/vault.
+- [ ] **Focus mode for chat, model-triggerable** — chrome-free read: ToC,
+      spine, rail and stickies fold away; transcript + composer only.
+      Manual toggle (key + masthead) AND a model tool (`set_focus_mode`)
+      for "let's go deep" moments; user can always exit, model cannot
+      lock the user in.
+- [ ] **LLM can create agents** — model drafts agent definitions
+      (name, system prompt, model, skill bindings) via a tool; creation
+      goes through the same review/edit flow as the Agents appendix page
+      (propose → diff card → user approves). Same seam later powers
+      "clone this agent with X changed".
+- [ ] **View context-ledger items in Octave** — PDFs and images attached
+      to sessions render inline (page thumbnails, image previews) from
+      the ledger/session view instead of only being referenced as text;
+      click → lightbox/reader.
+- [ ] **Draw on context-ledger items** — annotation layer over ledger
+      viewers: freehand ink, arrows, rectangles; strokes persist as
+      first-class ledger annotations (not flattened pixels) and flow
+      back into the model's context as an image + the annotation set.
+- [ ] **Draw on web-page artifacts (or screenshot + draw)** — same ink
+      layer on artifact renders. Two routes; pick after prototyping:
+      (a) overlay ink over the live iframe with pointer-events
+      coordination, (b) one-click screenshot of the artifact → becomes a
+      drawable ledger image. (b) is simpler and survives re-renders.
+- [ ] **Create a drawing in Octave, submit via chat** — a blank-canvas
+      composer attachment (sketch pad sheet): draw, optionally
+      hand/lasso-edit, attach to the next prompt as an image part. The
+      full-circle item: drawings the model makes come back drawable, and
+      drawings the user makes go out as first-class input.
+
+Ordering thought: ledger-viewer → ink-on-ledger → sketch composer is one
+progressive staircase (same viewer/ink code); artifacts + the two
+model-control tools are independent and can interleave.

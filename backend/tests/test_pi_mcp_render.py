@@ -1,6 +1,7 @@
 """mcp.json projection (Phase 2 P2-1): pure unit + runtime integration."""
 
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -237,7 +238,7 @@ class TestRuntimeProjection:
         entry = renderer.rendered_json[MCP_JSON_NAME]["mcpServers"]["octave-recall"]
         assert entry["enabled"] is True
         assert entry["args"] == ["-m", "octave.recall.server"]
-        assert entry["command"].endswith("python")
+        assert entry["command"] == sys.executable
         # PYTHONPATH is pinned to the running octave's package root so
         # the child imports regardless of how the server was launched.
         assert entry["env"]["OCTAVE_RECALL_USER_ID"] == "alice"

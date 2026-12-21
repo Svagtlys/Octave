@@ -270,7 +270,7 @@ class PiSupervisor:
                 # would hold the session SPAWNING for all of it. The
                 # prompt path (below) closes any remaining race.
                 sess.model_ready = asyncio.create_task(
-                    self._apply_default_model(session_id, client, model, attempts=10)
+                    self._apply_default_model(session_id, client, model, attempts=20)
                 )
         except Exception as exc:  # noqa: BLE001 - spawn boundary, report all
             if client is not None:

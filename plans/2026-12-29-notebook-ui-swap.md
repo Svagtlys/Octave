@@ -51,11 +51,18 @@ Sheet-music variants (G/H) shelved. Three phases, sequential; commit per phase-s
 - frontend: ToC renders notebooks/recent, NotebookView lists pages, pin toggles API,
   stickies add/dismiss/persist calls, Appendix sections render; fix App.test.tsx for new `/`.
 
-## Phase 2 — Container finish
-- Fix model discovery in-image: replicate what dev `~/.pi/agent/` has (settings + local-models
-  discovery path for `npm:pi-local-models`); verify via `get_available_models` RPC in container.
-- Full E2E in container: bootstrap → login → inference config → chat spawn (local).
-- Deploy target: `thought` (122 GiB). Runbook in docs/DEPLOY.md.
+## Phase 2 — Container finish ✅ (2026-12-21)
+- [x] Model discovery in-image: WORKED all along (22 models; earlier "failure" was `docker exec`
+      probes missing PID 1's `NODE_EXTRA_CA_CERTS` — uvicorn spawns inherit it via os.environ).
+- [x] Full E2E in container: setup → login → inference save → notebook → page → chat →
+      assistant reply VERIFIED in the live UI (fresh volume, :8124). Transcript REST lags the
+      live turn by design (ingest at idle).
+- [x] Race/hardening found en route: discovery retry window in local_models_payload
+      (30×5s — beats cold engine boot; default was 3×1.5s) + supervisor attempts 10→20.
+- [x] Guard: PUT /settings/inference reports `default_model_known` (false = name not in the
+      engine catalog — the ACE-Step-Music footgun); UI warns. Non-blocking per spec #189 D4.
+- [x] Runbook: docs/DEPLOY.md (CA placement, model picking, troubleshooting).
+- [ ] Actual deploy to thought: next step (needs repo/image on thought).
 
 ## Phase 3 — Multi-user (owner creates users)
 - Backend HTTP surface already exists: POST /auth/users, GET /auth/users, PATCH role/status

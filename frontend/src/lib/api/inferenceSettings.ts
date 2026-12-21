@@ -39,6 +39,9 @@ export interface ModelListResult {
 export interface ProbeFields {
   tags_probed: boolean;
   tags_derived_for: number;
+  /** False: saved default model is not in the engine catalog. None:
+   * engine unreachable at save time (not a verdict). */
+  default_model_known?: boolean | null;
 }
 
 export interface InferenceConfigUpdate extends InferenceConfig, ProbeFields {}

@@ -292,9 +292,12 @@ class TestLocalModelsProjection:
         from octave.pi_bridge.context_render import local_models_payload
 
         assert local_models_payload("https://lemonade.internal/api/v1/") == {
+            "retry": {"attempts": 30, "delayMs": 5000},
             "url": "https://lemonade.internal/api"
         }
-        assert local_models_payload("http://box:1234") == {"url": "http://box:1234"}
+        p = local_models_payload("http://box:1234")
+        assert p["url"] == "http://box:1234"
+        assert p["retry"]["attempts"] == 30
 
     async def test_spawn_renders_local_models_from_inference_row(
         self, real_env
@@ -331,4 +334,7 @@ class TestLocalModelsProjection:
         doc = json.loads(
             (renderer.paths("alice").root / "local-models.json").read_text()
         )
-        assert doc == {"url": "http://rig.local:13305"}
+        assert doc == {
+            "url": "http://rig.local:13305",
+            "retry": {"attempts": 30, "delayMs": 5000},
+        }

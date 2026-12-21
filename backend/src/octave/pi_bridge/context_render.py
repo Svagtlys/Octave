@@ -157,15 +157,20 @@ def skills_tree(rows: SequenceLike) -> dict[str, str]:
 LOCAL_MODELS_NAME = "local-models.json"
 
 
-def local_models_payload(base_url: str) -> dict[str, str]:
+def local_models_payload(base_url: str) -> dict:
     """``local-models.json`` for pi (docs/settings.md).
 
     Octave settings store the OPENAI-COMPATIBLE base (``…/api/v1``);
     pi's local-models discovery wants the server root — strip a trailing
     ``/v1``. Anything else passes through untouched (garbage in, loud pi
     error out — we do not guess hosts).
+
+    ``retry`` outranks pi-local-models' defaults (3 × 1.5 s — tuned for
+    a warm server). Octave spawns pi against engines it may itself be
+    cold-starting (Lemonade loading a just-requested GGUF), so discovery
+    must ride out the boot: 30 tries × 5 s covers ~2.5 minutes.
     """
     url = base_url.rstrip("/")
     if url.endswith("/v1"):
         url = url[: -len("/v1")]
-    return {"url": url}
+    return {"url": url, "retry": {"attempts": 30, "delayMs": 5000}}

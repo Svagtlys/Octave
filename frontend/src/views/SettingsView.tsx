@@ -144,11 +144,13 @@ export default function SettingsView() {
       setKeySet(res.api_key_set);
       setSaveState('saved');
       setProbeNote(
-        res.tags_probed
-          ? res.tags_derived_for > 0
-            ? `Derived tags for ${res.tags_derived_for} model${res.tags_derived_for === 1 ? '' : 's'}.`
-            : null
-          : "Couldn't derive tags from the engine."
+        res.default_model_known === false
+          ? `Saved — but “${res.default_model ?? 'the default model'}” is not in the engine's catalog. Pick a model from Fetch models, or chats will use whatever the engine serves first.`
+          : res.tags_probed
+            ? res.tags_derived_for > 0
+              ? `Derived tags for ${res.tags_derived_for} model${res.tags_derived_for === 1 ? '' : 's'}.`
+              : null
+            : "Couldn't derive tags from the engine."
       );
     } catch (err) {
       setSaveMessage(describeError(err, 'save settings'));

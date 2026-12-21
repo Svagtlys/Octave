@@ -102,6 +102,11 @@ class UpdateInferenceConfigRequest(BaseModel):
 class InferenceConfigUpdateResponse(InferenceConfigResponse):
     tags_probed: bool
     tags_derived_for: int
+    default_model_known: bool | None = None
+    """False: the saved default is not in the engine's catalog (the probe
+    saw the engine, the name just doesn't exist there). None: the probe
+    could not reach the engine — unknown, not a verdict. Non-blocking
+    either way (spec #189 D4); the UI warns."""
 
 
 def _to_response(
@@ -278,13 +283,27 @@ async def put_inference_config(
         clear_api_key=body.clear_api_key,
     )
     await session.commit()
+    # One catalog fetch feeds both the capability probe and the default
+    # model sanity check (below); engine-down must never block the save.
+    default_model_known: bool | None = None
+    models: list[dict] | None = None
+    try:
+        models = _merge_engine_meta(
+            await _catalog(request, user.id),
+            await _engine_raw_models(request, session),
+        )
+        if body.default_model:
+            default_model_known = any(m.get("id") == body.default_model for m in models)
+    except (ModelCatalogError, SQLAlchemyError):
+        models = None
     tags_probed, tags_derived_for = await _run_probe(
-        request, session, owner_id=user.id
+        request, session, models, owner_id=user.id
     )
     return InferenceConfigUpdateResponse(
         **_to_response(entry, source="db").model_dump(),
         tags_probed=tags_probed,
         tags_derived_for=tags_derived_for,
+        default_model_known=default_model_known,
     )
 
 

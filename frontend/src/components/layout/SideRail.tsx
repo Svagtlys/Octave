@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { SessionSummary } from '../../lib/api/sessions';
+import { useConversations } from '../../lib/api/useConversations';
 import { dismissSticky, fetchStickies, type Sticky } from '../../lib/api/stickies';
 import styles from './SideRail.module.css';
 
@@ -9,9 +9,11 @@ import styles from './SideRail.module.css';
  * Rendered next to the page column at ≥1400px (CSS-gated); the floating
  * RibbonRail/StickiesLayer cover smaller screens.
  */
-export default function SideRail({ pinnedPages }: { pinnedPages: SessionSummary[] }) {
+export default function SideRail() {
   const [stickies, setStickies] = useState<Sticky[]>([]);
   const navigate = useNavigate();
+  const conversations = useConversations();
+  const pinnedPages = conversations.sessions.filter((c) => c.pinned);
 
   useEffect(() => {
     fetchStickies().then((all) => setStickies(all.slice(0, 8))).catch(() => setStickies([]));

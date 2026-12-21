@@ -200,12 +200,12 @@
 
 /* ---- D5 desktop chrome ---- */
 
-/* Panels hide themselves; .layout stays column (panels are fixed drawers)
-   until 1760, when the margin docks in-flow too. */
-.edgeTabMargin,
+/* the desk row (margin | page | rail) is AppShell's; this page keeps only
+   its page-context drawer tab, which rides the viewport's right edge. */
 .edgeTabDock {
   position: fixed;
-  top: 46%;
+  right: 0;
+  top: 38%;
   z-index: 55;
   border: 1px solid var(--color-border);
   background: #f6efe1;
@@ -216,25 +216,8 @@
   cursor: pointer;
   writing-mode: vertical-rl;
   letter-spacing: 0.1em;
-  border-radius: 4px 0 0 4px;
-  box-shadow: 0 2px 6px rgba(35, 32, 28, 0.14);
-}
-.edgeTabMargin { left: 0; }
-.edgeTabDock {
-  right: 0;
   border-radius: 0 4px 4px 0;
-  top: 38%;
-}
-
-/* margin docks at 1760; edge tab retires */
-@media (min-width: 1760px) {
-  .edgeTabMargin { display: none; }
-}
-@media (min-width: 1400px) {
-  .edgeTabDock { display: none; }
-}
-@media (max-width: 1023px) {
-  .edgeTabMargin { left: 0; } /* phone keeps the tab; panels are sheets */
+  box-shadow: 0 2px 6px rgba(35, 32, 28, 0.14);
 }
 
 /* ref tray: cited margin notes riding into the next prompt */
@@ -266,10 +249,4 @@
   color: var(--color-accent);
   font-size: 0.7rem;
   padding: 0;
-}
-
-/* the page row: [margin] [chat] [dock] [rail] once there's room */
-@media (min-width: 1400px) {
-  .layout { flex-direction: row; }
-  .chatColumn { flex: 1 1 auto; min-width: 0; }
 }

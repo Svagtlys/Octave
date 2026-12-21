@@ -5,43 +5,47 @@ import {
   fetchMargins,
   type MarginNoteT,
 } from '../../lib/api/margins';
+import { useShellChrome } from '../layout/ShellChrome';
 import styles from './MarginNotesPanel.module.css';
 
 /**
- * The reading margin for one page (D5): jottings + pinned responses; a
- * "cite" toggle puts a note in the current prompt's ref tray (the parent
- * owns the tray and composes citations into the sent text).
+ * The reading margin for one page (D5). Mounted by the AppShell on every
+ * route at the dock breakpoint: with a session it holds that page's
+ * notes; without one it reads as the empty column it is (the desk keeps
+ * its shape). Cite state lives in the shell so the chat composer's ref
+ * tray and this panel agree.
  */
 export default function MarginNotesPanel({
   sessionId,
   open,
   onClose,
-  citedIds,
-  onToggleCite,
 }: {
-  sessionId: string;
-  /** Drawer state below 1760px (ignored when docked in-flow). */
+  sessionId: string | null;
+  /** Drawer state below the docking breakpoint (ignored when docked). */
   open: boolean;
   onClose: () => void;
-  citedIds: Set<string>;
-  onToggleCite: (note: MarginNoteT) => void;
 }) {
+  const { cited, toggleCite, marginVersion } = useShellChrome();
   const [notes, setNotes] = useState<MarginNoteT[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
+    if (!sessionId) {
+      setNotes([]);
+      return;
+    }
     fetchMargins(sessionId).then(setNotes).catch(() => setNotes([]));
   }, [sessionId]);
 
   useEffect(() => {
     setNotes([]);
     load();
-  }, [load]);
+  }, [load, marginVersion]);
 
   const add = () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || !sessionId) return;
     setBusy(true);
     createMargin(sessionId, text)
       .then((row) => {
@@ -52,6 +56,8 @@ export default function MarginNotesPanel({
       .finally(() => setBusy(false));
   };
 
+  const citedIds = new Set(cited.map((r) => r.id));
+
   return (
     <aside
       className={`${styles.panel} ${open ? styles.panelOpen : ''}`}
@@ -59,55 +65,80 @@ export default function MarginNotesPanel({
     >
       <div className={styles.sect}>
         Margin{' '}
-        <button type="button" className={`${styles.delBtn} ${styles.drawerClose}`} onClick={onClose} aria-label="Close margin">
+        <button
+          type="button"
+          className={`${styles.delBtn} ${styles.drawerClose}`}
+          onClick={onClose}
+          aria-label="Close margin"
+        >
           ✕
         </button>
       </div>
 
-      {notes.length === 0 && <p className={styles.empty}>Pin answers you keep needing — hover a response.</p>}
+      {!sessionId ? (
+        <p className={styles.empty}>
+          The margin belongs to a page — open one to pin answers or jot.
+        </p>
+      ) : (
+        <>
+          {notes.length === 0 && (
+            <p className={styles.empty}>
+              Pin answers you keep needing — hover a response.
+            </p>
+          )}
 
-      {notes.map((n) => (
-        <div key={n.id} className={`${styles.note} ${n.kind === 'pin' ? styles.notePin : ''}`}>
-          {n.body}
-          <div className={styles.noteMeta}>
-            <span>{n.kind === 'pin' ? '📌 pinned' : '✎ note'}</span>
-            <button
-              type="button"
-              className={`${styles.citeBtn} ${citedIds.has(n.id) ? styles.cited : ''}`}
-              aria-pressed={citedIds.has(n.id)}
-              onClick={() => onToggleCite(n)}
+          {notes.map((n) => (
+            <div
+              key={n.id}
+              className={`${styles.note} ${n.kind === 'pin' ? styles.notePin : ''}`}
             >
-              {citedIds.has(n.id) ? '✓ citing' : 'cite →'}
-            </button>
-            <button
-              type="button"
-              className={styles.delBtn}
-              aria-label="Delete note"
-              onClick={() => {
-                setNotes((prev) => prev.filter((x) => x.id !== n.id));
-                void deleteMargin(sessionId, n.id).catch(load);
+              {n.body}
+              <div className={styles.noteMeta}>
+                <span>{n.kind === 'pin' ? '📌 pinned' : '✎ note'}</span>
+                <button
+                  type="button"
+                  className={`${styles.citeBtn} ${citedIds.has(n.id) ? styles.cited : ''}`}
+                  aria-pressed={citedIds.has(n.id)}
+                  onClick={() => toggleCite(n)}
+                >
+                  {citedIds.has(n.id) ? '✓ citing' : 'cite →'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.delBtn}
+                  aria-label="Delete note"
+                  onClick={() => {
+                    setNotes((prev) => prev.filter((x) => x.id !== n.id));
+                    void deleteMargin(sessionId, n.id).catch(load);
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <div className={styles.addRow}>
+            <input
+              className={styles.addInput}
+              value={draft}
+              placeholder="jot something in the margin…"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') add();
               }}
+            />
+            <button
+              type="button"
+              className={styles.addBtn}
+              onClick={add}
+              disabled={busy || !draft.trim()}
             >
-              ✕
+              +
             </button>
           </div>
-        </div>
-      ))}
-
-      <div className={styles.addRow}>
-        <input
-          className={styles.addInput}
-          value={draft}
-          placeholder="jot something in the margin…"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') add();
-          }}
-        />
-        <button type="button" className={styles.addBtn} onClick={add} disabled={busy || !draft.trim()}>
-          +
-        </button>
-      </div>
+        </>
+      )}
     </aside>
   );
 }

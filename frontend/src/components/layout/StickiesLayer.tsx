@@ -170,6 +170,9 @@ interface StickyNoteProps {
 
 function StickyNote({ sticky, onDismiss, onDragEnd }: StickyNoteProps) {
   const [pos, setPos] = useState({ x: sticky.x, y: sticky.y });
+  const onChat = useRouterState({
+    select: (s) => s.location.pathname.startsWith('/sessions/'),
+  });
   const drag = useRef<{
     startX: number;
     startY: number;
@@ -178,7 +181,12 @@ function StickyNote({ sticky, onDismiss, onDragEnd }: StickyNoteProps) {
     active: boolean;
   } | null>(null);
 
-  const style: CSSProperties = { right: pos.x, bottom: pos.y };
+  const style: CSSProperties = {
+    right: pos.x,
+    // On chat pages the composer owns the bottom of the column — keep the
+    // pile above the send row, dragged positions included.
+    bottom: onChat ? Math.max(pos.y, 230) : pos.y,
+  };
 
   return (
     <div

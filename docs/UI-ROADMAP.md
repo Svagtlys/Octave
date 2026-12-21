@@ -61,3 +61,11 @@ Now-layer and its card format degrades well to a drawer on mobile. Keep ribbons 
 1. Desktop layout decision (pick/blend D1–D3) → spec this file, implement.
 2. Handoff UI slice: ⋯ menu "move to ‹machine›…" + header banner on `session_handoff` WS frame (backend ships both today: `POST /api/sessions/{id}/handoff`, frame type `session_handoff`).
 3. Subscriptions tiles in Appendix → Pens (pairs with backend S1, see plans/subscription-providers.md).
+
+**D5.1 (2026-12-21, user):** three columns are the desk, not the page —
+margin | page | rail mounts in AppShell on EVERY route ≥1400 (margin shows
+an empty-state on non-chat pages; rail is global). Margin/cite state moved
+to a ShellChrome context; SessionChatView keeps only the ref tray + the
+page-context drawer (now a drawer at all widths). ChatInput wrapper fills
+its row; stickies never overlap the composer (bottom clamp on chat pages);
+spine inset moved from page margin to desk padding (column stays centered).

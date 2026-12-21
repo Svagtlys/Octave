@@ -3,6 +3,8 @@
   align-items: flex-end;
   gap: var(--space-3);
   padding-top: var(--space-3);
+  flex: 1;
+  min-width: 0;
 }
 
 .textarea {
@@ -12,7 +14,7 @@
 }
 
 /* !tool autocomplete dropdown (issue #113) */
-.wrapper { position: relative; }
+.wrapper { position: relative; flex: 1; min-width: 0; }
 .dropdown {
   position: absolute;
   bottom: 100%;

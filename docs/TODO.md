@@ -220,6 +220,32 @@ to touch — with the user always holding veto.
       full-circle item: drawings the model makes come back drawable, and
       drawings the user makes go out as first-class input.
 
+## Voice I/O (added 2026-12-21)
+
+- [ ] **Speech-to-text user input** — mic key on the composer: capture →
+      transcribe → text lands in the composer *editable before send*
+      (never hot-send). Backend seam: `POST /api/speech/transcribe` proxying
+      to a configurable engine. Probe first: current Lemonade proxy exposes
+      **no** `tts/stt` endpoints (checked 2026-12-21) — options: check
+      lemonade-server for whisper/Kokoro-ASR recipes behind a flag, or run a
+      small whisper.cpp (or sherpa-onnx) sidecar on thought; STT is small
+      enough to live beside a big recipe.
+- [ ] **Text-to-speech output** — a `🔊 read aloud` action per assistant
+      message + a global auto-read toggle (Off / last message / all). Stream
+      sentence chunks so voice starts before the reply finishes. Same engine
+      seam (TTS slot); Kokoro-class recipe expected on Lemonade — verify
+      what's loadable without evicting the resident big model. Voice is a
+      per-user preference (user row), not global.
+
+## Remote providers (Anthropic / OpenAI)
+
+- [ ] Subscription/API providers + seamless switching — **researched, planned,
+      unbuilt**: see `plans/subscription-providers.md` (pi 1.10 support
+      matrix, ChatGPT sign-in flows, Anthropic = API key/OAuth token not a
+      supported subscription, key storage via Vault, model-catalog merging).
+      Wire-in points already exist: settings_inference routes + the
+      default_model_known guard generalize to remote catalogs.
+
 Ordering thought: ledger-viewer → ink-on-ledger → sketch composer is one
 progressive staircase (same viewer/ink code); artifacts + the two
 model-control tools are independent and can interleave.

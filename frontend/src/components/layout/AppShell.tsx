@@ -78,6 +78,10 @@ function Desk({ children }: { children?: ReactNode }) {
       {sessionId && (wide || dockOpen) && (
         <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
       )}
+      {/* The dock slot is reserved on every wide page (same width the
+          ContextDock occupies on chat) so the middle column is pixel-
+          identical everywhere. Must match ContextDock.module.css .panel. */}
+      {wide && !sessionId && <div className={styles.dockSlot} aria-hidden="true" />}
       {sessionId && !wide && (
         <button
           type="button"

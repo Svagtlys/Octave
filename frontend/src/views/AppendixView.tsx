@@ -201,6 +201,7 @@ function Household() {
                     autoFocus
                     className={styles.input}
                     type="password"
+                    autoComplete="new-password"
                     placeholder="new password"
                     value={newPw}
                     onChange={(e) => setNewPw(e.target.value)}
@@ -258,6 +259,7 @@ function Household() {
               className={styles.input}
               placeholder="initial password"
               type="password"
+              autoComplete="new-password"
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
             />
@@ -388,6 +390,10 @@ function Providers() {
                     key={name}
                     className={styles.input}
                     type="password"
+                    /* provider keys are not a login — keep password
+                       managers from claiming these fields */
+                    autoComplete="off"
+                    data-form-type="other"
                     placeholder={
                       s.credential_names.includes(name)
                         ? `replace ${envLabel(name)}`

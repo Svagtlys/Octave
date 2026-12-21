@@ -6,6 +6,7 @@ import { useState, type CSSProperties, type FormEvent } from 'react';
 import { Navigate, useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { useAuth } from '../lib/auth/useAuth';
+import { useNativeZoom } from '../lib/useNativeZoom';
 import { colors } from '../theme';
 
 export default function LoginView() {
@@ -16,6 +17,10 @@ export default function LoginView() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Password managers mis-anchor their dropdown under the app's
+  // html{zoom}; drop it on this credential screen (see useNativeZoom).
+  useNativeZoom();
 
   if (status === 'authed') {
     return <Navigate to="/" replace />;

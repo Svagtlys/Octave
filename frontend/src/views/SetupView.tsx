@@ -7,10 +7,12 @@ import { useState, type CSSProperties, type FormEvent } from 'react';
 import { Navigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { useAuth } from '../lib/auth/useAuth';
+import { useNativeZoom } from '../lib/useNativeZoom';
 import { colors } from '../theme';
 
 export default function SetupView() {
   const { bootstrap, status } = useAuth();
+  useNativeZoom(); // credential screen — see useNativeZoom
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');

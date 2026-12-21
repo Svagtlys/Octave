@@ -20,8 +20,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.errors import UsernameTaken
-from octave.db.models import Participant, User
+from octave.db.models import Participant, User, UserIdentity
 from octave.db.models.auth import AuthSession
+from octave.db.models.base import utcnow
 from octave.db.types import UserRole, UserStatus
 
 __all__ = ["AuthStore", "USERNAME_PATTERN"]
@@ -120,6 +121,56 @@ class AuthStore:
             select(func.count()).select_from(User)
         )
         return int(result.scalar_one()) > 0
+
+    # -- external identities (OIDC) ---------------------------------------
+
+    async def get_user_by_identity(
+        self, provider: str, subject: str
+    ) -> User | None:
+        """The local user behind an ``(provider, subject)`` binding, if any.
+        Subject is the ONLY link — email never is (IdP-side email changes
+        must not become account takeover)."""
+        result = await self._session.execute(
+            select(User)
+            .join(UserIdentity, UserIdentity.user_id == User.id)
+            .where(
+                UserIdentity.provider == provider,
+                UserIdentity.subject == subject,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def touch_identity(
+        self, provider: str, subject: str, *, now: datetime
+    ) -> None:
+        await self._session.execute(
+            update(UserIdentity)
+            .where(
+                UserIdentity.provider == provider,
+                UserIdentity.subject == subject,
+            )
+            .values(last_login_at=now)
+        )
+
+    async def create_identity(
+        self,
+        *,
+        user_id: str,
+        provider: str,
+        subject: str,
+        email: str | None = None,
+    ) -> UserIdentity:
+        identity = UserIdentity(
+            id=uuid.uuid4().hex,
+            user_id=user_id,
+            provider=provider,
+            subject=subject,
+            email=email,
+            last_login_at=utcnow(),
+        )
+        self._session.add(identity)
+        await self._session.flush()
+        return identity
 
     # -- sessions --------------------------------------------------------
 

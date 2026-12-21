@@ -128,9 +128,7 @@ async def test_foreign_session_404(env, tmp_path: Path) -> None:
         json={"username": "bob", "password": "pw", "display_name": "Bob"},
     )
     assert r.status_code == 201
-    from httpx import ASGITransport as _T
-
-    async with AsyncClient(transport=_T(app=app), base_url="http://test") as bob:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as bob:
         await bob.post("/api/auth/login", json={"username": "bob", "password": "pw"})
         assert (
             await bob.post(
@@ -156,7 +154,11 @@ async def test_chat_capture_mirrors_images(env, tmp_path: Path) -> None:
         "s1",
         (await client.get("/api/auth/me")).json()["id"],
         [
-            {"type": "image", "data": base64.b64encode(PNG).decode(), "mimeType": "image/png"},
+            {
+                "type": "image",
+                "data": base64.b64encode(PNG).decode(),
+                "mimeType": "image/png",
+            },
         ],
     )
     listed = (await client.get("/api/sessions/s1/files")).json()
@@ -170,7 +172,9 @@ async def test_chat_capture_never_raises(env) -> None:
     app, _factory, client = env
     uid = (await client.get("/api/auth/me")).json()["id"]
     # garbage base64 + unknown session: swallowed, prompt path unaffected
-    await _mirror_chat_images(app.state, "nope", uid, [{"mimeType": "image/png", "data": "!!!"}])
+    await _mirror_chat_images(
+        app.state, "nope", uid, [{"mimeType": "image/png", "data": "!!!"}]
+    )
 
 
 @pytest.mark.asyncio

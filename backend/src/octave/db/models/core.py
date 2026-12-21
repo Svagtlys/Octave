@@ -46,6 +46,35 @@ class User(Base):
     )
 
 
+class UserIdentity(Base):
+    """External SSO identity bound to a local user (OIDC subject ↔ user).
+
+    ``password_hash`` NULL on the user + one row here is the SSO-only
+    shape the auth schema anticipated. ``provider`` is a stable slug
+    (``authentik`` today; keyed so a second IdP never collides on the
+    same ``subject``). Email is denormalized for audit display only —
+    never used for linking."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "subject", name="uq_user_identities_provider_subject"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(Text, nullable=False, default="authentik")
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    email: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, nullable=False
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
 class Agent(Base):
     """The Agent Registry. An agent is NOT a subtype of user: it has a model
     binding, a lifecycle, and it never owns data (``sessions``/``vault_items``

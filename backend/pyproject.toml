@@ -29,6 +29,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     # ADR 0005 pi-bridge ws transport + pi-host daemon.
     "websockets>=15.0",
+    "joserfc>=1.8.0",
 ]
 
 [project.optional-dependencies]
@@ -94,3 +95,8 @@ warn_unused_configs = true
 # serialize_float32) is small and relied on as-is.
 module = ["sqlite_vec.*"]
 ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "respx>=0.23.1",
+]

@@ -275,6 +275,40 @@ class PihomeRenderer:
         # auth.json ∈ DEFAULT_SECRET_FILES -> atomic write, mode 0600.
         self.render_json(user_id, "auth.json", auth)
 
+    def set_oauth_credential(
+        self,
+        user_id: str,
+        provider: str,
+        *,
+        access: str,
+        refresh: str,
+        expires_ms: int,
+    ) -> None:
+        """Store a completed OAuth grant for one provider in the exact
+        shape pi validates (``{type:"oauth", access, refresh, expires}``,
+        expires = epoch milliseconds). A prior credential-env block for
+        the same provider is preserved (per-provider overrides survive
+        sign-in). Renders the home if needed."""
+        if not self._PROVIDER_RE.fullmatch(provider):
+            raise PihomeError(f"invalid provider name: {provider!r}")
+        if not (access and refresh) or expires_ms <= 0:
+            raise PihomeError("incomplete oauth grant")
+        root = self.paths(user_id).root
+        if not root.is_dir():
+            self.render(user_id)
+        auth = self.read_auth(user_id)
+        entry = auth.get(provider)
+        prev_env = entry.get("env") if isinstance(entry, dict) else None
+        auth[provider] = {
+            "type": "oauth",
+            "access": access,
+            "refresh": refresh,
+            "expires": int(expires_ms),
+        }
+        if isinstance(prev_env, dict) and prev_env:
+            auth[provider]["env"] = prev_env
+        self.render_json(user_id, "auth.json", auth)
+
     def remove_file(self, user_id: str, rel: str) -> None:
         """Delete a generated file if present (a cleared prompt must not
         leave a stale SYSTEM.md shadowing pi's default forever)."""

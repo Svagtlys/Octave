@@ -119,11 +119,17 @@ def _identity(user: User) -> dict[str, str]:
 
 @router.post("/status")
 async def auth_status(
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, bool]:
-    """Public: does a first-run bootstrap need to happen?"""
+    """Public: does a first-run bootstrap need to happen? Also advertises
+    whether OIDC SSO is configured so the login screen can render its
+    second button."""
     exists = await AuthStore(session).user_exists()
-    return {"setup_required": not exists}
+    from octave.auth.oidc import OidcSettings
+
+    settings = getattr(request.app.state, "oidc_settings", None) or OidcSettings()
+    return {"setup_required": not exists, "oidc_enabled": bool(settings.enabled)}
 
 
 @router.post("/bootstrap", status_code=201)

@@ -63,11 +63,13 @@ async def test_status_reflects_setup_state(app_and_factory) -> None:
     app, _ = app_and_factory
     async with await _client(app) as client:
         assert (await client.post("/api/auth/status")).json() == {
-            "setup_required": True
+            "setup_required": True,
+            "oidc_enabled": False,
         }
         await _bootstrap(client)
         assert (await client.post("/api/auth/status")).json() == {
-            "setup_required": False
+            "setup_required": False,
+            "oidc_enabled": False,
         }
 
 

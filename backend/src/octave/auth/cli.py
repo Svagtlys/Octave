@@ -66,9 +66,9 @@ def _build_parser() -> argparse.ArgumentParser:
     create.add_argument("--display-name", default=None)
     create.add_argument(
         "--role",
-        choices=("member", "admin"),
+        choices=("member", "owner"),
         default="member",
-        help="admin grants household administration",
+        help="owner grants household administration",
     )
     create.add_argument(
         "--password-file",

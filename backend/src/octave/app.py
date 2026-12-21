@@ -16,6 +16,7 @@ from octave.routes.frontend import mount_frontend
 from octave.routes.health import router as health_router
 from octave.routes.mcp_servers import router as mcp_servers_router
 from octave.routes.notebooks import router as notebooks_router
+from octave.routes.oidc import router as oidc_router
 from octave.routes.runners import router as runners_router
 from octave.routes.sessions import router as sessions_router
 from octave.routes.settings_inference import router as settings_inference_router
@@ -63,6 +64,7 @@ app.add_middleware(LogRequestMiddleware)
 # Routes
 app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
+app.include_router(oidc_router, prefix="/api")
 app.include_router(agents_router, prefix="/api")
 app.include_router(mcp_servers_router, prefix="/api")
 app.include_router(sessions_router, prefix="/api")

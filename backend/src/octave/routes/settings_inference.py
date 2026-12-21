@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -674,3 +675,131 @@ async def put_subscription(
     except ValueError as exc:  # renderer's traversal/shape guards
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"provider": body.provider, "saved": True}
+
+
+# --- ChatGPT plan sign-in (device-code flow) --------------------------------
+#
+# The Codex models on a ChatGPT plan authenticate through OpenAI's device
+# flow — no redirect URI back into *this* server, so it works headless:
+# we fetch a user code, Gorim types it into auth.openai.com/codex/device in
+# his own browser, and we poll until the grant lands. The token is written
+# into the user's pi-home auth.json in the exact shape pi validates
+# (pi-owned refreshes included — pi refreshes it on its own afterwards).
+# Protocol mirrored from pi's own openai-codex login.
+
+_CHATGPT_PROVIDER = "openai-codex"
+_OPENAI_OAUTH_CLIENT_ID = os.environ.get(
+    "OCTAVE_OPENAI_OAUTH_CLIENT_ID", "app_EMoamEEZ73f0CkXaXp7hrann"
+)
+_OPENAI_USERCODE_URL = "https://auth.openai.com/api/accounts/deviceauth/usercode"
+_OPENAI_DEVICE_TOKEN_URL = "https://auth.openai.com/api/accounts/deviceauth/token"
+_OPENAI_VERIFY_URI = "https://auth.openai.com/codex/device"
+_OPENAI_TOKEN_URL = "https://auth.openai.com/oauth/token"
+_OPENAI_DEVICE_REDIRECT = "https://auth.openai.com/deviceauth/callback"
+_DEVICE_LOGIN_TTL = 900.0  # OpenAI's device-code lifetime
+
+# user_id -> session; one live login per user, replaced on restart.
+_device_logins: dict[str, dict[str, Any]] = {}
+
+
+@router.post("/subscriptions/chatgpt/start")
+async def chatgpt_signin_start(
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Begin a ChatGPT-plan sign-in: returns the user code + URL to show."""
+    renderer = getattr(request.app.state, "pi_renderer", None)
+    if renderer is None:
+        raise HTTPException(status_code=503, detail="pi runtime not enabled")
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        res = await client.post(
+            _OPENAI_USERCODE_URL,
+            json={"client_id": _OPENAI_OAUTH_CLIENT_ID},
+        )
+    if res.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail="OpenAI did not issue a sign-in code — try again shortly",
+        )
+    payload = res.json()
+    device_auth_id = payload.get("device_auth_id")
+    user_code = payload.get("user_code")
+    if not device_auth_id or not user_code:
+        raise HTTPException(status_code=502, detail="sign-in code response invalid")
+    _device_logins[user.id] = {
+        "device_auth_id": str(device_auth_id),
+        "user_code": str(user_code),
+        "expires_at": time.monotonic() + _DEVICE_LOGIN_TTL,
+    }
+    return {
+        "user_code": str(user_code),
+        "verification_uri": _OPENAI_VERIFY_URI,
+        "expires_in": int(_DEVICE_LOGIN_TTL),
+    }
+
+
+@router.post("/subscriptions/chatgpt/poll")
+async def chatgpt_signin_poll(
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Poll the pending device grant. pending → keep polling; connected →
+    the token is already written to the user's pi home."""
+    renderer = getattr(request.app.state, "pi_renderer", None)
+    if renderer is None:
+        raise HTTPException(status_code=503, detail="pi runtime not enabled")
+    session = _device_logins.get(user.id)
+    if session is None:
+        return {"status": "none"}
+    if session["expires_at"] < time.monotonic():
+        _device_logins.pop(user.id, None)
+        return {"status": "expired"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        res = await client.post(
+            _OPENAI_DEVICE_TOKEN_URL,
+            json={
+                "device_auth_id": session["device_auth_id"],
+                "user_code": session["user_code"],
+            },
+        )
+        if res.status_code != 200:
+            return {"status": "pending"}  # not approved yet (4xx) or slow down
+        issued = res.json()
+        auth_code = issued.get("authorization_code")
+        code_verifier = issued.get("code_verifier")
+        if not auth_code or not code_verifier:
+            return {"status": "pending"}
+        token = await client.post(
+            _OPENAI_TOKEN_URL,
+            data={
+                "grant_type": "authorization_code",
+                "client_id": _OPENAI_OAUTH_CLIENT_ID,
+                "code": auth_code,
+                "code_verifier": code_verifier,
+                "redirect_uri": _OPENAI_DEVICE_REDIRECT,
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+    if token.status_code != 200:
+        _device_logins.pop(user.id, None)
+        return {"status": "failed"}
+    grants = token.json()
+    access, refresh = grants.get("access_token"), grants.get("refresh_token")
+    expires_in = grants.get("expires_in")
+    if not access or not refresh or not isinstance(expires_in, (int, float)):
+        _device_logins.pop(user.id, None)
+        return {"status": "failed"}
+    try:
+        renderer.set_oauth_credential(
+            user.id,
+            _CHATGPT_PROVIDER,
+            access=str(access),
+            refresh=str(refresh),
+            expires_ms=int(time.time() * 1000 + float(expires_in) * 1000),
+        )
+    except ValueError as exc:  # renderer shape guards
+        raise HTTPException(
+            status_code=500, detail="could not store the grant"
+        ) from exc
+    _device_logins.pop(user.id, None)
+    return {"status": "connected"}

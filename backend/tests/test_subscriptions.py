@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 import stat
+import time
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -220,3 +223,103 @@ def test_template_bundles_pi_claude_pro() -> None:
     assert pkg["dependencies"].get("pi-claude-pro"), "extension not pinned"
     settings = json.loads((root / "settings.json").read_text())
     assert "npm:pi-claude-pro" in settings["packages"]
+
+
+# -- ChatGPT plan device-code sign-in -----------------------------------------
+
+_DEVICE_START = "https://auth.openai.com/api/accounts/deviceauth/usercode"
+_DEVICE_POLL = "https://auth.openai.com/api/accounts/deviceauth/token"
+_TOKEN_URL = "https://auth.openai.com/oauth/token"
+
+
+def test_set_oauth_credential_shape_and_mode(renderer: PihomeRenderer) -> None:
+    renderer.set_oauth_credential(
+        "u1", "openai-codex", access="at", refresh="rt", expires_ms=9999999999999
+    )
+    path = renderer.paths("u1").root / "auth.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    entry = json.loads(path.read_text())["openai-codex"]
+    assert entry == {
+        "type": "oauth",
+        "access": "at",
+        "refresh": "rt",
+        "expires": 9999999999999,
+    }
+
+
+def test_set_oauth_preserves_credential_env(renderer: PihomeRenderer) -> None:
+    renderer.update_auth_env("openai-codex-x" and "u1", "openai-codex", {"X": "y"})
+    renderer.set_oauth_credential(
+        "u1", "openai-codex", access="at", refresh="rt", expires_ms=111
+    )
+    entry = json.loads((renderer.paths("u1").root / "auth.json").read_text())[
+        "openai-codex"
+    ]
+    assert entry["type"] == "oauth" and entry["env"] == {"X": "y"}
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_chatgpt_signin_full_device_flow(subs) -> None:
+    tmp_path, renderer = subs
+    app, _ = await _sub_app(tmp_path, renderer)
+    respx.post(_DEVICE_START).mock(
+        return_value=httpx.Response(
+            200, json={"device_auth_id": "d1", "user_code": "ABCD-EFGH", "interval": 2}
+        )
+    )
+    respx.post(_DEVICE_POLL).mock(
+        side_effect=[
+            httpx.Response(404),  # user hasn't approved yet
+            httpx.Response(
+                200, json={"authorization_code": "ac", "code_verifier": "cv"}
+            ),
+        ]
+    )
+    respx.post(_TOKEN_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={"access_token": "at", "refresh_token": "rt", "expires_in": 3600},
+        )
+    )
+    async with _client(app) as c:
+        await c.post(
+            "/api/auth/bootstrap",
+            json={"username": "alice", "password": "pw", "display_name": "Alice"},
+        )
+        start = await c.post("/api/settings/inference/subscriptions/chatgpt/start")
+        assert start.status_code == 200
+        body = start.json()
+        assert body["user_code"] == "ABCD-EFGH"
+        assert body["verification_uri"] == "https://auth.openai.com/codex/device"
+
+        p1 = await c.post("/api/settings/inference/subscriptions/chatgpt/poll")
+        assert p1.json()["status"] == "pending"
+        p2 = await c.post("/api/settings/inference/subscriptions/chatgpt/poll")
+        assert p2.json()["status"] == "connected"
+
+        subs_r = await c.get("/api/settings/inference/subscriptions")
+        codex = next(
+            s for s in subs_r.json() if s["provider"] == "openai-codex"
+        )
+        assert codex["connected"] is True
+
+        me = await c.get("/api/auth/me")
+        uid = me.json()["id"]
+    entry = renderer.read_auth(uid)["openai-codex"]
+    assert entry["type"] == "oauth" and entry["access"] == "at"
+    assert entry["expires"] > int(time.time() * 1000)
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_chatgpt_poll_without_start_is_none(subs) -> None:
+    tmp_path, renderer = subs
+    app, _ = await _sub_app(tmp_path, renderer)
+    async with _client(app) as c:
+        await c.post(
+            "/api/auth/bootstrap",
+            json={"username": "alice", "password": "pw", "display_name": "Alice"},
+        )
+        r = await c.post("/api/settings/inference/subscriptions/chatgpt/poll")
+    assert r.json()["status"] == "none"

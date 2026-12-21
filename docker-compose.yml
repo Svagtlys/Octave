@@ -37,6 +37,22 @@ services:
       {}
     restart: unless-stopped
 
+  # pi-host sidecar: the device that actually spawns pi processes for
+  # chat. Shares /data so its view of pi homes matches the backend's;
+  # pairing config lives at /data/pi-host-config (one-time pair, then
+  # restarts are clean). Binary is mounted, not baked — image stays lean.
+  pi-host:
+    image: octave-octave
+    entrypoint: ["/usr/local/bin/octave-pi-host"]
+    command: ["run"]
+    environment:
+      HOME: /data/pi-host-config
+    volumes:
+      - octave-data:/data
+      - ./host/dist/octave-pi-host-linux-x64:/usr/local/bin/octave-pi-host:ro
+    depends_on: [octave]
+    restart: unless-stopped
+
 volumes:
   octave-data:
   octave-certs:

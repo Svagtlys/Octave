@@ -24,6 +24,7 @@ import { useShellChrome } from '../components/layout/ShellChrome';
 import { ChatInput } from '../components/chat/ChatInput';
 import { ToolCallCard } from '../components/chat/ToolCallCard';
 import { PiDialog } from '../components/chat/PiDialog';
+import { CollabStyleModal } from '../components/notebook/CollabStyleModal';
 import { useConversations } from '../lib/api/useConversations';
 import { fetchNotebooks } from '../lib/api/notebooks';
 import { PINNED_EVENT } from '../components/layout/RibbonRail';
@@ -508,6 +509,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   }, []);
 
   const [pinBusy, setPinBusy] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
   const handlePinToggle = useCallback(() => {
     if (!summary || pinBusy) return;
     setPinBusy(true);
@@ -581,6 +583,15 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               onClick={handlePinToggle}
             >
               {summary?.pinned ? '★ pinned' : '☆ pin page'}
+            </button>
+            <button
+              type="button"
+              className={styles.pinBtn}
+              disabled={!summary}
+              onClick={() => setStyleOpen(true)}
+              title="How I should ask and explain on this page"
+            >
+              🤝 style
             </button>
           </div>
         </header>
@@ -737,6 +748,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
           </>
         )}
       </div>
+      {summary && (
+        <CollabStyleModal
+          sessionId={sessionId}
+          open={styleOpen}
+          onOpenChange={setStyleOpen}
+        />
+      )}
     </div>
   );
 }

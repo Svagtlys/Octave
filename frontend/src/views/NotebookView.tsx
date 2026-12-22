@@ -7,7 +7,8 @@ import {
   renameNotebook,
   type NotebookDetail,
 } from '../lib/api/notebooks';
-import { createSession } from '../lib/api/sessions';
+import { createSession, updateSession } from '../lib/api/sessions';
+import { useConversations } from '../lib/api/useConversations';
 import styles from './TableOfContentsView.module.css';
 
 interface NotebookViewProps {
@@ -29,7 +30,27 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
+  // inline page rename (user: rename from the notebook ToC too)
+  const [pageEdit, setPageEdit] = useState<{ id: string; value: string } | null>(null);
+  const conversations = useConversations();
   const navigate = useNavigate();
+
+
+  const savePageName = useCallback(async () => {
+    if (!pageEdit || !detail) return;
+    const title = pageEdit.value.trim();
+    const target = pageEdit.id;
+    setPageEdit(null);
+    const current = detail.pages.find((x) => x.id === target)?.title ?? '';
+    if (!title || title === current) return;
+    try {
+      await updateSession(target, { title });
+      setDetail({ ...detail, pages: detail.pages.map((x) => (x.id === target ? { ...x, title } : x)) });
+      void conversations.refresh();
+    } catch {
+      /* keep the optimistic edit; a reload reconciles */
+    }
+  }, [pageEdit, detail, conversations]);
 
   const load = useCallback(() => {
     fetchNotebook(notebookId)
@@ -142,7 +163,37 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
                 <PinIcon filled />
               </span>
             )}
-            <span>{p.title ?? 'Untitled page'}</span>
+            {pageEdit?.id === p.id ? (
+              <input
+                autoFocus
+                className={styles.addInput}
+                value={pageEdit.value}
+                maxLength={120}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => setPageEdit({ id: p.id, value: e.target.value })}
+                onBlur={() => void savePageName()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void savePageName();
+                  if (e.key === 'Escape') setPageEdit(null);
+                }}
+              />
+            ) : (
+              <span>{p.title ?? 'Untitled page'}</span>
+            )}
+            {pageEdit?.id !== p.id && (
+              <span
+                className={styles.editMark}
+                role="button"
+                tabIndex={-1}
+                title="Rename page"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPageEdit({ id: p.id, value: p.title ?? '' });
+                }}
+              >
+                ✎
+              </span>
+            )}
             <span className={styles.leaders} />
             <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>
           </button>

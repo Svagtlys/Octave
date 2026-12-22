@@ -59,8 +59,8 @@ body {
 }
 
 #root {
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: calc(100vh / var(--ui-zoom, 1));
+  min-height: calc(100dvh / var(--ui-zoom, 1));
 }
 
 /* Accessibility: keyboard focus indicator for all interactive elements.

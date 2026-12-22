@@ -23,7 +23,12 @@
         if (isFinite(z) && z > 0.5 && z <= 3 && z !== 1 &&
             window.matchMedia('(min-width: 768px)').matches) {
           document.documentElement.style.zoom = String(z);
+        } else {
+          z = 1;
         }
+        // vw/vh/dvh IGNORE css zoom — expose the factor so CSS can divide
+        // viewport units back into zoom space: calc(100dvh / var(--ui-zoom)).
+        document.documentElement.style.setProperty('--ui-zoom', String(z));
       } catch (e) { /* private mode etc. — leave at native scale */ }
     </script>
   </head>

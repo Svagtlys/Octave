@@ -205,7 +205,7 @@
   font-style: italic;
   padding: 6px 2px;
   outline: none;
-  width: min(280px, 60vw);
+  width: min(280px, calc(60vw / var(--ui-zoom, 1)));
 }
 
 .appendix {
@@ -347,4 +347,22 @@
   border: 1px solid var(--border, #d9cfba);
   border-radius: 4px;
   padding: 4px;
+}
+
+/* page-row rename pencil: quiet until hover/focus */
+.editMark {
+  opacity: 0;
+  font-size: 0.72rem;
+  color: var(--color-text-dim, #7c7365);
+  padding: 0 6px;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+.pageRow:hover .editMark,
+.pageRow:focus-within .editMark {
+  opacity: 0.7;
+}
+.editMark:hover {
+  opacity: 1 !important;
+  color: var(--color-accent, #9a6b3f);
 }

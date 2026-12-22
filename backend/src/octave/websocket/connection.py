@@ -288,13 +288,20 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     # every joined socket as pi_event frames (P1-6/7).
                     try:
                         if images:
-                            await runtime.prompt(session_id, content, images=images)
+                            disposition = await runtime.prompt(
+                                session_id, content, images=images
+                            )
                         else:
-                            await runtime.prompt(session_id, content)
+                            disposition = await runtime.prompt(session_id, content)
                     except Exception as exc:  # noqa: BLE001
                         await websocket.send_text(
                             json.dumps({"type": "error", "error": str(exc)})
                         )
+                    else:
+                        # Durable transcript row for what the user typed —
+                        # accepted OR queued (a steer is still a message).
+                        del disposition  # (record regardless of disposition)
+                        await runtime.record_user_message(session_id, user_id, content)
                 continue
             if message.get("type") in _PI_COMMANDS or message.get("type") in (
                 "pi_set_model",

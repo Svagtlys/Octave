@@ -399,3 +399,88 @@ async def test_prompt_non_streaming_error_is_not_retried(make_runtime) -> None:
     with pytest.raises(PiRpcError, match="model not found"):
         await rt.prompt("s1", "doomed")
     assert fake.prompts == [("doomed", None)]
+
+
+# ---- durable transcript (events table) ----------------------------------
+
+
+async def _seed_session(factory) -> None:
+    from octave.db.models import Session, User
+
+    async with factory() as db:
+        db.add(
+            User(id="u1", username="alice", password_hash=None, display_name="Alice")
+        )
+        db.add(Session(id="s1", created_by_user_id="u1"))
+        await db.commit()
+
+
+
+async def test_stream_persists_tools_and_assistant(make_runtime, tmp_path) -> None:
+    """The events table must contain what the user saw: tool rows in
+    stream order, then one assistant row with accumulated text+thinking."""
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from octave.db._bootstrap import create_sqlite_engine
+    from octave.db.models import Base, Event
+    from octave.pi_bridge.persist import TranscriptWriter
+
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 't.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    await _seed_session(factory)
+    rt = make_runtime()
+    rt._session_factory = factory
+    rt.transcript = TranscriptWriter(factory)
+
+    rt._on_event("s1", {"type": "message_update",
+                        "assistantMessageEvent": {"type": "thinking_delta", "delta": "hmm "}})
+    rt._on_event("s1", {"type": "message_update",
+                        "assistantMessageEvent": {"type": "text_delta", "delta": "Hello "}})
+    rt._on_event("s1", {"type": "tool_execution_start",
+                        "toolCallId": "c1", "toolName": "read", "args": {"path": "a"}})
+    rt._on_event("s1", {"type": "tool_execution_end", "toolCallId": "c1",
+                        "toolName": "read", "isError": False,
+                        "result": {"content": [{"type": "text", "text": "body"}]}})
+    rt._on_event("s1", {"type": "message_update",
+                        "assistantMessageEvent": {"type": "text_delta", "delta": "world"}})
+    rt._on_event("s1", {"type": "agent_settled"})
+    await rt.transcript.flush("s1")
+
+    async with factory() as db:
+        rows = (await db.execute(select(Event.kind, Event.payload).order_by(Event.seq))).all()
+    kinds = [r.kind for r in rows]
+    assert kinds == ["tool_call", "tool_result", "assistant_message"]
+    assert rows[0].payload["arguments"] == '{"path": "a"}'
+    assert rows[1].payload["content"] == "body"
+    assert rows[2].payload["content"] == "Hello world"
+    assert rows[2].payload["thinking"] == "hmm "
+
+
+async def test_record_user_message_persists_and_survives_unknown_user(make_runtime, tmp_path) -> None:
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from octave.db._bootstrap import create_sqlite_engine
+    from octave.db.models import Base, Event
+    from octave.pi_bridge.persist import TranscriptWriter
+
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 't2.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    await _seed_session(factory)
+    rt = make_runtime()
+    rt._session_factory = factory
+    rt.transcript = TranscriptWriter(factory)
+
+    await rt.record_user_message("s1", "no-such-user", "mid-thinking steer")
+    await rt.transcript.flush("s1")
+
+    async with factory() as db:
+        rows = (await db.execute(select(Event.kind, Event.payload))).all()
+    assert rows == [("user_message", {"content": "mid-thinking steer"})]

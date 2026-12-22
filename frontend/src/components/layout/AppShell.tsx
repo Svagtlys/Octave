@@ -104,7 +104,7 @@ function Desk({ children }: { children?: ReactNode }) {
       <Furniture
         gone={focus || !(wide || marginOpen)}
         flow={wide}
-        width="clamp(210px, 17vw, 340px)"
+        width="clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px)"
       >
         <MarginNotesPanel
           sessionId={sessionId}
@@ -138,7 +138,7 @@ function Desk({ children }: { children?: ReactNode }) {
           gone={focus || !(wide || dockOpen)}
           flow={wide}
           right
-          width="clamp(210px, 17vw, 340px)"
+          width="clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px)"
         >
           <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
         </Furniture>
@@ -147,7 +147,7 @@ function Desk({ children }: { children?: ReactNode }) {
           ContextDock occupies on chat) so the middle column is pixel-
           identical everywhere. Must match ContextDock.module.css .panel. */}
       {wide && !sessionId && (
-        <Furniture gone={focus} flow right width="clamp(210px, 17vw, 340px)">
+        <Furniture gone={focus} flow right width="clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px)">
           <div className={styles.dockSlot} aria-hidden="true" />
         </Furniture>
       )}
@@ -166,7 +166,7 @@ function Desk({ children }: { children?: ReactNode }) {
       )}
 
       {wide && (
-        <Furniture gone={focus} flow right width="clamp(190px, 15vw, 230px)">
+        <Furniture gone={focus} flow right width="clamp(190px, calc(15vw / var(--ui-zoom, 1)), 230px)">
           <SideRail />
         </Furniture>
       )}

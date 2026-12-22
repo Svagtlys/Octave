@@ -1,12 +1,14 @@
 .desk {
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--ui-zoom, 1));
   background: var(--color-bg);
 }
 
 .pageColumn {
   max-width: 680px;
   margin: 0 auto;
-  min-height: 100dvh;
+  /* html{zoom} multiplies layout but NOT viewport units — divide them
+     back into zoom space or the desk overflows (that was the scroll). */
+  min-height: calc(100dvh / var(--ui-zoom, 1));
   background: var(--color-panel);
   border-left: 1px solid var(--color-border);
   border-right: 1px solid var(--color-border);
@@ -46,7 +48,7 @@
   .desk {
     display: flex;
     align-items: stretch;
-    height: 100dvh;
+    height: calc(100dvh / var(--ui-zoom, 1));
     overflow: hidden;
   }
   .pageColumn {
@@ -109,7 +111,7 @@
 }
 
 .dockSlot {
-  width: clamp(210px, 17vw, 340px);
+  width: clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px);
   flex: none;
 }
 
@@ -166,7 +168,7 @@
    room, breathes wider while the furniture collapses. */
 @media (min-width: 960px) {
   .desk.focus { padding-left: 0; }
-  .desk.focus .pageColumn { max-width: min(1060px, 96vw); }
+  .desk.focus .pageColumn { max-width: min(1060px, calc(96vw / var(--ui-zoom, 1))); }
 }
 
 @media (prefers-reduced-motion: reduce) {

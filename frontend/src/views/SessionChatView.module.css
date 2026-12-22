@@ -270,3 +270,31 @@
   border-radius: 3px;
   min-height: 29px;
 }
+
+/* rename-in-place title: same serif voice, underline while editing */
+.pageTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.pageTitle:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+.titleInput {
+  flex: 1;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1.5px solid var(--color-accent);
+  padding: 0 2px 2px;
+}
+.titleInput:focus {
+  outline: none;
+}

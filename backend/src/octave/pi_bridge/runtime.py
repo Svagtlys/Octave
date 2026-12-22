@@ -32,6 +32,7 @@ by ``--session-id`` pre-nomination, so there is nothing to persist yet.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -53,7 +54,9 @@ from octave.mcp.config_store import McpConfigStore, McpServerEntry, to_server_co
 from octave.mcp.errors import McpConfigError
 
 from .client import PiRpcClient, PiRpcError
+from ..db.types import EventKind
 from .collab import build_collab_prompt
+from .persist import TranscriptWriter
 from .config import PiRuntimeSettings
 from .context_render import (
     DEFAULT_SYSTEM_PROMPT,
@@ -148,6 +151,12 @@ class PiRuntime:
             ),
         )
         self._mirror_busy: set[str] = set()
+        # Durable transcript (the events table): user rows land from the
+        # WS send path; stream rows accumulate per turn and commit on
+        # settle. See pi_bridge/persist.py.
+        self.transcript = TranscriptWriter(session_factory)
+        self._turn_text: dict[str, list[str]] = {}
+        self._turn_thinking: dict[str, list[str]] = {}
         # (session_id, ui request id) -> pi dialog method, recorded when
         # the request streams past; the ONLY source for response shaping.
         self._pending_ui: dict[tuple[str, str], str] = {}
@@ -177,6 +186,8 @@ class PiRuntime:
         self.supervisor.start_reaper()
 
     async def shutdown(self) -> None:
+        await self.transcript.flush()
+        await self.transcript.close()
         await self.supervisor.shutdown()
 
     # -- command surface --------------------------------------------------------
@@ -680,6 +691,7 @@ class PiRuntime:
         envelope = translate_event(ev)
         if envelope is None:
             return
+        self._persist_stream(session_id, envelope)
         if envelope.get("t") == "settled":
             # Dialogs cannot outlive a settled turn.
             for key in [k for k in self._pending_ui if k[0] == session_id]:
@@ -689,6 +701,68 @@ class PiRuntime:
             # — the safe moment to mirror a runner-hosted session.
             self._maybe_mirror(session_id)
         self._fanout(session_id, {"type": "pi_event", "event": envelope})
+
+    def _persist_stream(self, session_id: str, envelope: dict[str, Any]) -> None:
+        """Live envelope -> durable transcript rows (order = event order)."""
+        tag = envelope.get("t")
+        if tag == "delta":
+            self._turn_text.setdefault(session_id, []).append(
+                str(envelope.get("data", ""))
+            )
+        elif tag == "thinking":
+            self._turn_thinking.setdefault(session_id, []).append(
+                str(envelope.get("data", ""))
+            )
+        elif tag == "tool_start":
+            args = envelope.get("args")
+            self.transcript.enqueue(
+                session_id,
+                EventKind.TOOL_CALL,
+                {
+                    "call_id": envelope.get("callId"),
+                    "tool": envelope.get("name"),
+                    "arguments": args if isinstance(args, str) else json.dumps(args),
+                },
+            )
+        elif tag == "tool_end":
+            self.transcript.enqueue(
+                session_id,
+                EventKind.TOOL_RESULT,
+                {
+                    "call_id": envelope.get("callId"),
+                    "tool": envelope.get("name"),
+                    "content": envelope.get("output"),
+                    "is_error": bool(envelope.get("isError")),
+                },
+            )
+        elif tag == "settled":
+            text = "".join(self._turn_text.pop(session_id, []))
+            thinking = "".join(self._turn_thinking.pop(session_id, []))
+            if text or thinking:
+                self.transcript.enqueue(
+                    session_id,
+                    EventKind.ASSISTANT_MESSAGE,
+                    {"content": text, "thinking": thinking or None},
+                )
+
+    async def record_user_message(
+        self, session_id: str, user_id: str, text: str
+    ) -> None:
+        """Durable user row at send time — including mid-run steers. A
+        missing participant identity must not cost the message."""
+        author: str | None = None
+        try:
+            async with self._session_factory() as db:
+                participant = await SessionStore(db).get_participant_for_user(user_id)
+                author = participant.id if participant is not None else None
+        except Exception:  # noqa: BLE001
+            log.warning("user participant lookup failed for %s", user_id)
+        self.transcript.enqueue(
+            session_id,
+            EventKind.USER_MESSAGE,
+            {"content": text},
+            author_participant_id=author,
+        )
 
     def _on_state_change(self, sess: SupervisedSession) -> None:
         if sess.liveness is not SessionLiveness.LIVE and sess.crash_info:

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PaletteIcon, PinIcon, QuoteIcon, XIcon } from '../components/ui/icons';import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
-import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
+import { fetchLatestMessages, fetchOlderMessages, updateSession } from '../lib/api/sessions';
 import type { TranscriptMessage } from '../lib/api/sessions';
 import {
   useSessionSocket,
@@ -89,6 +89,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [prepending, setPrepending] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [provisional, setProvisional] = useState<ProvisionalState>(EMPTY_PROVISIONAL);
+  const [titleEdit, setTitleEdit] = useState<string | null>(null);
   // pi runtime dialect (swap P1-8): runtime mode learned from the joined
   // ack; ephemeral turn state lives in the pure reducer's PiTurnState.
   const [piMode, setPiMode] = useState(false);
@@ -525,6 +526,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const conversations = useConversations();
   const auth = useAuth();
   const summary = conversations.sessions.find((c) => c.id === sessionId);
+  const saveTitle = useCallback(async () => {
+    const next = (titleEdit ?? '').trim();
+    setTitleEdit(null);
+    if (!next || next === (summaryRef.current?.title ?? '')) return;
+    try {
+      await updateSession(sessionId, { title: next });
+      void conversations.refresh();
+    } catch {
+      /* optimistic; reload reconciles */
+    }
+  }, [titleEdit, sessionId, conversations]);
+
+  // summary is derived from the list query; ref keeps saveTitle stable
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+
+
   const [notebookNames, setNotebookNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -615,7 +633,29 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               : 'contents'}
           </button>
           <div className={styles.titleRow}>
-            <h1 className={styles.pageTitle}>{summary?.title ?? 'Untitled page'}</h1>
+            {titleEdit !== null ? (
+              <input
+                autoFocus
+                className={styles.titleInput}
+                value={titleEdit}
+                maxLength={120}
+                aria-label="Page title"
+                onChange={(e) => setTitleEdit(e.target.value)}
+                onBlur={() => void saveTitle()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void saveTitle();
+                  if (e.key === 'Escape') setTitleEdit(null);
+                }}
+              />
+            ) : (
+              <h1
+                className={styles.pageTitle}
+                title="Rename page"
+                onClick={() => setTitleEdit(summary?.title ?? '')}
+              >
+                {summary?.title ?? 'Untitled page'}
+              </h1>
+            )}
             <button
               type="button"
               className={`${styles.pinBtn} ${summary?.pinned ? styles.pinBtnOn : ''}`}

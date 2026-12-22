@@ -1,7 +1,7 @@
 /* ContextDock: what this page touches (D5). Docked column in the desk row
  * at ≥1240px (between the page and the rail); a right-edge drawer below. */
 .panel {
-  width: clamp(210px, 17vw, 340px);
+  width: clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -17,7 +17,7 @@
     position: fixed;
     right: 0;
     top: 0;
-    height: 100vh;
+    height: calc(100vh / var(--ui-zoom, 1));
     z-index: 60;
     background: var(--color-panel);
     border-left: 1px solid var(--color-border);

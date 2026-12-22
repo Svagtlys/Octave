@@ -8,10 +8,18 @@ import { useEffect } from 'react';
  */
 export function useNativeZoom(): void {
   useEffect(() => {
-    const prev = document.documentElement.style.zoom;
-    document.documentElement.style.zoom = '';
+    const el = document.documentElement;
+    const prevZoom = el.style.zoom;
+    const prevVar = el.style.getPropertyValue('--ui-zoom');
+    // '' would fall back to the FROZEN CSS rule — pin 1 explicitly so
+    // the credential screen actually renders at native scale.
+    el.style.zoom = '1';
+    el.style.setProperty('--ui-zoom', '1');
     return () => {
-      document.documentElement.style.zoom = prev;
+      if (prevZoom) el.style.zoom = prevZoom;
+      else el.style.removeProperty('zoom');
+      if (prevVar) el.style.setProperty('--ui-zoom', prevVar);
+      else el.style.removeProperty('--ui-zoom');
     };
   }, []);
 }

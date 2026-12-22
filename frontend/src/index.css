@@ -58,6 +58,24 @@ body {
   color: var(--color-text);
 }
 
+/* The app's "100%" is most people's 150%. FROZEN at 1.5 (2026-12-22,
+   user call): one static value in CSS, no runtime branching — CSS zoom
+   scales raw-px stylesheets wholesale, which no rem token can do for
+   this codebase. vw/vh/dvh IGNORE zoom: divide them by --ui-zoom.
+   Escape hatch (per-browser debugging only): localStorage.setItem(
+   'octave.uiZoom','1') — see index.html. */
+:root {
+  --ui-zoom: 1;
+}
+@media (min-width: 768px) {
+  html {
+    zoom: 1.5;
+  }
+  :root {
+    --ui-zoom: 1.5;
+  }
+}
+
 #root {
   min-height: calc(100vh / var(--ui-zoom, 1));
   min-height: calc(100dvh / var(--ui-zoom, 1));

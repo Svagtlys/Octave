@@ -160,16 +160,17 @@
 
 /* S3 focus choreography (user pick, lab pacing 1.5x):
    t=0     furniture slides toward the screen edges + fades
-   t=450   the freed slots collapse — symmetrically, all at once, so
-           the page column's edges only ever move OUTWARD
-   t=300   the page column eases to its (modest) focus width
+   t=150   the freed slots collapse — tightly on the slide's heels,
+           symmetrically, all at once, so the page column's edges only
+           ever move OUTWARD
+   t=100   the page column eases to its (modest) focus width
    The slide leads the collapse so panels glide out before the slot
    closes over them — no clipping, no wobble. */
 .furn {
   --s3-slide: 1050ms;
   --s3-fade: 650ms;
   --s3-collapse: 1200ms;
-  --s3-collapse-delay: 450ms;
+  --s3-collapse-delay: 150ms;
   --s3-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   display: flex;
   min-width: 0;
@@ -188,8 +189,8 @@
    never cross over the page column. */
 .furn > * {
   transition:
-    transform var(--s3-slide) var(--s3-ease) 400ms,
-    opacity var(--s3-fade) ease 150ms;
+    transform var(--s3-slide) var(--s3-ease) 150ms,
+    opacity var(--s3-fade) ease 80ms;
 }
 
 .furnGone.furnL > * {
@@ -235,12 +236,12 @@
 @media (min-width: 960px) {
   .desk.focus {
     padding-left: 0;
-    transition: padding-left 1200ms cubic-bezier(0.22, 0.61, 0.36, 1) 450ms;
+    transition: padding-left 1200ms cubic-bezier(0.22, 0.61, 0.36, 1) 150ms;
   }
   /* NOT full-bleed: a gentle breath, capped (user: 'not quite so wide') */
   .desk.focus .pageColumn {
     max-width: min(960px, calc(72vw / var(--ui-zoom, 1)));
-    transition-delay: 300ms;
+    transition-delay: 100ms;
   }
 }
 

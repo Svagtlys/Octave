@@ -309,20 +309,24 @@ Two directions here; don't conflate them.
 - [ ] **C2 — Automations trigger an LLM session (NOT MCP — new):** MCP is
       LLM→tool (outbound). "A cron/webhook should *wake an agent with a
       prompt*" is inbound and needs a real Octave endpoint:
-  - [ ] Design a **headless run** API: `POST /api/automations/:id/run`
-        that spins a session, sends a stored prompt to pi, streams to the
-        ledger, and (optionally) notifies — no browser attached. The pi
-        supervisor already spawns browser-less host sessions (pi-host
-        sidecar), so the runtime exists; what's missing is the trigger +
-        a stored-prompt + run-record model.
-  - [ ] Model: an `automation` row (name, owner, prompt, schedule/source,
-        notebook to land in, notify-to) + an `automation_run` history
-        table. Owner-scoped like everything else.
-  - [ ] Guardrails: per-automation budget + max-run-time caps, and a
-        dead-man (a failing automation posts its own error to the ledger —
-        silent failure is the worst outcome).
-  - [ ] Sources: Node-RED/n8n webhook → the run API; later Octave-native
-        cron so it works headless without a separate automation server.
+  - [x] Headless run API: `POST /api/automations/:id/run` (202 +
+        background), turn-settled waiters on PiRuntime (also rejected on
+        process death — crashes can't strand waiters).
+  - [x] Model: `automations` + `automation_runs` (migration
+        f038edca7354). A run IS a page: real Session row on the owner's
+        shelf, transcript in pi JSONL, reopenable in the ToC — no
+        parallel transcript store.
+  - [x] Guardrails v1: per-automation `max_wall_seconds` (abort +
+        `timeout`), partial unique index = one live run per automation
+        (a scheduler can never stack), dead-man: every failure lands on
+        the run row (status/error), runner never raises.
+  - [ ] Notify-on-complete (sticky/bark into the notebook) — runs land as
+        pages today; proactive notification is the next layer.
+  - [ ] Sources: the run API is authenticated (owner session) — Node-RED/
+        n8n can call it with a device token today; Octave-native cron is
+        the follow-up so scheduling works without a separate automation
+        server. Trigger values (`schedule`/`webhook`) are recorded from
+        day one.
 
 ### D. "Just keep going" on coding projects  — *policy, not MCP*
 The itch: kick off a coding task, and since Gorim can't judge the code

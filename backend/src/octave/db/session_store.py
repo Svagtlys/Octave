@@ -22,7 +22,9 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from octave.db.agent_store import DEFAULT_AGENT_ID
 from octave.db.models import (
+    Agent,
     Event,
     Participant,
     Session,
@@ -380,11 +382,27 @@ class SessionStore:
             select(
                 Event.seq,
                 Event.kind,
-                Participant.label,
+                # Author label with a floor: participant label when the
+                # row carries one, else the session's agent name — an
+                # assistant row written without an author participant
+                # rendered as "Unknown" (and NULL-agent sessions ARE
+                # the default Octave persona, not "nobody").
+                func.coalesce(
+                    Participant.label,
+                    Agent.name,
+                    # no default-agent ROW on a fresh DB yet (ensure_default
+                    # is lazy) — the NULL-agent persona is still Octave
+                    "Octave",
+                ).label("label"),
                 Event.payload,
                 Event.created_at,
             )
             .outerjoin(Participant, Participant.id == Event.author_participant_id)
+            .join(Session, Session.id == Event.session_id)
+            .outerjoin(
+                Agent,
+                Agent.id == func.coalesce(Session.agent_id, DEFAULT_AGENT_ID),
+            )
             .where(
                 Event.session_id == session_id,
                 Event.kind.in_(_TRANSCRIPT_PAGE_KINDS),
@@ -408,11 +426,22 @@ class SessionStore:
             select(
                 Event.seq,
                 Event.kind,
-                Participant.label,
+                func.coalesce(
+                    Participant.label,
+                    Agent.name,
+                    # no default-agent ROW on a fresh DB yet (ensure_default
+                    # is lazy) — the NULL-agent persona is still Octave
+                    "Octave",
+                ).label("label"),
                 Event.payload,
                 Event.created_at,
             )
             .outerjoin(Participant, Participant.id == Event.author_participant_id)
+            .join(Session, Session.id == Event.session_id)
+            .outerjoin(
+                Agent,
+                Agent.id == func.coalesce(Session.agent_id, DEFAULT_AGENT_ID),
+            )
             .where(
                 Event.session_id == session_id,
                 Event.kind.in_(_TRANSCRIPT_PAGE_KINDS),

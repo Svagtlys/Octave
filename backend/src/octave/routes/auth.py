@@ -31,6 +31,8 @@ from octave.auth.deps import (
 from octave.auth.errors import AuthError, UserNotFound, http_status_of
 from octave.auth.service import AuthService
 from octave.auth.store import AuthStore
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from octave.db.deps import get_db_session
 from octave.db.locking import commit_writes
 from octave.db.models import User
@@ -103,6 +105,13 @@ class _PatchUser(BaseModel):
     status: UserStatus | None = None
 
 
+class _PatchMe(BaseModel):
+    """Self-service profile edits (F: timezone for date/time injection)."""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=64)
+    timezone: str | None = None
+
+
 class _ResetPassword(BaseModel):
     password: str = Field(min_length=1)
 
@@ -114,6 +123,7 @@ def _identity(user: User) -> dict[str, str]:
         "display_name": user.display_name,
         "role": user.role,
         "status": user.status,
+        "timezone": user.timezone or "",
     }
 
 
@@ -200,6 +210,30 @@ async def logout(
 @router.get("/me")
 async def me(user: Annotated[User, Depends(get_current_user)]) -> dict[str, str]:
     """Current identity for the frontend (session-expiry probe)."""
+    return _identity(user)
+
+
+@router.patch("/me")
+async def patch_me(
+    body: _PatchMe,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, str]:
+    """Self-service profile edit. ``timezone`` is an IANA zone name (F) or
+    null to fall back to server-local; validated by ZoneInfo round-trip."""
+    if "timezone" in body.model_fields_set:
+        tz = body.timezone
+        if tz:
+            try:
+                ZoneInfo(tz)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise HTTPException(
+                    status_code=422, detail=f"unknown timezone {tz!r}"
+                ) from None
+        user.timezone = tz or None
+    if body.display_name:
+        user.display_name = body.display_name
+    await session.commit()
     return _identity(user)
 
 

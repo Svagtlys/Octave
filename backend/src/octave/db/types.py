@@ -159,6 +159,13 @@ class AgentAssignments(BaseModel):
     removal is a one-line delete once no writer sets it."""
     tags: list[str] = Field(default_factory=list)
     preference_names: list[str] = Field(default_factory=list)
+    inject_datetime: bool = False
+    """F (docs/TODO.md): stamp every user-role prompt forwarded to pi with
+    a compact date/time line, e.g. ``[ctx: 2027-01-05 Mon 15:04
+    America/Los_Angeles]``. Durable transcripts keep the user's raw text —
+    the stamp lives only on the wire and in pi's own JSONL (stripped on
+    memory ingest). Default OFF: existing agents keep current behavior."""
+
     token_budget: int | None = None
     """Per-agent tightening of the model-derived injection ceiling
     (issue #36): effective budget = min(ceiling, token_budget). Values

@@ -102,6 +102,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // Ref mirror of the transcript so the WS frame sink never sees a stale
   // closure (the hook installs the sink once per connection).
   const messagesRef = useRef<TranscriptMessage[]>([]);
+  // Live assistant bubbles need the bound agent's name before any
+  // transcript reload; kept fresh below where agentValue resolves.
+  const agentNameRef = useRef('Octave');
 
   const applyMessages = useCallback(
     (updater: (prev: TranscriptMessage[]) => TranscriptMessage[]) => {
@@ -204,7 +207,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               {
                 seq,
                 kind: 'assistant_message',
-                author: 'Agent',
+                author: agentNameRef.current,
                 content: text,
                 timestamp: new Date().toISOString(),
               },
@@ -565,6 +568,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // onValueChange); undefined = trust the server's summary.
   const [agentOverride, setAgentOverride] = useState<string | undefined>(undefined);
   const agentValue = agentOverride ?? summary?.agent_id ?? '';
+  agentNameRef.current =
+    agents.find((a) => a.id === agentValue)?.name ??
+    (agentValue ? 'Unknown agent' : 'Octave');
   // Navigating to another page must not carry the previous page's
   // optimistic choice over.
   useEffect(() => setAgentOverride(undefined), [sessionId]);

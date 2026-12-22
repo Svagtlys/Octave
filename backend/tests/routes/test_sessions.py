@@ -443,6 +443,38 @@ async def test_messages_returns_transcript_with_labels(app_and_factory) -> None:
     assert body["next_cursor"] is None
 
 
+async def test_messages_author_falls_back_to_session_agent(app_and_factory) -> None:
+    """Assistant rows written without an author participant (the live
+    persist path never attached one) render the session's agent name.
+    NULL agent = the built-in Octave persona, not 'Unknown'."""
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        plain = (await client.post("/api/sessions", json={})).json()["id"]
+        custom = (await client.post("/api/sessions", json={})).json()["id"]
+    async with factory() as db:
+        db.add(Agent(id="ag_clocky", name="Clocky", assignments={}))
+        await db.flush()
+        await db.execute(
+            __import__("sqlalchemy").update(Session)
+            .where(Session.id == custom)
+            .values(agent_id="ag_clocky")
+        )
+        await db.commit()
+    await _seed_activity(
+        factory, plain, [(EventKind.ASSISTANT_MESSAGE, "hi there", _dt(5))]
+    )
+    await _seed_activity(
+        factory, custom, [(EventKind.ASSISTANT_MESSAGE, "hi there", _dt(5))]
+    )
+    async with await _client(app) as client:
+        await _bootstrap_login(client)
+        got_plain = (await client.get(f"/api/sessions/{plain}/messages")).json()
+        got_custom = (await client.get(f"/api/sessions/{custom}/messages")).json()
+    assert got_plain["items"][0]["author"] == "Octave"
+    assert got_custom["items"][0]["author"] == "Clocky"
+
+
 async def test_transcript_response_carries_thinking(app_and_factory) -> None:
     """Assistant rows serve the persisted thinking field (issue #45)."""
     app, factory = app_and_factory

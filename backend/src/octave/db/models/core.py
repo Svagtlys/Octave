@@ -40,6 +40,12 @@ class User(Base):
     """``UserRole`` (app-validated): ``owner | member``."""
     status: Mapped[str] = mapped_column(Text, nullable=False, default="active")
     """``UserStatus`` (app-validated): ``active | deactivated``."""
+    timezone: Mapped[str | None] = mapped_column(Text)
+    """IANA zone name (``America/Los_Angeles``) for the F date/time
+    injection; NULL = server-local (labeled explicitly — an unmarked
+    local time is a fresh ambiguity, not an answer). App-validated on
+    write (ZoneInfo round-trip)."""
+
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False

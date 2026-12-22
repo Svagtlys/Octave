@@ -18,6 +18,8 @@ Design:
 
 from __future__ import annotations
 
+from ..pi_bridge.datetime_ctx import strip_stamp
+
 import json
 from dataclasses import dataclass
 
@@ -84,7 +86,10 @@ def parse_transcript_lines(
         role = message.get("role")
         if role not in ("user", "assistant"):
             continue
-        text = _text_of(message)
+        text = strip_stamp(_text_of(message))
+        # F: pi's JSONL carries the [ctx: ...] stamp when an agent opted
+        # into date/time injection — memory must not learn the stamped
+        # form as if the user said it.
         if len(text) < MIN_CHUNK_CHARS:
             continue
         chunks.append(

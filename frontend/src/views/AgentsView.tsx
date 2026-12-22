@@ -66,6 +66,7 @@ interface EditorDraft {
   modelTags: string[];
   tags: string[];
   hideUntagged: boolean;
+  injectDatetime: boolean;
   budget: string;
   prompt: string;
 }
@@ -76,6 +77,7 @@ function draftFrom(agent: AgentDefinition): EditorDraft {
     modelTags: bindingTags(agent.model_binding),
     tags: agent.assignments.tags,
     hideUntagged: agent.assignments.tools_default_searchable,
+    injectDatetime: agent.assignments.inject_datetime,
     budget: agent.assignments.token_budget?.toString() ?? '',
     prompt: agent.assignments.prompt ?? '',
   };
@@ -185,6 +187,8 @@ export default function AgentsView() {
       if (JSON.stringify(draft.tags) !== JSON.stringify(base.tags)) body.tags = draft.tags;
       if (draft.hideUntagged !== base.hideUntagged)
         body.tools_default_searchable = draft.hideUntagged;
+      if (draft.injectDatetime !== base.injectDatetime)
+        body.inject_datetime = draft.injectDatetime;
       const budgetValue = draft.budget.trim() === '' ? null : Number(draft.budget);
       if (String(budgetValue ?? '') !== base.budget) body.token_budget = budgetValue;
       const promptValue = draft.prompt === '' ? null : draft.prompt;
@@ -234,6 +238,7 @@ export default function AgentsView() {
         JSON.stringify(draft.modelTags) !== JSON.stringify(base.modelTags) ||
         JSON.stringify(draft.tags) !== JSON.stringify(base.tags) ||
         draft.hideUntagged !== base.hideUntagged ||
+        draft.injectDatetime !== base.injectDatetime ||
         String(budgetValue ?? '') !== base.budget ||
         (draft.prompt === '' ? null : draft.prompt) !== base.prompt
       );
@@ -415,6 +420,20 @@ export default function AgentsView() {
                     setDraft({ ...draft, hideUntagged: checked === true })
                   }
                 />
+
+                <Checkbox
+                  id="agent-inject-datetime"
+                  label="Give the agent date & time context"
+                  checked={draft.injectDatetime}
+                  disabled={!isOwner}
+                  onCheckedChange={(checked) =>
+                    setDraft({ ...draft, injectDatetime: checked === true })
+                  }
+                />
+                <p className={styles.helper}>
+                  Each message gets a [ctx: 2027-01-05 Tue 15:04 Europe/Berlin] line with your
+                  profile time zone — no more guessing what day it is. Only the agent sees it.
+                </p>
                 <p className={styles.helper}>
                   Untagged MCP tools start hidden; the agent discovers them via search_tools.
                 </p>

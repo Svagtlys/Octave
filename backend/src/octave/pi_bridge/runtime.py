@@ -72,6 +72,8 @@ from .pihome import PihomeRenderer
 from .runner_files import RunnerFiles
 from .spawn_plan import build_spawn_plan
 from .supervisor import PiSupervisor, SessionLiveness, SupervisedSession
+from . import vision_bridge
+from .datetime_ctx import format_stamp
 from .translation import shape_ui_response, translate_event
 from .transport import PiTransport, SubprocessTransport
 from .ws_transport import WsTransport
@@ -207,16 +209,98 @@ class PiRuntime:
         pi delivers after the current turn's tool calls, before the next
         LLM call (rpc-commands.md#prompt).
         """
+        text, images = await self._bridge_vision(session_id, text, images)
+        stamped = await self._stamp_datetime(session_id, text)
         client = await self._live_client(session_id)
         try:
-            return await client.prompt(text, images=images)
+            return await client.prompt(stamped, images=images)
         except PiRpcError as exc:
             if "streaming" not in str(exc).lower():
                 raise
             log.info("prompt rejected mid-run for %s; steering instead", session_id)
             return await client.prompt(
-                text, images=images, streaming_behavior="steer"
+                stamped, images=images, streaming_behavior="steer"
             )
+
+    async def _bridge_vision(
+        self,
+        session_id: str,
+        text: str,
+        images: list[dict] | None,
+    ) -> tuple[str, list[dict] | None]:
+        """Vision bridge: if the serving model lacks the ``vision`` tag and
+        the message carries images, a small VL model describes them and the
+        text model receives dense OCR-first descriptions instead of image
+        blocks. Any uncertainty (no state, no tags, no base_url) falls back
+        to TODAY's behavior — images pass through — rather than eating them."""
+        if not images or not vision_bridge.bridge_enabled():
+            return text, images
+        try:
+            client = await self._live_client(session_id)
+            state = await client.request("get_state", timeout=10.0)
+            model_id = str(((state or {}).get("model") or {}).get("id") or "")
+        except Exception:  # noqa: BLE001
+            return text, images
+        if not model_id:
+            return text, images
+        from ..db.model_tags import ModelTagStore
+
+        try:
+            async with self._session_factory() as db:
+                tags = await ModelTagStore(db).tags_for(model_id=model_id)
+                base_url = await self._configured_base_url(db)
+        except Exception:  # noqa: BLE001
+            return text, images
+        if "vision" in tags or not base_url:
+            return text, images
+        model = vision_bridge.vision_model_name()
+        log.info("vision bridge: %s lacks vision; describing %d image(s) via %s",
+                 model_id, len(images), model)
+        try:
+            await vision_bridge.ensure_loaded(base_url=base_url, model=model)
+            descriptions = await vision_bridge.describe_images(
+                images, base_url=base_url, model=model
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("vision bridge failed for %s (%s); sending without images",
+                        session_id, exc)
+            note = (f"\n\n[{len(images)} image(s) were attached, but the "
+                    "vision helper was unavailable — the descriptions are missing.]")
+            return text + note, None
+        return vision_bridge.splice_descriptions(text, descriptions), None
+
+    async def _stamp_datetime(self, session_id: str, text: str) -> str:
+        """F: prepend the ``[ctx: ...]`` date/time line when the session's
+        agent opted in. Wire-only — durable rows are written with the clean
+        text. Any lookup failure degrades to NO stamp (never fail a prompt
+        over a clock)."""
+        if not text.strip():
+            return text
+        try:
+            async with self._session_factory() as db:
+                from sqlalchemy import select
+
+                from ..db.agent_store import DEFAULT_AGENT_ID, AgentDefinitionStore
+                from ..db.models.core import User
+                from ..db.models.sessions import Session
+
+                row = (
+                    await db.execute(
+                        select(Session.agent_id, User.timezone)
+                        .outerjoin(User, User.id == Session.created_by_user_id)
+                        .where(Session.id == session_id)
+                    )
+                ).first()
+                if row is None:
+                    return text
+                agent_id = row[0] or DEFAULT_AGENT_ID
+                agent = await AgentDefinitionStore(db).get(agent_id)
+                if not (agent.assignments or {}).get("inject_datetime"):
+                    return text
+                return format_stamp(row.timezone) + "\n" + text
+        except Exception:  # noqa: BLE001
+            log.warning("datetime stamp lookup failed for %s; sending clean", session_id)
+            return text
 
     async def steer(self, session_id: str, text: str) -> None:
         client = await self._live_client(session_id)

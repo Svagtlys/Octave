@@ -14,6 +14,7 @@ export interface AgentAssignments {
   preference_names: string[];
   token_budget: number | null;
   tools_default_searchable: boolean;
+  inject_datetime: boolean;
 }
 
 export interface AgentDefinition {

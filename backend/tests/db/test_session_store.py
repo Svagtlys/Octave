@@ -613,10 +613,12 @@ async def test_message_page_joins_author_labels(
         assert [r.content for r in rows] == ["hi", "hello"]
 
 
-async def test_message_page_null_author_label_none(
+async def test_message_page_null_author_label_falls_back(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """NULL author (schema-nullable FK) renders label=None, not a crash."""
+    """NULL author (schema-nullable FK) no longer renders 'Unknown': the
+    query floors to the session's agent name, then to the built-in
+    'Octave' persona on a fresh DB with no default-agent row."""
     async with session_factory() as session:
         await _seed_user(
             session, user_id="u_1", participant_id="p_1", display_name="Alice"
@@ -631,7 +633,7 @@ async def test_message_page_null_author_label_none(
         rows = await SessionStore(session).list_message_page(
             "s_1", after_seq=0, limit=10
         )
-        assert rows[0].author_label is None
+        assert rows[0].author_label == "Octave"
 
 
 async def test_message_page_never_commits(

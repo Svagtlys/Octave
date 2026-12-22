@@ -96,6 +96,7 @@ class PatchAgentRequest(BaseModel):
     preference_names: list[str] | None = None
     token_budget: int | None = Field(default=None, ge=1)
     tools_default_searchable: bool | None = None
+    inject_datetime: bool | None = None
 
     @field_validator("model_tags")
     @classmethod

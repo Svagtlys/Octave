@@ -96,6 +96,8 @@ export interface AuthUser {
   username: string;
   display_name: string;
   role: 'owner' | 'member';
+  /** IANA zone for the agent date/time injection (F); '' = server-local. */
+  timezone?: string;
 }
 
 export interface AuthStatusResponse {
@@ -114,6 +116,14 @@ export async function fetchMe(): Promise<AuthUser> {
   return request<AuthUser>('GET', '/api/auth/me', undefined, {
     skipAuthRedirect: true,
   });
+}
+
+/** Self-service profile edit (F: timezone for date/time injection). */
+export async function patchMe(body: {
+  timezone?: string | null;
+  display_name?: string;
+}): Promise<AuthUser> {
+  return request<AuthUser>('PATCH', '/api/auth/me', body);
 }
 
 export async function login(username: string, password: string): Promise<AuthUser> {

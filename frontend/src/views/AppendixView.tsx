@@ -20,6 +20,7 @@ import {
   type ChatGptDeviceLogin,
   type SubscriptionStatus,
 } from '../lib/api/subscriptions';
+import { patchMe } from '../lib/api/client';
 import styles from './AppendixView.module.css';
 
 interface AppendixViewProps {
@@ -56,6 +57,8 @@ export default function AppendixView({ version }: AppendixViewProps) {
 
       <h1 className={styles.h1}>Appendix</h1>
       <p className={styles.sub}>the back of the book — machines, pens, household</p>
+
+      <ProfileSection />
 
       <section className={styles.section}>
         <h2 className={styles.sectionHead}>Pens &amp; machines</h2>
@@ -535,6 +538,78 @@ function Providers() {
             ))}
         </div>
       ))}
+    </section>
+  );
+}
+
+
+const FALLBACK_ZONES = [
+  'UTC', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Madrid',
+  'Europe/Rome', 'Europe/Stockholm', 'Europe/Istanbul', 'Europe/Moscow',
+  'Asia/Dubai', 'Asia/Kolkata', 'Asia/Bangkok', 'Asia/Singapore',
+  'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Seoul', 'Australia/Sydney',
+  'Pacific/Auckland', 'America/Sao_Paulo', 'America/New_York',
+  'America/Chicago', 'America/Denver', 'America/Los_Angeles',
+  'America/Anchorage', 'Africa/Cairo', 'Africa/Lagos', 'Africa/Johannesburg',
+];
+
+function timeZones(): string[] {
+  try {
+    const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] })
+      .supportedValuesOf?.('timeZone');
+    if (zones && zones.length > 5) return zones;
+  } catch {
+    /* older engines */
+  }
+  return FALLBACK_ZONES;
+}
+
+/** Self-service profile (F): the time zone stamped into agent prompts. */
+function ProfileSection() {
+  const auth = useAuth();
+  const [tz, setTz] = useState<string>(auth.user?.timezone ?? '');
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState('');
+  if (!auth.user) return null;
+
+  const save = async (value: string) => {
+    setBusy(true);
+    setFlash('');
+    try {
+      await patchMe({ timezone: value === '' ? null : value });
+      setTz(value);
+      setFlash('saved — agents get your local time');
+    } catch {
+      setFlash('could not save time zone');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className={styles.section}>
+      <h2 className={styles.sectionHead}>You</h2>
+      <div className={styles.row}>
+        <span className={styles.rowKey}>Time zone</span>
+        <span className={styles.rowHint}>
+          stamped into messages for agents with date/time context on
+        </span>
+        <span className={styles.leaders} />
+        <select
+          className={styles.input}
+          value={tz}
+          disabled={busy}
+          onChange={(e) => void save(e.target.value)}
+        >
+          <option value="">server default</option>
+          {timeZones().map((z) => (
+            <option key={z} value={z}>
+              {z}
+            </option>
+          ))}
+        </select>
+      </div>
+      {flash && <p className={styles.fine}>{flash}</p>}
     </section>
   );
 }

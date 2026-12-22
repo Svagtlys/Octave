@@ -151,6 +151,9 @@ class PiRuntime:
         # (session_id, ui request id) -> pi dialog method, recorded when
         # the request streams past; the ONLY source for response shaping.
         self._pending_ui: dict[tuple[str, str], str] = {}
+        # Headless turn waiters (C2 automations): session_id -> pending
+        # futures, resolved on `settled`, rejected on process death.
+        self._turn_waiters: dict[str, list[asyncio.Future[None]]] = {}
         self.supervisor = supervisor or PiSupervisor(
             transport_factory=self._transport_for,
             idle_timeout=settings.idle_timeout_s,
@@ -647,12 +650,19 @@ class PiRuntime:
             # Dialogs cannot outlive a settled turn.
             for key in [k for k in self._pending_ui if k[0] == session_id]:
                 self._pending_ui.pop(key, None)
+            self._release_turn_waiters(session_id, error=None)
             # ADR 0006 M1: the transcript is flushed and the turn is over
             # — the safe moment to mirror a runner-hosted session.
             self._maybe_mirror(session_id)
         self._fanout(session_id, {"type": "pi_event", "event": envelope})
 
     def _on_state_change(self, sess: SupervisedSession) -> None:
+        if sess.liveness is not SessionLiveness.LIVE and sess.crash_info:
+            # A dead process must never strand headless waiters (C2): they
+            # would hang until their wall-budget instead of failing now.
+            self._release_turn_waiters(
+                sess.session_id, error=sess.crash_info or "pi process died"
+            )
         self._fanout(
             sess.session_id,
             {
@@ -661,6 +671,36 @@ class PiRuntime:
                 "crash_info": sess.crash_info or None,
             },
         )
+
+    # -- turn waiters (C2: headless automation runs) -------------------------
+
+    def wait_for_turn_end(self, session_id: str) -> asyncio.Future[None]:
+        """Future resolved when this session's turn settles, or rejected if
+        the supervised process dies mid-turn. Register BEFORE prompting —
+        settled can arrive on the transport thread the instant prompt
+        returns. Cancelling is the caller's job (see :meth:`cancel_turn_wait`);
+        waiters are dropped on settle/release either way."""
+        fut: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._turn_waiters.setdefault(session_id, []).append(fut)
+        return fut
+
+    def cancel_turn_wait(self, session_id: str, fut: asyncio.Future[None]) -> None:
+        """Unregister an abandoned waiter (wall-budget timeout path)."""
+        waiters = self._turn_waiters.get(session_id)
+        if not waiters:
+            return
+        waiters[:] = [f for f in waiters if f is not fut]
+        if not waiters:
+            self._turn_waiters.pop(session_id, None)
+
+    def _release_turn_waiters(self, session_id: str, *, error: str | None) -> None:
+        for fut in self._turn_waiters.pop(session_id, []):
+            if fut.done():
+                continue
+            if error is None:
+                fut.set_result(None)
+            else:
+                fut.set_exception(PiRpcError(f"session {session_id!r}: {error}"))
 
     def _fanout(self, session_id: str, frame: dict[str, Any]) -> None:
         """Sink calls are synchronous (transport threads); broadcasting is

@@ -9,6 +9,7 @@ from octave.middleware import LogRequestMiddleware, add_cors, add_error_handlers
 from octave.pi_bridge.lifespan import pi_lifespan
 from octave.routes.agents import router as agents_router
 from octave.routes.auth import router as auth_router
+from octave.routes.automations import router as automations_router
 from octave.routes.devices import router as devices_router
 from octave.routes.devices import ws_router as pi_host_ws_router
 from octave.routes.files import router as files_router
@@ -68,6 +69,7 @@ app.include_router(oidc_router, prefix="/api")
 app.include_router(agents_router, prefix="/api")
 app.include_router(mcp_servers_router, prefix="/api")
 app.include_router(sessions_router, prefix="/api")
+app.include_router(automations_router, prefix="/api")
 app.include_router(runners_router, prefix="/api")
 app.include_router(settings_inference_router, prefix="/api")
 app.include_router(settings_mcp_router, prefix="/api")

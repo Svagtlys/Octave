@@ -6,6 +6,7 @@ are TEXT with app-level validation so the enums can grow without migrations.
 """
 
 from octave.db.models.auth import AuthSession
+from octave.db.models.automations import Automation, AutomationRun
 from octave.db.models.base import Base, utcnow
 from octave.db.models.core import Agent, Participant, User, UserIdentity
 from octave.db.models.files import SessionFile
@@ -20,6 +21,8 @@ from octave.db.models.vault import VaultItem
 
 __all__ = [
     "Agent",
+    "Automation",
+    "AutomationRun",
     "AuthSession",
     "Base",
     "Event",

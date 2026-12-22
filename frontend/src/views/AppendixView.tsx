@@ -1,5 +1,5 @@
 // The Appendix — back of the book (E³). Quiet rows: where Octave runs, the
-// links into the machinery pages, and the Household (owner: add members,
+import { PlusIcon } from '../components/ui/icons';// links into the machinery pages, and the Household (owner: add members,
 // deactivate). Settings are a once-a-year page, so they live here as a line
 // item rather than persistent chrome.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -286,7 +286,7 @@ function Household() {
           </div>
         ) : (
           <button type="button" className={styles.addBtn} onClick={() => setAdding(true)}>
-            ＋ add member
+            <PlusIcon /> add member
           </button>
         )}
       </div>

@@ -111,7 +111,7 @@ describe('ToC housekeeping', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: 'Actions for Standup notes' }),
     );
-    await userEvent.click(await screen.findByRole('button', { name: '✎ rename' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'rename' }));
     const input = await screen.findByLabelText('Page title');
     await userEvent.clear(input);
     await userEvent.type(input, 'Standups Q1');

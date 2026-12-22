@@ -250,3 +250,10 @@
   font-size: 0.7rem;
   padding: 0;
 }
+
+/* header agent picker — compact, sits beside the pin/style buttons */
+.agentPicker {
+  margin-left: 6px;
+  min-width: 140px;
+  max-width: 190px;
+}

@@ -1,5 +1,5 @@
 // The page ledger (docs/TODO.md "view context-ledger items"): every
-// image/PDF that lives behind this page — chat attachments mirrored at
+import { XIcon } from '../ui/icons';// image/PDF that lives behind this page — chat attachments mirrored at
 // send, plus explicit uploads. Thumbnails; click opens the lightbox
 // (browser-native PDF frame, image fit). The first rung of the ink
 // staircase: anything shown here will become drawable.
@@ -105,7 +105,7 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
                   remove
                 </button>{' '}
                 <button type="button" className={styles.close} onClick={() => setOpen(null)} aria-label="Close">
-                  ✕
+                  <XIcon />
                 </button>
               </span>
             </div>

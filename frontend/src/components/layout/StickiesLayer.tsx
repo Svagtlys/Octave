@@ -1,5 +1,5 @@
 // StickiesLayer — the Now pile (Notebook UI). Fixed overlay above every
-// view: draggable, dismissable notes. Positions persist (bottom-right origin
+import { PencilIcon, XIcon } from '../ui/icons';// view: draggable, dismissable notes. Positions persist (bottom-right origin
 // px) so the pile stays as the user left it across devices and reloads.
 // Un-positioned stickies stack with a small offset; dragging is pointer-based
 // (touch-friendly: touch-action:none on the note).
@@ -142,7 +142,7 @@ export default function StickiesLayer() {
                     setDraft('');
                   }}
                 >
-                  ✕
+                  <XIcon />
                 </button>
               </div>
             ) : (
@@ -152,7 +152,7 @@ export default function StickiesLayer() {
                 aria-label="New sticky note"
                 onClick={() => setAdding(true)}
               >
-                ✎ note
+                <PencilIcon /> note
               </button>
             )}
           </div>
@@ -226,7 +226,7 @@ function StickyNote({ sticky, onDismiss, onDragEnd }: StickyNoteProps) {
         aria-label={`Dismiss note: ${sticky.body.slice(0, 40)}`}
         onClick={() => onDismiss(sticky.id)}
       >
-        ✕
+        <XIcon />
       </button>
     </div>
   );

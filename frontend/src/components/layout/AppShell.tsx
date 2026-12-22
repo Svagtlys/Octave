@@ -1,5 +1,5 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { HashIcon, PencilIcon, XIcon } from '../ui/icons';import { useEffect, useState, type ReactNode } from 'react';
 import ContextDock from '../chat/ContextDock';
 import MarginNotesPanel from '../chat/MarginNotesPanel';
 import RibbonRail from './RibbonRail';
@@ -72,7 +72,7 @@ function Desk({ children }: { children?: ReactNode }) {
           aria-label="Open margin"
           onClick={() => setMarginOpen(true)}
         >
-          ✎ margin
+          <PencilIcon /> margin
         </button>
       )}
 
@@ -112,7 +112,7 @@ function Desk({ children }: { children?: ReactNode }) {
         onClick={() => setFocus(!focus)}
         title={focus ? 'Leave focus mode (Esc)' : 'Focus mode (f) — hide the furniture'}
       >
-        {focus ? '✕ focus' : '⌗'}
+        {focus ? <><XIcon /> focus</> : <HashIcon />}
       </button>
       {focus && focusReason && (
         <div className={styles.focusHint}>the model asked to focus: {focusReason}</div>

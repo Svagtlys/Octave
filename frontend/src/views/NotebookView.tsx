@@ -1,5 +1,5 @@
 // One notebook's own table of contents: every page, newest first (E³: the
-// top level shows only the 3 recent; here they all live).
+import { PinIcon, PlusIcon } from '../components/ui/icons';// top level shows only the 3 recent; here they all live).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -91,7 +91,7 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
         </button>
         <div className={styles.where}>
           <button type="button" className={styles.newPageBtn} onClick={() => void newPage()}>
-            ＋ new page
+            <PlusIcon /> new page
           </button>
         </div>
       </header>
@@ -137,7 +137,11 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
               void navigate({ to: '/sessions/$sessionId', params: { sessionId: p.id } })
             }
           >
-            {p.pinned && <span className={styles.pinMark}>★</span>}
+            {p.pinned && (
+              <span className={styles.pinMark}>
+                <PinIcon filled />
+              </span>
+            )}
             <span>{p.title ?? 'Untitled page'}</span>
             <span className={styles.leaders} />
             <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>

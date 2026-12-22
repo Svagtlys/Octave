@@ -143,14 +143,14 @@ describe('notebook page header', () => {
   it('shows the page title and an unpin affordance for unpinned pages', async () => {
     renderAt('/sessions/a');
     expect(await screen.findByText('Page a')).toBeDefined();
-    expect(await screen.findByRole('button', { name: '☆ pin page' })).toBeDefined();
+    expect(await screen.findByRole('button', { name: 'pin page' })).toBeDefined();
   });
 
   it('pin toggles through the API and fires the rail refresh event', async () => {
     sessionsMocks.setSessionPinned.mockResolvedValue(undefined);
     renderAt('/sessions/a');
     const eventSpy = vi.spyOn(window, 'dispatchEvent');
-    await userEvent.click(await screen.findByRole('button', { name: '☆ pin page' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'pin page' }));
     await waitFor(() =>
       expect(sessionsMocks.setSessionPinned).toHaveBeenCalledWith('a', true)
     );
@@ -183,7 +183,7 @@ describe('page creation from the shelves', () => {
     expect(await screen.findByText('Page a')).toBeDefined();
     expect(await screen.findByText('Page b')).toBeDefined();
     sessionsMocks.createSession.mockResolvedValue(page('new'));
-    await userEvent.click(await screen.findByRole('button', { name: '＋ new page' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'new page' }));
     await waitFor(() =>
       expect(sessionsMocks.createSession).toHaveBeenCalledWith(undefined, 'nb-1')
     );

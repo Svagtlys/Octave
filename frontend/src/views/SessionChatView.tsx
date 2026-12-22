@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { PinIcon, QuoteIcon, SlidersIcon, XIcon } from '../components/ui/icons';import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
 import type { TranscriptMessage } from '../lib/api/sessions';
@@ -27,6 +27,8 @@ import { PiDialog } from '../components/chat/PiDialog';
 import { CollabStyleModal } from '../components/notebook/CollabStyleModal';
 import { useConversations } from '../lib/api/useConversations';
 import { fetchNotebooks } from '../lib/api/notebooks';
+import { listAgents, type AgentDefinition } from '../lib/api/agents';
+import { setSessionAgent } from '../lib/api/sessions';
 import { PINNED_EVENT } from '../components/layout/RibbonRail';
 import { Button, Select } from '../components/ui';
 import { useAuth } from '../lib/auth/useAuth';
@@ -510,6 +512,12 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
 
   const [pinBusy, setPinBusy] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
+  // Page agent picker: the list is tiny & static-per-session; the choice
+  // lands on next spawn (pi bakes the prompt at launch, documented).
+  const [agents, setAgents] = useState<AgentDefinition[]>([]);
+  useEffect(() => {
+    listAgents().then(setAgents).catch(() => setAgents([]));
+  }, []);
   const handlePinToggle = useCallback(() => {
     if (!summary || pinBusy) return;
     setPinBusy(true);
@@ -582,7 +590,8 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               disabled={pinBusy || !summary}
               onClick={handlePinToggle}
             >
-              {summary?.pinned ? '★ pinned' : '☆ pin page'}
+              <PinIcon filled={Boolean(summary?.pinned)} />
+              {summary?.pinned ? 'pinned' : 'pin page'}
             </button>
             <button
               type="button"
@@ -591,8 +600,28 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               onClick={() => setStyleOpen(true)}
               title="How I should ask and explain on this page"
             >
-              🤝 style
+              <SlidersIcon />
+              style
             </button>
+            {agents.length > 0 && (
+              <span
+                className={styles.agentPicker}
+                title="Which agent works this page — takes effect on the next run"
+              >
+              <Select
+                options={[
+                  { value: '', label: 'Default persona' },
+                  ...agents.map((a) => ({ value: a.id, label: a.name })),
+                ]}
+                value={summary?.agent_id ?? ''}
+                onValueChange={(v) => {
+                  void setSessionAgent(sessionId, v || null).catch(() => {
+                    /* header keeps the previous value; no toast churn */
+                  });
+                }}
+              />
+              </span>
+            )}
           </div>
         </header>
         {state === 'loading' && (
@@ -713,13 +742,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 <div className={styles.refTray} aria-label="Citing from the margin">
                   {marginRefs.map((r) => (
                     <span key={r.id} className={styles.refChip}>
-                      ❝ {r.body.slice(0, 46)}
+                      <QuoteIcon /> {r.body.slice(0, 46)}
                       <button
                         type="button"
                         aria-label="Stop citing"
                         onClick={() => toggleCite(r)}
                       >
-                        ✕
+                        <XIcon />
                       </button>
                     </span>
                   ))}

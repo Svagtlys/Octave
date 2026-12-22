@@ -104,7 +104,7 @@ describe('Appendix household (owner)', () => {
       status: 'active',
     });
     renderAt();
-    await userEvent.click(await screen.findByRole('button', { name: '＋ add member' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'add member' }));
     await userEvent.type(screen.getByPlaceholderText(/username/), 'carol');
     await userEvent.type(screen.getByPlaceholderText(/display name/), 'Carol');
     await userEvent.type(screen.getByPlaceholderText(/initial password/), 'pw-init');

@@ -68,7 +68,7 @@ test.describe('chat transcript view (real backend)', () => {
     await page.goto(`/sessions/${sessionId}`);
     await expect(page.getByText(/No messages yet/)).toBeVisible();
     // Still inside the shell — the Now pile control remains visible.
-    await expect(page.getByRole('button', { name: '✎ note' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'note' })).toBeVisible();
     // No "Load older" affordance for an empty transcript.
     await expect(page.getByRole('button', { name: /load older messages/i })).toHaveCount(0);
   });
@@ -101,7 +101,7 @@ test.describe('chat transcript view (real backend)', () => {
     await expect(page.getByRole('alert')).toContainText(/doesn't exist/i);
     await expect(page.getByRole('button', { name: /retry/i })).toBeVisible();
     // Still inside the shell.
-    await expect(page.getByRole('button', { name: '✎ note' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'note' })).toBeVisible();
   });
 
   test('sending a message echoes it into the transcript over the websocket', async ({ page }) => {

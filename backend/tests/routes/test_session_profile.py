@@ -176,3 +176,51 @@ async def test_profile_missing_session_404_no_leak(app_and_factory) -> None:
         await _bootstrap(client)
         response = await client.get("/api/sessions/nonexistent/profile")
         assert response.status_code == 404
+
+
+# -- agent picker (PUT /sessions/{id}/agent) ---------------------------------
+
+
+async def test_agent_roundtrip_and_validation(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = await _session_id(client)
+        # null accepted (back to default)
+        assert (
+            await client.put(f"/api/sessions/{sid}/agent", json={"agent_id": None})
+        ).status_code == 200
+        # unknown agent rejected
+        bad = await client.put(
+            f"/api/sessions/{sid}/agent", json={"agent_id": "ghost"}
+        )
+        assert bad.status_code == 400
+
+        from octave.db.models import Agent
+
+        async with factory() as db:
+            db.add(Agent(id="agent-dj", name="DJ"))
+            await db.commit()
+        ok = await client.put(
+            f"/api/sessions/{sid}/agent", json={"agent_id": "agent-dj"}
+        )
+        assert ok.status_code == 200
+        assert ok.json() == {"agent_id": "agent-dj"}
+
+
+async def test_agent_requires_access(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        sid = await _session_id(client)
+        assert (
+            await client.put("/api/sessions/nope/agent", json={"agent_id": None})
+        ).status_code == 404
+        assert (
+            await client.put(f"/api/sessions/{sid}/agent", json={"agent_id": None})
+        ).status_code == 200  # owner is fine
+        # auth required
+        anon = await _client(app)
+        assert (
+            await anon.put(f"/api/sessions/{sid}/agent", json={"agent_id": None})
+        ).status_code == 401

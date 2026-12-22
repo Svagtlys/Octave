@@ -1,5 +1,5 @@
 // The table of contents — Octave's front page (Notebook UI, E³). Notebooks
-// newest-activity-first with their 3 most-recent pages each; the Appendix
+import { DotsIcon, PencilIcon, PinIcon, PlusIcon } from '../components/ui/icons';// newest-activity-first with their 3 most-recent pages each; the Appendix
 // lives at the bottom as a quiet line item (settings are once-a-year pages).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
@@ -225,7 +225,7 @@ export default function TableOfContentsView() {
                   title="Rename notebook"
                   onClick={() => setRenaming({ id: nb.id, name: nb.name })}
                 >
-                  ✎
+                  <PencilIcon />
                 </button>
                 <button
                   type="button"
@@ -233,7 +233,7 @@ export default function TableOfContentsView() {
                   aria-label={`New page in ${nb.name}`}
                   onClick={() => void newPage(nb.id)}
                 >
-                  ＋ page
+                  <PlusIcon /> page
                 </button>
               </>
             )}
@@ -271,7 +271,11 @@ export default function TableOfContentsView() {
                         className={styles.pageRow}
                         onClick={() => openPage(p.id)}
                       >
-                        {p.pinned && <span className={styles.pinMark}>★</span>}
+                        {p.pinned && (
+                          <span className={styles.pinMark}>
+                            <PinIcon filled />
+                          </span>
+                        )}
                         <span>{p.title ?? 'Untitled page'}</span>
                         <span className={styles.leaders} />
                         <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>
@@ -282,7 +286,7 @@ export default function TableOfContentsView() {
                         aria-label={`Actions for ${p.title ?? 'Untitled page'}`}
                         onClick={() => setMenu(menu === p.id ? null : p.id)}
                       >
-                        ⋯
+                        <DotsIcon />
                       </button>
                       {menu === p.id && (
                         <span className={styles.pageMenu}>
@@ -327,7 +331,7 @@ export default function TableOfContentsView() {
                                   setPageEdit({ id: p.id, value: p.title ?? '' });
                                 }}
                               >
-                                ✎ rename
+                                <PencilIcon /> rename
                               </button>
                               <button
                                 type="button"
@@ -379,7 +383,7 @@ export default function TableOfContentsView() {
           </span>
         ) : (
           <button type="button" className={styles.addNotebook} onClick={() => setAdding(true)}>
-            ＋ new notebook
+            <PlusIcon /> new notebook
           </button>
         )}
       </div>

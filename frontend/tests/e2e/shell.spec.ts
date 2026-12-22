@@ -29,5 +29,5 @@ test('health pill renders in one of its three states', async ({ page }) => {
 
 test('the Now pile add-note button is present', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '✎ note' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'note' })).toBeVisible();
 });

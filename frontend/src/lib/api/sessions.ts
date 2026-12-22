@@ -3,7 +3,7 @@
 // Chat opens at the newest page (`end=true`) and walks backward via
 // `before_seq`; both render items oldest-first within the page and carry
 // `prev_cursor` (null = no older messages remain).
-import { deleteRequest, get, patch, post } from './client';
+import { deleteRequest, get, patch, post, put } from './client';
 
 export interface TranscriptMessage {
   seq: number;
@@ -142,5 +142,14 @@ export async function setSessionPinned(
 ): Promise<void> {
   await patch<unknown>(`/api/sessions/${encodeURIComponent(sessionId)}/pin`, {
     pinned,
+  });
+}
+
+export async function setSessionAgent(
+  sessionId: string,
+  agentId: string | null,
+): Promise<void> {
+  await put<unknown>(`/api/sessions/${encodeURIComponent(sessionId)}/agent`, {
+    agent_id: agentId,
   });
 }

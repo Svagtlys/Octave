@@ -332,6 +332,43 @@ async def update_session(
     }
 
 
+class AgentBody(BaseModel):
+    agent_id: str | None = None
+
+
+@router.put("/{session_id}/agent")
+async def set_chat_agent(
+    session_id: str,
+    body: AgentBody,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, str | None]:
+    """Choose the page's agent (issue #187). null = the home default
+    persona. Takes effect at the next spawn — a running pi baked its
+    prompt at launch (same contract as the collab profile)."""
+    store = SessionStore(session)
+    verdict = await store.resolve_access(session_id, user.id)
+    if verdict != "granted":
+        raise HTTPException(
+            status_code=404 if verdict == "missing" else 403,
+            detail="session not found" if verdict == "missing" else "not your session",
+        )
+    if body.agent_id is not None:
+        from octave.db.agent_store import AgentDefinitionStore
+
+        if await AgentDefinitionStore(session).get(body.agent_id) is None:
+            raise HTTPException(status_code=400, detail="unknown agent_id")
+    await commit_writes(
+        session,
+        lambda: session.execute(
+            Session.__table__.update()
+            .where(Session.id == session_id)
+            .values(agent_id=body.agent_id)
+        ),
+    )
+    return {"agent_id": body.agent_id}
+
+
 @router.patch("/{session_id}/pin")
 async def set_pin(
     session_id: str,

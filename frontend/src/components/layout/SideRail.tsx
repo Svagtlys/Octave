@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { XIcon } from '../ui/icons';import { useNavigate } from '@tanstack/react-router';
 import { useConversations } from '../../lib/api/useConversations';
 import { dismissSticky, fetchStickies, type Sticky } from '../../lib/api/stickies';
 import styles from './SideRail.module.css';
@@ -22,7 +22,7 @@ export default function SideRail() {
   return (
     <aside className={styles.rail} aria-label="Pinned pages and Now">
       <div className={styles.sect}>Pinned</div>
-      {pinnedPages.length === 0 && <p className={styles.empty}>Nothing pinned — ☆ on a page.</p>}
+      {pinnedPages.length === 0 && <p className={styles.empty}>Nothing pinned yet.</p>}
       {pinnedPages.slice(0, 4).map((p) => (
         <button
           key={p.id}
@@ -54,7 +54,7 @@ export default function SideRail() {
               void dismissSticky(s.id).catch(() => undefined);
             }}
           >
-            ✕
+            <XIcon />
           </button>
         </div>
       ))}

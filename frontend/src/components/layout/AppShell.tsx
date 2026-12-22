@@ -47,7 +47,7 @@ function Furniture({
   gone,
   flow = false,
   slide = 'none',
-  width,
+  extra = '',
   children,
 }: {
   gone: boolean;
@@ -55,7 +55,9 @@ function Furniture({
   /** exit direction for the S3 slide-out: panel glides this way as focus
    * swallows it (left/right furniture) or just fades (none: stickies) */
   slide?: 'left' | 'right' | 'none';
-  width?: string;
+  /** per-part class (styles.furn*) — CSS owns part widths + the S3
+   * residual-collapse math that pins the desk center */
+  extra?: string;
   children?: ReactNode;
 }) {
   return (
@@ -67,10 +69,10 @@ function Furniture({
         slide === 'left' ? styles.furnL : '',
         slide === 'right' ? styles.furnR : '',
         gone ? styles.furnGone : '',
+        extra,
       ]
         .filter(Boolean)
         .join(' ')}
-      style={flow && !gone ? { width } : undefined}
     >
       {children}
     </div>
@@ -107,7 +109,7 @@ function Desk({ children }: { children?: ReactNode }) {
         gone={focus || !(wide || marginOpen)}
         flow={wide}
         slide="left"
-        width="clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px)"
+        extra={styles.furnMargin}
       >
         <MarginNotesPanel
           sessionId={sessionId}
@@ -141,7 +143,7 @@ function Desk({ children }: { children?: ReactNode }) {
           gone={focus || !(wide || dockOpen)}
           flow={wide}
           slide="right"
-          width="clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px)"
+          extra={styles.furnDock}
         >
           <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
         </Furniture>
@@ -150,7 +152,7 @@ function Desk({ children }: { children?: ReactNode }) {
           ContextDock occupies on chat) so the middle column is pixel-
           identical everywhere. Must match ContextDock.module.css .panel. */}
       {wide && !sessionId && (
-        <Furniture gone={focus} flow slide="right" width="clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px)">
+        <Furniture gone={focus} flow slide="right" extra={styles.furnSlot}>
           <div className={styles.dockSlot} aria-hidden="true" />
         </Furniture>
       )}
@@ -169,7 +171,7 @@ function Desk({ children }: { children?: ReactNode }) {
       )}
 
       {wide && (
-        <Furniture gone={focus} flow slide="right" width="clamp(190px, calc(15vw / var(--ui-zoom, 1)), 230px)">
+        <Furniture gone={focus} flow slide="right" extra={styles.furnRail}>
           <SideRail />
         </Furniture>
       )}

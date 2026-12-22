@@ -53,6 +53,36 @@
     height: calc(100dvh / var(--ui-zoom, 1));
     overflow: hidden;
   }
+
+  /* S3 desk math: the page column auto-centers in the slot between the
+     furniture. If the sides release UNEQUAL space, that center slides —
+     the flinch. So on focus, the right side collapses to a BALANCE
+     RESIDUAL (whatever makes released-left == released-right) and the
+     center is mathematically pinned. The rail slot ends as dead space
+     its panels slid out of — invisible. */
+  .desk {
+    --s3-margin-w: clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px);
+    --s3-dock-w: clamp(210px, calc(17vw / var(--ui-zoom, 1)), 340px);
+    --s3-rail-w: clamp(190px, calc(15vw / var(--ui-zoom, 1)), 230px);
+    --s3-spine-w: 52px;
+    --s3-residual: max(
+      0px,
+      calc(var(--s3-dock-w) + var(--s3-rail-w) - var(--s3-spine-w) - var(--s3-margin-w))
+    );
+  }
+  .furnMargin { flex: none; width: var(--s3-margin-w); }
+  .furnDock,
+  .furnSlot { flex: none; width: var(--s3-dock-w); }
+  .furnRail { flex: none; width: var(--s3-rail-w); }
+  /* release-left = spine + margin; release-right = dock + rail -> rail keeps the delta */
+  .furnMargin.furnFlow.furnGone,
+  .furnDock.furnFlow.furnGone,
+  .furnSlot.furnFlow.furnGone {
+    width: 0 !important;
+  }
+  .furnRail.furnFlow.furnGone {
+    width: var(--s3-residual) !important;
+  }
   .pageColumn {
     flex: 1;
     min-width: 0;

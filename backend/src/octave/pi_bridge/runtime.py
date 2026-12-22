@@ -375,6 +375,16 @@ class PiRuntime:
             pi_session_id=pi_session_id,
             extra_args=tuple(extra),
         )
+        # Observability (prompt-injection debugging): flags + presence of
+        # the persona/append payloads — never the prompt text itself.
+        log.info(
+            "spawn %s: session=%s flags=%s system_prompt=%s append=%s",
+            session_id,
+            plan.pi_session_id,
+            [a for a in plan.argv if a.startswith("--") and a != "--"],
+            bool(agent_prompt) if host == _LOCAL_HOST else "runner",
+            collab_text is not None if host == _LOCAL_HOST else "runner",
+        )
         return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
 
     async def _ingest_safe(self, owner: str, paths: Any) -> None:

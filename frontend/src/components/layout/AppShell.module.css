@@ -152,7 +152,10 @@
 /* Furniture fades + collapses (.furn/.furnGone); the desk reclaims the
    spine strip and the page column widens — all on one ~500ms beat. */
 .desk {
-  transition: padding-left 850ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* the spine gutter is part of the S3 release: collapsing it on its own
+     earlier timeline yanks the centered column left before the slots
+     reopen — it must share the collapse window (delay in .desk.focus) */
+  transition: padding-left 1200ms cubic-bezier(0.22, 0.61, 0.36, 1) 0ms;
 }
 
 /* S3 focus choreography (user pick, lab pacing 1.5x):
@@ -230,7 +233,10 @@
 /* The spine strip is gone; the page column reclaims its 52px and, given
    room, breathes wider while the furniture collapses. */
 @media (min-width: 960px) {
-  .desk.focus { padding-left: 0; }
+  .desk.focus {
+    padding-left: 0;
+    transition: padding-left 1200ms cubic-bezier(0.22, 0.61, 0.36, 1) 450ms;
+  }
   /* NOT full-bleed: a gentle breath, capped (user: 'not quite so wide') */
   .desk.focus .pageColumn {
     max-width: min(960px, calc(72vw / var(--ui-zoom, 1)));

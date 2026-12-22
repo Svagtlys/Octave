@@ -31,6 +31,9 @@ class AutomationCreate(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
     notebook_id: str | None = None
     max_wall_seconds: int = Field(default=300, ge=10, le=3600)
+    agent_id: str | None = None
+    runtime_host: str = "local"
+    target_session_id: str | None = None
 
 
 class AutomationPatch(BaseModel):
@@ -39,6 +42,9 @@ class AutomationPatch(BaseModel):
     notebook_id: str | None = None
     enabled: bool | None = None
     max_wall_seconds: int | None = Field(default=None, ge=10, le=3600)
+    agent_id: str | None = None
+    runtime_host: str | None = None
+    target_session_id: str | None = None
 
 
 def _shape(row: Automation) -> dict[str, Any]:
@@ -47,11 +53,48 @@ def _shape(row: Automation) -> dict[str, Any]:
         "name": row.name,
         "prompt": row.prompt,
         "notebook_id": row.notebook_id,
+        "agent_id": row.agent_id,
+        "runtime_host": row.runtime_host,
+        "target_session_id": row.target_session_id,
         "enabled": row.enabled,
         "max_wall_seconds": row.max_wall_seconds,
         "created_at": row.created_at.isoformat(),
         "updated_at": row.updated_at.isoformat(),
     }
+
+
+async def _validate_knobs(
+    request: Request,
+    user: User,
+    *,
+    agent_id: str | None = ...,
+    runtime_host: str | None = ...,
+    target_session_id: str | None = ...,
+) -> None:
+    """Reject writes that can't run: unknown agent, unknown runner, a
+    target conversation the caller doesn't have. ``...`` = not provided."""
+    from octave.db.agent_store import AgentDefinitionStore
+    from octave.db.runner_store import RunnerStore
+    from octave.db.session_store import SessionStore
+
+    async with request.app.state.db_session_factory() as db:
+        if agent_id not in (..., None) and agent_id is not None:
+            if await AgentDefinitionStore(db).get(agent_id) is None:
+                raise HTTPException(status_code=400, detail="unknown agent_id")
+        if runtime_host not in (..., None) and runtime_host not in (None, "local"):
+            runner = await RunnerStore(db).get_by_name(runtime_host)
+            if runner is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"no runner named {runtime_host!r} (see /api/runners)",
+                )
+        if target_session_id not in (..., None) and target_session_id is not None:
+            verdict = await SessionStore(db).resolve_access(target_session_id, user.id)
+            if verdict != "granted":
+                raise HTTPException(
+                    status_code=400,
+                    detail="target_session_id must be one of your own pages",
+                )
 
 
 async def _owned(store: AutomationStore, automation_id: str, user: User) -> Automation:
@@ -74,9 +117,17 @@ async def list_automations(
 @router.post("", status_code=201, summary="Create an automation")
 async def create_automation(
     body: AutomationCreate,
+    request: Request,
     user: Annotated[User, Depends(get_current_user)],
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
+    await _validate_knobs(
+        request,
+        user,
+        agent_id=body.agent_id,
+        runtime_host=body.runtime_host,
+        target_session_id=body.target_session_id,
+    )
     uid = user.id  # plain value: commit_writes rollback expires ORM state
     try:
         row = await commit_writes(
@@ -87,6 +138,9 @@ async def create_automation(
                 prompt=body.prompt,
                 notebook_id=body.notebook_id,
                 max_wall_seconds=body.max_wall_seconds,
+                agent_id=body.agent_id,
+                runtime_host=body.runtime_host or "local",
+                target_session_id=body.target_session_id,
             ),
         )
     except IntegrityError as exc:
@@ -109,11 +163,25 @@ async def get_automation(
 async def patch_automation(
     automation_id: str,
     body: AutomationPatch,
+    request: Request,
     user: Annotated[User, Depends(get_current_user)],
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     store = AutomationStore(session)
     await _owned(store, automation_id, user)
+    await _validate_knobs(
+        request,
+        user,
+        agent_id=body.agent_id if "agent_id" in body.model_fields_set else ...,
+        runtime_host=(
+            body.runtime_host if "runtime_host" in body.model_fields_set else ...
+        ),
+        target_session_id=(
+            body.target_session_id
+            if "target_session_id" in body.model_fields_set
+            else ...
+        ),
+    )
     fields = body.model_dump(exclude_unset=True)
     if fields.get("name"):
         fields["name"] = fields["name"].strip()

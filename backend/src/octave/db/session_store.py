@@ -315,6 +315,24 @@ class SessionStore:
         value = row[0] if row is not None else None
         return value if isinstance(value, dict) else None
 
+    async def get_spawn_agent_prompt(self, session_id: str) -> str | None:
+        """The per-chat agent's system prompt, for ``--system-prompt``
+        injection at spawn (issue #187 made ``agent_id`` real at launch
+        time). None = no agent set / empty prompt -> the home's
+        SYSTEM.md stands (default persona)."""
+        agent_fk = (
+            await self._session.execute(
+                select(Session.agent_id).where(Session.id == session_id)
+            )
+        ).scalar_one_or_none()
+        if agent_fk is None:
+            return None
+        from octave.db.agent_store import AgentDefinitionStore
+
+        row = await AgentDefinitionStore(self._session).get(agent_fk)
+        raw = (row.assignments or {}).get("prompt") if row else None
+        return raw.strip() if isinstance(raw, str) and raw.strip() else None
+
     async def set_pi_session(self, session_id: str, pi_session_id: str) -> None:
         """Record pi's session id after a re-ID (fork/new_session, P1-5).
         Bulk UPDATE; the caller owns the commit. Overwrites are allowed by

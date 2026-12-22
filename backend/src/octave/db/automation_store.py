@@ -31,6 +31,9 @@ class AutomationStore:
         prompt: str,
         notebook_id: str | None = None,
         max_wall_seconds: int = 300,
+        agent_id: str | None = None,
+        runtime_host: str = "local",
+        target_session_id: str | None = None,
     ) -> Automation:
         row = Automation(
             id=uuid.uuid4().hex,
@@ -39,6 +42,9 @@ class AutomationStore:
             prompt=prompt,
             notebook_id=notebook_id,
             max_wall_seconds=max_wall_seconds,
+            agent_id=agent_id,
+            runtime_host=runtime_host,
+            target_session_id=target_session_id,
         )
         self._session.add(row)
         return row

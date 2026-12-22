@@ -83,6 +83,7 @@ class FakeStore:
     pi_session_id: str | None = None
     owner = "alice"
     collab_profile: dict | None = None
+    agent_prompt: str | None = None
 
     def __init__(self, db) -> None:
         pass
@@ -95,6 +96,9 @@ class FakeStore:
 
     async def get_collab_profile(self, session_id):
         return self.collab_profile
+
+    async def get_spawn_agent_prompt(self, session_id):
+        return self.agent_prompt
 
 
 class _EmptyResult:
@@ -145,6 +149,7 @@ def make_runtime(renderer, monkeypatch):
     FakeStore.pi_session_id = None
     FakeStore.owner = "alice"
     FakeStore.collab_profile = None
+    FakeStore.agent_prompt = None
     monkeypatch.setattr(runtime_module, "SessionStore", FakeStore)
 
     def _make() -> PiRuntime:
@@ -186,6 +191,18 @@ async def test_transport_for_appends_collab_profile(make_runtime) -> None:
     assert "Collaboration profile" in text
     assert "Code & technical" in text
     assert "no popups" in text
+
+
+async def test_transport_for_injects_agent_system_prompt(make_runtime) -> None:
+    rt = make_runtime()
+    FakeStore.agent_prompt = "You are the News desk."
+    transport = await rt._transport_for("sess-1")
+    cmd = transport._cmd
+    assert "--system-prompt" in cmd
+    assert cmd[cmd.index("--system-prompt") + 1] == "You are the News desk."
+    # replacement, not addition: the home SYSTEM.md still exists but the
+    # flag wins; collab append (if any) still rides alongside
+    assert "--append-system-prompt" not in cmd
 
 
 async def test_transport_for_honors_recorded_pi_id(make_runtime) -> None:

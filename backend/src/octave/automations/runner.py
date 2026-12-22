@@ -50,6 +50,7 @@ class AutomationRunner:
         the run row (silent failure would be the only truly bad outcome)."""
         run_id: str | None = None
         session_id: str | None = None
+        created_page = False
         status, error = "failed", "run never started"
         try:
             async with self._factory() as db:
@@ -59,24 +60,39 @@ class AutomationRunner:
                     return None
                 owner = auto.created_by_user_id
                 sess_store = SessionStore(db)
-                participant = await sess_store.get_participant_for_user(owner)
-                notebook_id = auto.notebook_id
-                if notebook_id is None:
-                    notebook = await NotebookStore(db).default_for_user(
-                        owner, name=DEFAULT_NOTEBOOK_NAME
+                # Existing-conversation target: verify it's still the
+                # owner's; a deleted page (FK nulled) or revoked access
+                # falls back to creating a fresh one — a run should
+                # degrade, not die, on housekeeping.
+                target = auto.target_session_id
+                if target is not None and (
+                    await sess_store.resolve_access(target, owner) != "granted"
+                ):
+                    target = None
+                if target is None:
+                    participant = await sess_store.get_participant_for_user(owner)
+                    notebook_id = auto.notebook_id
+                    if notebook_id is None:
+                        notebook = await NotebookStore(db).default_for_user(
+                            owner, name=DEFAULT_NOTEBOOK_NAME
+                        )
+                        notebook_id = notebook.id
+                    title = f"{auto.name} · {utcnow():%b %d, %H:%M}"
+                    sess = await sess_store.create_session(
+                        owner_user_id=owner,
+                        owner_participant_id=participant.id,
+                        title=title,
+                        notebook_id=notebook_id,
+                        runtime_host=auto.runtime_host or "local",
                     )
-                    notebook_id = notebook.id
-                title = f"{auto.name} · {utcnow():%b %d, %H:%M}"
-                sess = await sess_store.create_session(
-                    owner_user_id=owner,
-                    owner_participant_id=participant.id,
-                    title=title,
-                    notebook_id=notebook_id,
-                )
+                    target = sess.id
+                    created_page = True
+                else:
+                    created_page = False
                 run = await store.create_run(
-                    automation_id=auto.id, session_id=sess.id, trigger=trigger
+                    automation_id=auto.id, session_id=target, trigger=trigger
                 )
-                run_id, session_id = run.id, sess.id
+                run_id, session_id = run.id, target
                 prompt, wall = auto.prompt, auto.max_wall_seconds
                 await db.commit()
 
@@ -102,9 +118,11 @@ class AutomationRunner:
             log.exception("automation %s: unhandled failure", automation_id)
             error = f"{type(exc).__name__}: {exc}"[:500]
         finally:
-            if session_id is not None:
-                # Release the pi process: a headless run is not a chat
-                # someone is watching (the transcript survives regardless).
+            if session_id is not None and created_page:
+                # Release the pi process: a fresh headless page is not a
+                # chat someone is watching (the transcript survives
+                # regardless). A TARGETED session is someone's live chat —
+                # leave it up; the idle reaper owns it, not us.
                 try:
                     await self._runtime.supervisor.stop(session_id)
                 except Exception:  # noqa: BLE001 - already recording the run

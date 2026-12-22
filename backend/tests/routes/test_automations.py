@@ -22,6 +22,7 @@ from octave.db.models import Base
 from octave.middleware import add_error_handlers
 from octave.routes.auth import router as auth_router
 from octave.routes.automations import router as automations_router
+from octave.routes.sessions import router as sessions_router
 
 
 class FakeSupervisor:
@@ -77,6 +78,7 @@ async def _app(tmp_path: Path) -> tuple[FastAPI, async_sessionmaker[AsyncSession
     add_error_handlers(app)
     app.include_router(auth_router, prefix="/api")
     app.include_router(automations_router, prefix="/api")
+    app.include_router(sessions_router, prefix="/api")
     return app, factory
 
 
@@ -305,3 +307,105 @@ def test_run_status_shape() -> None:
     # sanity on the datetime model used by _shape paths
     now = datetime.now(UTC)
     assert now.tzinfo is not None
+
+
+# -- run-config knobs: agent / runtime host / target conversation ------------
+
+
+async def _own_session(client: AsyncClient) -> str:
+    r = await client.post("/api/sessions", json={"title": "News chat"})
+    assert r.status_code == 201
+    return r.json()["id"]
+
+
+async def test_knobs_roundtrip(app_and_factory) -> None:
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _login(client)
+        from octave.db.models import Agent
+
+        async with factory() as db:
+            db.add(Agent(id="agent-news", name="News desk"))
+            await db.commit()
+        sid = await _own_session(client)
+        row = await _create(
+            client,
+            agent_id="agent-news",
+            runtime_host="local",
+            target_session_id=sid,
+        )
+        assert row["agent_id"] == "agent-news"
+        assert row["runtime_host"] == "local"
+        assert row["target_session_id"] == sid
+
+
+async def test_knob_validation(app_and_factory) -> None:
+    app, _ = app_and_factory
+    async with await _client(app) as client:
+        await _login(client)
+        await _own_session(client)
+        r = await client.post(
+            "/api/automations",
+            json={"name": "a", "prompt": "p", "agent_id": "ghost"},
+        )
+        assert r.status_code == 400 and "agent" in r.text.lower()
+        r = await client.post(
+            "/api/automations",
+            json={"name": "b", "prompt": "p", "runtime_host": "study-pc"},
+        )
+        assert r.status_code == 400 and "runner" in r.text.lower()
+        r = await client.post(
+            "/api/automations",
+            json={"name": "c", "prompt": "p", "target_session_id": "nope"},
+        )
+        assert r.status_code == 400 and "target" in r.text.lower()
+        # patch paths validate too
+        row = await _create(client)
+        r = await client.patch(
+            f"/api/automations/{row['id']}", json={"target_session_id": "nope"}
+        )
+        assert r.status_code == 400
+
+
+async def test_targeted_run_posts_into_conversation_without_new_page(
+    app_and_factory,
+) -> None:
+    app, factory = app_and_factory
+    runtime = FakeRuntime(settle=True)
+    app.state.pi_runtime = runtime
+    async with await _client(app) as client:
+        await _login(client)
+        sid = await _own_session(client)
+        row = await _create(client, target_session_id=sid)
+        before = (await client.get("/api/sessions?limit=50")).json()["items"]
+        assert (
+            await client.post(f"/api/automations/{row['id']}/run")
+        ).status_code == 202
+        after = (await client.get("/api/sessions?limit=50")).json()["items"]
+        assert len(after) == len(before)  # no new page was minted
+        runs = (await client.get(f"/api/automations/{row['id']}/runs")).json()
+        run = runs["items"][0]
+        assert run["status"] == "completed"
+        assert run["session_id"] == sid
+        assert runtime.prompts[0][0] == sid
+    # the live conversation is NOT stopped by us — the idle reaper owns it
+    assert runtime.supervisor.stopped == []
+
+
+async def test_run_degrades_when_target_deleted(app_and_factory) -> None:
+    app, factory = app_and_factory
+    runtime = FakeRuntime(settle=True)
+    app.state.pi_runtime = runtime
+    async with await _client(app) as client:
+        await _login(client)
+        sid = await _own_session(client)
+        row = await _create(client, target_session_id=sid)
+        # delete the target page out from under the automation
+        assert (await client.delete(f"/api/sessions/{sid}")).status_code in (200, 204)
+        assert (
+            await client.post(f"/api/automations/{row['id']}/run")
+        ).status_code == 202
+        runs = (await client.get(f"/api/automations/{row['id']}/runs")).json()
+        run = runs["items"][0]
+        assert run["status"] == "completed"
+        assert run["session_id"] not in (None, sid)  # fresh page instead

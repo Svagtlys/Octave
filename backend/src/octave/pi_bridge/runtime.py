@@ -308,6 +308,7 @@ class PiRuntime:
             host, pi_session_id = await store.get_pi_runtime(session_id)
             owner = await store.get_session_owner(session_id)
             profile = await store.get_collab_profile(session_id)
+            agent_prompt = await store.get_spawn_agent_prompt(session_id)
             fleet_rows = await McpConfigStore(db).list_rows()
             runner = (
                 None if host == _LOCAL_HOST else await RunnerStore(db).get_by_name(host)
@@ -357,16 +358,22 @@ class PiRuntime:
         # Only the local subprocess path (runner/device homes bake their
         # own config; extending it there is the follow-up).
         collab_text = build_collab_prompt(profile)
+        # Per-chat agent (issue #187, finally real): the chosen agent's
+        # prompt REPLACES the home SYSTEM.md for this session only —
+        # per-session persona without racing shared-home renders between
+        # concurrent chats of different agents.
+        extra: list[str] = []
+        if host == _LOCAL_HOST:
+            if agent_prompt is not None:
+                extra += ["--system-prompt", agent_prompt]
+            if collab_text is not None:
+                extra += ["--append-system-prompt", collab_text]
         plan = build_spawn_plan(
             pi_bin=self._settings.bin,
             pihome=paths,
             session_id=session_id,
             pi_session_id=pi_session_id,
-            extra_args=(
-                ("--append-system-prompt", collab_text)
-                if collab_text is not None and host == _LOCAL_HOST
-                else ()
-            ),
+            extra_args=tuple(extra),
         )
         return SubprocessTransport(list(plan.argv), env=plan.env, cwd=str(plan.cwd))
 

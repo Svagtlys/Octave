@@ -138,6 +138,7 @@ class TestRuntimeRouting:
             get_pi_runtime=lambda sid: _ret((host, None)),
             get_session_owner=lambda sid: _ret("alice"),
             get_collab_profile=lambda sid: _ret(None),
+            get_spawn_agent_prompt=lambda sid: _ret(None),
         )
         monkeypatch.setattr(rt_mod, "SessionStore", lambda db: fake_store)
         monkeypatch.setattr(

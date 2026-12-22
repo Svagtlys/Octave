@@ -56,6 +56,31 @@ class Automation(Base):
     (``Loose pages``) resolved at run time, so renaming/deleting the
     notebook never strands the automation."""
 
+    agent_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey("agents.id", ondelete="SET NULL", name="fk_automations_agents"),
+    )
+    """Persona to run as (its Agents-UI prompt rides ``--system-prompt``
+    at spawn). NULL = the home default — today's behavior."""
+
+    runtime_host: Mapped[str] = mapped_column(
+        Text, nullable=False, default="local", server_default="local"
+    )
+    """``local`` (the server) or a runner name — which machine's pi runs
+    the job. Routing is _transport_for's (ADR 0005); the run inherits
+    whatever that host implies."""
+
+    target_session_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "sessions.id", ondelete="SET NULL", name="fk_automations_target_sessions"
+        ),
+    )
+    """Set = post each run into THIS conversation instead of creating a
+    fresh page ("the news automation replies in our News chat"). Cleared
+    to NULL when the page is deleted — the automation falls back to
+    creating pages rather than dying on a dangling id."""
+
     enabled: Mapped[bool] = mapped_column(
         nullable=False, default=True, server_default="1"
     )

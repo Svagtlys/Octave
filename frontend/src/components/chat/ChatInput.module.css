@@ -1,6 +1,6 @@
 .composer {
   display: flex;
-  align-items: flex-end;
+  align-items: center; /* attach / mic / send sit centered on the input box */
   gap: var(--space-3);
   padding-top: var(--space-3);
   flex: 1;
@@ -86,7 +86,7 @@
   color: var(--warn, #b3541e);
 }
 
-.attachBtn { flex: none; align-self: flex-end; }
+.attachBtn { flex: none; display: inline-flex; align-items: center; justify-content: center; }
 
 .dropHint {
   position: absolute;

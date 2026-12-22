@@ -46,11 +46,14 @@ function useMedia(query: string, fallback = false): boolean {
 function Furniture({
   gone,
   flow = false,
+  right = false,
   width,
   children,
 }: {
   gone: boolean;
   flow?: boolean;
+  /** right-side piece: leaves a beat later on focus-out (left→right) */
+  right?: boolean;
   width?: string;
   children?: ReactNode;
 }) {
@@ -60,6 +63,7 @@ function Furniture({
       className={[
         styles.furn,
         flow ? styles.furnFlow : '',
+        right ? styles.furnRight : '',
         gone ? styles.furnGone : '',
       ]
         .filter(Boolean)
@@ -93,7 +97,7 @@ function Desk({ children }: { children?: ReactNode }) {
       <Furniture gone={focus}>
         <SpineNav />
       </Furniture>
-      <Furniture gone={focus}>
+      <Furniture gone={focus} right>
         <RibbonRail />
       </Furniture>
 
@@ -133,6 +137,7 @@ function Desk({ children }: { children?: ReactNode }) {
         <Furniture
           gone={focus || !(wide || dockOpen)}
           flow={wide}
+          right
           width="clamp(210px, 17vw, 340px)"
         >
           <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
@@ -142,12 +147,12 @@ function Desk({ children }: { children?: ReactNode }) {
           ContextDock occupies on chat) so the middle column is pixel-
           identical everywhere. Must match ContextDock.module.css .panel. */}
       {wide && !sessionId && (
-        <Furniture gone={focus} flow width="clamp(210px, 17vw, 340px)">
+        <Furniture gone={focus} flow right width="clamp(210px, 17vw, 340px)">
           <div className={styles.dockSlot} aria-hidden="true" />
         </Furniture>
       )}
       {sessionId && !wide && (
-        <Furniture gone={focus}>
+        <Furniture gone={focus} right>
           <button
             type="button"
             className={styles.edgeTabDock}
@@ -161,7 +166,7 @@ function Desk({ children }: { children?: ReactNode }) {
       )}
 
       {wide && (
-        <Furniture gone={focus} flow width="clamp(190px, 15vw, 230px)">
+        <Furniture gone={focus} flow right width="clamp(190px, 15vw, 230px)">
           <SideRail />
         </Furniture>
       )}

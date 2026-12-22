@@ -91,6 +91,15 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     const rec = mediaRef.current;
     mediaRef.current = null;
     if (!rec) return;
+    if (rec.seconds < 0.2) {
+      // No samples ever arrived (suspended context, silent input, or a
+      // tap shorter than one buffer). Uploading the header would just
+      // get "[BLANK_AUDIO" back — tell the user instead.
+      rec.stop();
+      setMicState('idle');
+      setNotice('No microphone signal captured — check the input device and try again.');
+      return;
+    }
     const blob = rec.stop();
     setMicState('uploading');
     void (async () => {

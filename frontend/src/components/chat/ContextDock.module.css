@@ -30,6 +30,8 @@
 
 @media (min-width: 1460px) {
   .drawerClose { display: none; } /* docked: no drawer to close */
+  /* docked in the desk row: the furniture wrapper owns the column width */
+  .panel { width: 100%; min-width: 0; box-sizing: border-box; }
 }
 
 .sect { font-size: 0.62rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--color-text-dim); font-weight: 600; margin-bottom: 8px; }

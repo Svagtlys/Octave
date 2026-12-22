@@ -30,10 +30,15 @@ export class MicRecorder {
   }
 
   static async open(): Promise<MicRecorder> {
+    // The context MUST be constructed synchronously in the user-gesture
+    // task — awaiting getUserMedia first burns the activation and Chrome
+    // parks the context in `suspended`, so onaudioprocess never fires and
+    // whisper gets a header-only WAV ("[BLANK_AUDIO]").
+    const ctx = new AudioContext();
+    if (ctx.state === 'suspended') await ctx.resume();
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
-    const ctx = new AudioContext();
     return new MicRecorder(stream, ctx);
   }
 

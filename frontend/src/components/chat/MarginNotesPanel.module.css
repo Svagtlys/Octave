@@ -28,6 +28,17 @@
   .panelOpen { transform: none; }
 }
 
+/* In-flow (desk) mode: the AppShell furniture wrapper owns the column
+   width — the panel fills it instead of running its own clamp, which
+   could spill past the wrapper into the page column. */
+@media (min-width: 1460px) {
+  .panel {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+}
+
 
 
 .sect { font-size: 0.62rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--color-text-dim); font-weight: 600; margin-bottom: 10px; }

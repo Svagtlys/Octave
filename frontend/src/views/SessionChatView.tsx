@@ -518,6 +518,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   useEffect(() => {
     listAgents().then(setAgents).catch(() => setAgents([]));
   }, []);
+  // Optimistic picker value until the refreshed summary lands (see
+  // onValueChange); undefined = trust the server's summary.
+  const [agentOverride, setAgentOverride] = useState<string | undefined>(undefined);
+  const agentValue = agentOverride ?? summary?.agent_id ?? '';
+  // Navigating to another page must not carry the previous page's
+  // optimistic choice over.
+  useEffect(() => setAgentOverride(undefined), [sessionId]);
   const handlePinToggle = useCallback(() => {
     if (!summary || pinBusy) return;
     setPinBusy(true);
@@ -536,6 +543,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [myDevices, setMyDevices] = useState<Device[]>([]);
   const [hostOverride, setHostOverride] = useState<string | null | undefined>(undefined);
   const hostValue = hostOverride !== undefined ? hostOverride : summary?.runtime_host ?? null;
+  useEffect(() => setHostOverride(undefined), [sessionId]);
 
   useEffect(() => {
     void (async () => {
@@ -613,11 +621,16 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                   { value: '', label: 'Default persona' },
                   ...agents.map((a) => ({ value: a.id, label: a.name })),
                 ]}
-                value={summary?.agent_id ?? ''}
+                value={agentValue}
                 onValueChange={(v) => {
-                  void setSessionAgent(sessionId, v || null).catch(() => {
-                    /* header keeps the previous value; no toast churn */
-                  });
+                  // Optimistic: the header flips instantly (the cached
+                  // summary can't know yet), the refresh reconciles, and
+                  // a failed PUT walks the choice back.
+                  const previous = agentValue;
+                  setAgentOverride(v);
+                  void setSessionAgent(sessionId, v || null)
+                    .then(() => conversations.refresh())
+                    .catch(() => setAgentOverride(previous));
                 }}
               />
               </span>

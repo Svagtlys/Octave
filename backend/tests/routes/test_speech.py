@@ -121,3 +121,19 @@ async def test_no_engine_configured_is_503(tmp_path: Path) -> None:
     )
     assert r.status_code == 503
     await client.aclose()
+
+
+async def test_blank_audio_sentinel_is_stripped(tmp_path: Path) -> None:
+    """Whisper's silence sentinel never reaches the composer as text."""
+
+    async def fake(data: bytes, filename: str, model: str) -> str:
+        return "[BLANK_AUDIO]"
+
+    client = await _make_env(tmp_path, transcriber=fake)
+    r = await client.post(
+        "/api/speech/transcribe",
+        files={"file": ("clip.wav", CLIP, "audio/wav")},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"text": ""}
+    await client.aclose()

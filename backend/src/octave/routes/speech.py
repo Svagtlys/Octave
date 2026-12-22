@@ -117,4 +117,10 @@ async def transcribe(
         text = await _engine_transcribe(
             session, data, file.filename or "clip.wav", chosen, ctype
         )
-    return {"text": (text or "").strip()}
+    cleaned = (text or "").strip()
+    # Whisper backends answer silence with sentinel tokens (llama.cpp:
+    # "[BLANK_AUDIO]"; others "(silence)"). They must never reach the
+    # composer as dictated text.
+    if cleaned.strip("[]() ").upper().replace("-", "_") in {"BLANK_AUDIO", "SILENCE", ""}:
+        cleaned = ""
+    return {"text": cleaned}

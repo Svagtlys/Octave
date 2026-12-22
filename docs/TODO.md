@@ -383,6 +383,38 @@ every message sent to the LLM, gated by a per-agent checkbox.
       stamp only for the opted-in agent, and transcript content stays
       clean.
 
+### G. Delete pages (added 2026-12-22, user request)
+
+A page (session) should be disposable from the notebook, not only via
+the API. Backend + hook are already real: `DELETE /api/sessions/{id}`
+(204, owner-only hard delete, refuses live-pi sessions — issue #160)
+and `deleteSession()` in `lib/api/useConversations`. What's missing is
+the *surface* and the danger handling:
+
+- [ ] ToC + notebook row affordance: hover/⋯ menu item "Delete page"
+      (match the rename pencil's quiet-hover pattern; keyboard
+      reachable).
+- [ ] Confirmation UX: this is a HARD delete (transcript, margin
+      notes, ledger references) — a typed-name confirm is too heavy
+      for routine tidying, so: inline "Delete? yes / no" swap on the
+      row (not a modal), with an undo snackbar (~8s) that re-creates?
+      decide: a true undo needs soft-delete (status='deleted' +
+      purge job) — RECOMMEND soft-delete first, hard purge on a
+      sweep, so undo is honest instead of fake.
+- [ ] Cascade decisions: pins → drop from ribbon; stickies referencing
+      the page → orphan text kept?; margin notes → delete with page
+      (they're session-scoped — FK cascade probably already does it,
+      verify); cross-page messages already delivered stay in the
+      target's transcript (data is data).
+- [ ] Live session guard: deleting the page you're *in* → land on the
+      parent notebook ToC (or contents); deleting a running session →
+      the route's 409 needs a friendly "stop it first" affordance
+      (offer abort-then-delete).
+- [ ] Bulk tidy (later): multi-select in notebook view for "delete
+      these 12 old pages".
+- [ ] Tests: owner-only stays; soft-delete hides from list/endpoints;
+      undo restores within window; cascade + live-guard cases.
+
 **Suggested ordering:** A and B ship almost immediately on the current MCP
 stack (small tagging/instance work + a sandbox decision). C1 rides along.
 Then C2 (inbound run API) — it's the unlock that makes D and scheduled

@@ -358,6 +358,31 @@ bad day. Design for it explicitly rather than removing all the brakes.
   - [ ] Surface run state in the context dock (steps done, budget spent,
         next-action preview) so it stays legible while unattended.
 
+### F. Clock context — date & time in every message (added 2026-12-22, user request)
+
+The model currently has no idea what day it is — answers about "today",
+schedules, or recency are guesses. Inject the current date & time into
+every message sent to the LLM, gated by a per-agent checkbox.
+
+- [ ] **Agent setting:** `inject_datetime` boolean on the `agents` table
+      (migration + API + checkbox in the agent editor, Appendix →
+      Agents). Default OFF — existing agents keep current behavior.
+- [ ] **Injection point:** `PiRuntime.prompt` (covers normal sends AND
+      mid-run steers; headless automation runs too). Prepend a compact
+      ISO prefix to the user text as Octave forwards it to pi, e.g.
+      `[ctx: 2026-12-22 Mon 15:04 UTC] <user text>` — the durable
+      transcript keeps the user's raw text (store clean, wire stamped);
+      if pi echoes the stamped text back on reload, strip the prefix
+      on read or record before stamping.
+- [ ] **Timezone:** user preference (Appendix profile), fall back to
+      server-local; label the zone explicitly — an unmarked local time
+      is a fresh ambiguity, not an answer.
+- [ ] **Edge:** compaction/summary turns and the collab system-prompt
+      section don't need stamps; only user-role prompts get them.
+- [ ] Test: two agents (on/off) → assert argv/prompt stream shows the
+      stamp only for the opted-in agent, and transcript content stays
+      clean.
+
 **Suggested ordering:** A and B ship almost immediately on the current MCP
 stack (small tagging/instance work + a sandbox decision). C1 rides along.
 Then C2 (inbound run API) — it's the unlock that makes D and scheduled

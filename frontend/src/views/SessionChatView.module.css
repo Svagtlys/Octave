@@ -15,6 +15,11 @@
   flex: 1;
   min-height: 0;
   padding: 0 22px 0;
+  /* S3 no-reflow measure: when focus widens the paper, the text block
+     holds its comfortable width and centers inside it. In the normal
+     column (<=840) this cap is invisible. */
+  width: min(100%, 820px);
+  margin-inline: auto;
 }
 
 /* ---- page header ---- */

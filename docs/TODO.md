@@ -363,3 +363,31 @@ stack (small tagging/instance work + a sandbox decision). C1 rides along.
 Then C2 (inbound run API) — it's the unlock that makes D and scheduled
 automations real. Do D last, and only with the budget + allow-list brakes
 built in from the first commit.
+
+### E. Cross-page conversations — @pagename (added 2026-12-22, user request)
+
+Chat pages should be able to talk to each other: type `@News chat` in a
+message and this session tells that page's session something — the book
+as a workspace of colleagues, not isolated threads.
+
+- [ ] Comms substrate first: an internal `page_message` concept — a
+      delivery to another session's hub that injects a turn-shaped event
+      AND persists to the target's transcript (pi JSONL as an
+      `external` user-role message, or an injected context block —
+      decide; must survive reload in the transcript, not live-only).
+- [ ] Agent-facing tool (`octave-pages`): `list`, `read`, `say <page>
+      <text>` so the LLM — not just the user — can carry messages;
+      the user's `@page` mentions address the tool for them.
+- [ ] `@` autocomplete in ChatInput (page titles, owner-resolvable
+      pages only) mirroring the existing slash-command affordance.
+- [ ] Scoping & safety: same-owner pages by default (participant
+      pages later, opt-in); a cross-page message arriving is
+      *untrusted content from another context* — same prompt-injection
+      posture as recall (source label + "data, not instructions").
+- [ ] UI: incoming page messages render distinctly (source chip
+      linking back to the originating page, like margin pins);
+      a per-session inbox counter in the This-page card (pairs with
+      the run-state display).
+- [ ] Guardrails: per-hop rate limit + depth cap (no A→B→A→B loops);
+      sessions must be *reachable* — a sleeping target gets woken
+      headlessly (reuses the C2 runner's spawn-and-settle machinery).

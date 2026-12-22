@@ -338,6 +338,7 @@ class AgentBody(BaseModel):
 
 @router.put("/{session_id}/agent")
 async def set_chat_agent(
+    request: Request,
     session_id: str,
     body: AgentBody,
     user: Annotated[User, Depends(get_current_user)],
@@ -366,6 +367,19 @@ async def set_chat_agent(
             .values(agent_id=body.agent_id)
         ),
     )
+    # Model follows the agent. A live pi switches now (set_model); the
+    # prompt/persona still applies at next spawn (documented contract).
+    # Best-effort: a switch hiccup must not fail the picker write.
+    pi = getattr(request.app.state, "pi_runtime", None)
+    if pi is not None:
+        try:
+            await pi.apply_agent_model(session_id)
+        except Exception:  # noqa: BLE001
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "agent-change model switch failed for %s", session_id, exc_info=True
+            )
     return {"agent_id": body.agent_id}
 
 

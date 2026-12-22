@@ -153,3 +153,26 @@ def _lenient_dict(raw: Any) -> dict[str, Any]:
     except ValidationError:
         return {}
     return dict(raw) if isinstance(raw, dict) else {}
+
+
+async def model_for_tags(
+    session: "AsyncSession", tags: "Sequence[str]"
+) -> str | None:
+    """Production tag lookup for :func:`octave.db.binding.resolve_binding`:
+    AND-match over ``InferenceConfig.model_tags`` ({model_id: [tags]}),
+    deterministic lexicographically-first qualifier (TagModelBinding
+    contract). None = nothing qualifies (caller fails loud per binding
+    semantics)."""
+    from collections.abc import Sequence  # noqa: F811 (typing convenience)
+
+    from octave.db.models.inference import InferenceConfig
+
+    row = await session.get(InferenceConfig, "default")
+    tag_map = (row.model_tags if row is not None else None) or {}
+    need = set(tags)
+    qualifiers = sorted(
+        model_id
+        for model_id, model_tags in tag_map.items()
+        if need <= set(model_tags or [])
+    )
+    return qualifiers[0] if qualifiers else None

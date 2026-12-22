@@ -108,11 +108,15 @@ class PiSupervisor:
         on_state_change: StateChangeCallback = lambda s: None,
         on_event: SessionEventCallback = lambda sid, ev: None,
         default_model: tuple[str, str] | None = None,
+        model_resolver: (
+            "Callable[[str], Awaitable[tuple[str, str] | None]] | None"
+        ) = None,
         default_model_provider: (
             Callable[[], Awaitable[tuple[str, str] | None]] | None
         ) = None,
     ) -> None:
         self._default_model = default_model
+        self._model_resolver = model_resolver
         # Async fallback when OCTAVE_PI_DEFAULT_MODEL is unset: read the
         # saved InferenceConfig so a configured engine's default_model is
         # actually used instead of pi silently picking catalog position 0.
@@ -261,7 +265,7 @@ class PiSupervisor:
                 on_transport_exit=lambda rc: self._on_exit(session_id, rc),
             )
             state = await client.start(ready_timeout=self._ready_timeout)
-            model = await self._resolve_default_model()
+            model = await self._resolve_default_model(session_id)
             if model is not None:
                 # Determinism for FRESH homes (paired devices have no
                 # remembered model; a warm local home only looks fine).
@@ -295,11 +299,28 @@ class PiSupervisor:
         )
         self._notify(sess)
 
-    async def _resolve_default_model(self) -> tuple[str, str] | None:
-        """Effective default model: env/settings override wins, else the
-        async provider (DB InferenceConfig), else None. A provider that
+    def alive_client(self, session_id: str) -> PiRpcClient | None:
+        """The live client for a session, or None (never spawns)."""
+        client = self._clients.get(session_id)
+        return client if client is not None and client.alive else None
+
+    async def _resolve_default_model(
+        self, session_id: str
+    ) -> tuple[str, str] | None:
+        """Effective model for this spawn: the session's agent binding
+        wins; else env/settings default; else the async provider (DB
+        InferenceConfig); else None. A provider that
         raises is treated as None — a session without a forced default is
         degraded, not failed."""
+        if self._model_resolver is not None:
+            try:
+                bound = await self._model_resolver(session_id)
+            except Exception:  # noqa: BLE001 — same degraded-not-failed rule
+                log.warning("model_resolver raised; falling through to default",
+                            exc_info=True)
+                bound = None
+            if bound is not None:
+                return bound
         if self._default_model is not None:
             return self._default_model
         if self._default_model_provider is None:

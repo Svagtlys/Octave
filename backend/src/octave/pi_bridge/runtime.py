@@ -175,6 +175,9 @@ class PiRuntime:
             # this, a fresh container silently spawns pi on whatever the
             # provider lists first (a music model, in Lemonade's case).
             default_model_provider=self._db_default_model,
+            # Per-agent model binding beats the global default (the
+            # 'Octave agent tagged small loaded Qwen 3.8 Chat' bug).
+            model_resolver=self.resolve_model_for_session,
         )
 
     # -- wiring ---------------------------------------------------------------
@@ -592,6 +595,77 @@ class PiRuntime:
 
         row = await db.get(InferenceConfig, "default")
         return row.base_url if row and row.base_url else None
+
+    async def resolve_model_for_session(
+        self, session_id: str
+    ) -> tuple[str, str] | None:
+        """The session agent's model binding -> (provider, model_id).
+
+        Tag bindings AND-resolve over InferenceConfig.model_tags
+        (db.binding semantics); explicit bindings carry their adapter.
+        None = no agent/binding, or the binding resolves to nothing —
+        an unusable binding falls back to the global default WITH a
+        loud warning, because a chat page must stay alive even when
+        the Appendix is misconfigured."""
+        from sqlalchemy import select
+
+        from octave.db.models import Session as SessionRow
+
+        try:
+            async with self._session_factory() as db:
+                agent_id = (
+                    await db.execute(
+                        select(SessionRow.agent_id).where(SessionRow.id == session_id)
+                    )
+                ).scalar_one_or_none()
+                if agent_id is None:
+                    return None
+                from octave.db.agent_store import AgentDefinitionStore, model_for_tags
+                from octave.db.binding import BindingNotResolved, resolve_binding
+
+                agent = await AgentDefinitionStore(db).get(agent_id)
+                if agent is None or not agent.model_binding:
+                    return None
+                from octave.db.types import ModelBinding
+                from pydantic import TypeAdapter
+
+                binding = TypeAdapter(ModelBinding).validate_python(
+                    agent.model_binding
+                )
+                try:
+                    resolved = await resolve_binding(
+                        binding,
+                        tag_lookup=lambda tags: model_for_tags(db, tags),
+                    )
+                except BindingNotResolved:
+                    log.warning(
+                        "agent %r on session %s: model binding %s resolves to "
+                        "nothing — using the global default",
+                        agent.name, session_id, agent.model_binding,
+                    )
+                    return None
+                return (resolved.adapter or "local-model", resolved.model)
+        except Exception:  # noqa: BLE001 — resolution is best-effort by design
+            log.warning(
+                "model binding resolution failed for %s", session_id, exc_info=True
+            )
+            return None
+
+    async def apply_agent_model(self, session_id: str) -> bool:
+        """Hot-switch the model of a LIVE session to its agent's binding
+        (agent picker changed mid-session). Never spawns: a sleeping
+        page picks the binding up at its next spawn anyway. Returns
+        whether a switch was applied."""
+        model = await self.resolve_model_for_session(session_id)
+        if model is None:
+            return False
+        client = self.supervisor.alive_client(session_id)
+        if client is None:
+            return False
+        provider, model_id = model
+        await client.request("set_model", provider=provider, modelId=model_id)
+        log.info("agent binding switched %s to %s/%s", session_id, provider, model_id)
+        return True
 
     async def _db_default_model(self) -> tuple[str, str] | None:
         """(provider, model_id) from the saved InferenceConfig: the model

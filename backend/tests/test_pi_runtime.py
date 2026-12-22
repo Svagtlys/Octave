@@ -484,3 +484,116 @@ async def test_record_user_message_persists_and_survives_unknown_user(make_runti
     async with factory() as db:
         rows = (await db.execute(select(Event.kind, Event.payload))).all()
     assert rows == [("user_message", {"content": "mid-thinking steer"})]
+
+
+# ---- per-agent model binding (the "small tag loaded 3.8 Chat" bug) ----
+
+
+async def _seed_binding_env(factory) -> None:
+    from octave.db.models import Agent, Session, User
+    from octave.db.models.inference import InferenceConfig
+
+    await _seed_session(factory)
+    async with factory() as db:
+        db.add(
+            Agent(
+                id="a_oct",
+                name="Octave",
+                model_binding={"kind": "tag", "tags": ["small", "tools"]},
+                assignments={},
+            )
+        )
+        db.add(
+            Agent(
+                id="a_exp",
+                name="Explicit",
+                model_binding={"kind": "explicit", "adapter": "local-model",
+                               "model": "Some-Model-9B"},
+                assignments={},
+            )
+        )
+        db.add(
+            InferenceConfig(
+                id="default",
+                adapter="lemonade",
+                base_url="http://engine",
+                default_model="Qwen3.8-Chat",
+                model_tags={
+                    "Qwen3.8-Chat": ["tools", "vision"],
+                    "Qwen3-4B-Instruct-2507-GGUF": ["small", "tools"],
+                    "other-small": ["small"],
+                },
+            )
+        )
+        db.add(Session(id="s_tag", created_by_user_id="u1", agent_id="a_oct"))
+        db.add(Session(id="s_exp", created_by_user_id="u1", agent_id="a_exp"))
+        db.add(Session(id="s_none", created_by_user_id="u1"))
+        await db.commit()
+
+
+def _binding_runtime(make_runtime, factory):
+    rt = make_runtime()
+    rt._session_factory = factory
+    return rt
+
+
+async def test_agent_tag_binding_resolves_over_global(make_runtime, tmp_path) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from octave.db._bootstrap import create_sqlite_engine
+    from octave.db.models import Base
+
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'b.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    await _seed_binding_env(factory)
+    rt = _binding_runtime(make_runtime, factory)
+
+    assert await rt.resolve_model_for_session("s_tag") == (
+        "local-model",
+        "Qwen3-4B-Instruct-2507-GGUF",
+    )
+    assert await rt.resolve_model_for_session("s_exp") == ("local-model", "Some-Model-9B")
+    # no agent -> None (global default chain stands)
+    assert await rt.resolve_model_for_session("s_none") is None
+
+
+async def test_unresolvable_tag_falls_back_with_warning(make_runtime, tmp_path) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from octave.db._bootstrap import create_sqlite_engine
+    from octave.db.models import Agent, Base, Session
+
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'b2.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    await _seed_binding_env(factory)
+    async with factory() as db:
+        db.add(
+            Agent(
+                id="a_bad",
+                name="Broken",
+                model_binding={"kind": "tag", "tags": ["nonexistent-tag"]},
+                assignments={},
+            )
+        )
+        db.add(Session(id="s_bad", created_by_user_id="u1", agent_id="a_bad"))
+        await db.commit()
+    rt = _binding_runtime(make_runtime, factory)
+
+    assert await rt.resolve_model_for_session("s_bad") is None  # + loud log
+
+
+def test_supervisor_prefers_model_resolver_over_default() -> None:
+    import asyncio as aio
+
+    from octave.pi_bridge.supervisor import PiSupervisor
+
+    sup = PiSupervisor(
+        transport_factory=lambda sid: None,
+        default_model=("local-model", "GLOBAL"),
+        model_resolver=lambda sid: aio.sleep(0, ("local-model", "AGENT")),
+    )
+    assert aio.run(sup._resolve_default_model("s1")) == ("local-model", "AGENT")

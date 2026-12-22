@@ -148,3 +148,18 @@
   box-shadow: 0 0 0 2px rgba(179, 84, 30, 0.4);
   transition: box-shadow 0.4s ease;
 }
+
+/* minimal committed tool trace: a whisper of a line, not a card */
+.toolRow { display: flex; margin: 2px 0; }
+.toolPill {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.68rem;
+  color: var(--color-text-dim, #7c7365);
+  cursor: pointer;
+  border-radius: 3px;
+}
+.toolPill:hover { color: var(--color-text, #23201c); background: rgba(154, 107, 63, 0.08); }
+.toolPillErr { color: var(--color-danger, #a33d2f); }

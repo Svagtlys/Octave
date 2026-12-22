@@ -30,6 +30,11 @@ interface ShellChrome {
   /** Page-context drawer (<1400). */
   dockOpen: boolean;
   setDockOpen: (open: boolean) => void;
+  /** Live tool-call trace for THIS session, published by the chat view
+   * (ephemeral: pi only, this page load). The context dock's ledger and
+   * the chat's "tools called" pill both read it. */
+  toolLedger: ToolLedgerItem[];
+  setToolLedger: (items: ToolLedgerItem[]) => void;
   /** [working, connected] published by the chat view; the dock reads it. */
   pageRun: [boolean, boolean];
   setPageRun: (running: boolean, connected: boolean) => void;
@@ -45,6 +50,12 @@ interface ShellChrome {
   setFocus: (on: boolean, reason?: string) => void;
   /** Why the model asked (shown in the chip), user-initiated = null. */
   focusReason: string | null;
+}
+
+export interface ToolLedgerItem {
+  id: string;
+  name: string;
+  status: 'calling' | 'done' | 'error';
 }
 
 const ShellChromeCtx = createContext<ShellChrome | null>(null);
@@ -74,6 +85,7 @@ export function ShellChromeProvider({ children }: { children: ReactNode }) {
   const [marginOpen, setMarginOpen] = useState(false);
   const [marginVersion, setMarginVersion] = useState(0);
   const [dockOpen, setDockOpen] = useState(false);
+  const [toolLedger, setToolLedger] = useState<ToolLedgerItem[]>([]);
   const [pageRun, setPageRunState] = useState<[boolean, boolean]>([false, false]);
   const [jumpSeq, setJumpSeq] = useState<number | null>(null);
   const [focus, setFocusState] = useState<boolean>(initialFocus);
@@ -142,6 +154,8 @@ export function ShellChromeProvider({ children }: { children: ReactNode }) {
       bumpMargin: () => setMarginVersion((v) => v + 1),
       dockOpen,
       setDockOpen,
+      toolLedger,
+      setToolLedger,
       pageRun,
       setPageRun,
       jumpSeq,
@@ -172,6 +186,8 @@ export function useShellChrome(): ShellChrome {
       bumpMargin: () => undefined,
       dockOpen: false,
       setDockOpen: () => undefined,
+      toolLedger: [],
+      setToolLedger: () => undefined,
       pageRun: [false, false],
       setPageRun: () => undefined,
       jumpSeq: null,

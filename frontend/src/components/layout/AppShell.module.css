@@ -41,12 +41,25 @@
 /* Three-column desk: [margin] [page] [rail]. The page column keeps a
    readable cap and floats centered between the furniture. */
 @media (min-width: 1460px) {
-  .desk { display: flex; align-items: stretch; }
+  /* The docked desk is a fixed shell: furniture stays put, the page
+     column scrolls inside itself. Nothing can push the whole desk. */
+  .desk {
+    display: flex;
+    align-items: stretch;
+    height: 100dvh;
+    overflow: hidden;
+  }
   .pageColumn {
     flex: 1;
     min-width: 0;
     max-width: 840px;
     margin-inline: auto;
+    min-height: 0;
+    height: 100%;
+  }
+  .content {
+    min-height: 0;
+    overflow-y: auto;
   }
 }
 

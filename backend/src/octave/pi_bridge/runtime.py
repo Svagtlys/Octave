@@ -184,8 +184,25 @@ class PiRuntime:
     async def prompt(
         self, session_id: str, text: str, images: list[dict] | None = None
     ) -> str:
+        """Send a user turn. A mid-run send is STEERED, never dropped.
+
+        Pi rejects a plain ``prompt`` while the agent is streaming ("specify
+        streamingBehavior"). Silently surfacing that rejection loses the
+        user's message entirely — it renders in the composer's echo but
+        never reaches the model — so we retry as a steering message, which
+        pi delivers after the current turn's tool calls, before the next
+        LLM call (rpc-commands.md#prompt).
+        """
         client = await self._live_client(session_id)
-        return await client.prompt(text, images=images)
+        try:
+            return await client.prompt(text, images=images)
+        except PiRpcError as exc:
+            if "streaming" not in str(exc).lower():
+                raise
+            log.info("prompt rejected mid-run for %s; steering instead", session_id)
+            return await client.prompt(
+                text, images=images, streaming_behavior="steer"
+            )
 
     async def steer(self, session_id: str, text: str) -> None:
         client = await self._live_client(session_id)

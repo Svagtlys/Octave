@@ -22,7 +22,7 @@ import {
 } from '../lib/api/margins';
 import { useShellChrome } from '../components/layout/ShellChrome';
 import { ChatInput } from '../components/chat/ChatInput';
-import { ToolCallCard } from '../components/chat/ToolCallCard';
+import { ToolTrace } from '../components/chat/ToolTrace';
 import { PiDialog } from '../components/chat/PiDialog';
 import { CollabStyleModal } from '../components/notebook/CollabStyleModal';
 import { useConversations } from '../lib/api/useConversations';
@@ -337,6 +337,31 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // D5: the margin panel itself lives in the AppShell (all routes); this
   // view keeps the composer ref tray and the page-context drawer.
   const chrome = useShellChrome();
+
+  // The dock's ledger reads this; empty list keeps old rows out after
+  // settle/session switches (ephemeral by design — pi never replays them).
+  const toolTraceKey = JSON.stringify([
+    ...provisional.cards.map((c) => [c.callId, c.done ? (c.is_error ? 'e' : 'd') : 'c']),
+    ...piTurn.cards.map((c) => [c.callId, c.done ? (c.isError ? 'e' : 'd') : 'c']),
+  ]);
+  useEffect(() => {
+    const items = [
+      ...provisional.cards.map((c) => ({
+        id: `prov-${c.callId}`,
+        name: c.name,
+        status: (c.done ? (c.is_error ? 'error' : 'done') : 'calling') as
+          'calling' | 'done' | 'error',
+      })),
+      ...piTurn.cards.map((c) => ({
+        id: `pi-${c.callId}`,
+        name: c.name,
+        status: (c.done ? (c.isError ? 'error' : 'done') : 'calling') as
+          'calling' | 'done' | 'error',
+      })),
+    ];
+    chrome.setToolLedger(items);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toolTraceKey]);
 
   // Focus-mode trigger: the model may call the set_focus_mode MCP tool;
   // its tool_call row lands in the transcript like any other. Obey the
@@ -686,7 +711,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               </p>
             )}
                         <div ref={transcriptRef}>
-              <MessageList messages={messages} onPin={handlePinToMargin} targetSeq={jumpTarget} />
+              <MessageList messages={messages} onPin={handlePinToMargin} targetSeq={jumpTarget} onOpenLedger={() => chrome.setDockOpen(true)} />
             </div>
             {awaitingReply &&
               !provisional.thinking &&
@@ -712,26 +737,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               </div>
             )}
             {(provisional.cards.length > 0 || piTurn.cards.length > 0) && (
-              <div className={styles.toolCards}>
-                {provisional.cards.map((card) => (
-                  <ToolCallCard
-                    key={card.callId}
-                    name={card.name}
-                    status={card.done ? (card.is_error ? 'error' : 'done') : 'calling'}
-                    arguments={card.arguments}
-                    output={card.content}
-                  />
-                ))}
-                {piTurn.cards.map((card) => (
-                  <ToolCallCard
-                    key={`pi-${card.callId}`}
-                    name={card.name}
-                    status={card.done ? (card.isError ? 'error' : 'done') : 'calling'}
-                    arguments={card.args}
-                    output={card.done || card.output ? card.output + (card.outputTruncated ? '\n…truncated' : '') : null}
-                  />
-                ))}
-              </div>
+              <ToolTrace
+                items={[
+                  ...provisional.cards.map((c) => ({
+                    id: `prov-${c.callId}`,
+                    name: c.name,
+                    status: (c.done ? (c.is_error ? 'error' : 'done') : 'calling') as
+                      'calling' | 'done' | 'error',
+                  })),
+                  ...piTurn.cards.map((c) => ({
+                    id: `pi-${c.callId}`,
+                    name: c.name,
+                    status: (c.done ? (c.isError ? 'error' : 'done') : 'calling') as
+                      'calling' | 'done' | 'error',
+                  })),
+                ]}
+                onOpenLedger={() => chrome.setDockOpen(true)}
+              />
             )}
             <div className={styles.composerArea}>
               {myDevices.length > 0 && messages.length === 0 && !awaitingReply && (

@@ -1,6 +1,5 @@
 import type { TranscriptMessage } from '../../lib/api/sessions';
 import { Badge } from '../ui';
-import { ToolCallCard } from './ToolCallCard';
 import styles from './MessageList.module.css';
 
 export interface MessageListProps {
@@ -9,6 +8,8 @@ export interface MessageListProps {
   onPin?: (message: TranscriptMessage) => void;
   /** Row to flash after a margin-pin jump request. */
   targetSeq?: number | null;
+  /** Tiny tool pill clicked → open the context dock ledger. */
+  onOpenLedger?: () => void;
 }
 
 /**
@@ -53,7 +54,7 @@ function initials(author: string | null): string {
  * anything unexpected degrades to the neutral (user) rendering rather than
  * crashing — the endpoint is the filter authority.
  */
-export function MessageList({ messages, onPin, targetSeq }: MessageListProps) {
+export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: MessageListProps) {
   if (messages.length === 0) {
     return (
       <p className={styles.empty} role="status">
@@ -87,33 +88,35 @@ export function MessageList({ messages, onPin, targetSeq }: MessageListProps) {
     <ol className={styles.list} aria-label="Chat messages">
       {sorted.map((message) => {
         if (message.kind === 'tool_result') {
-          const call = message.call_id ? callByCallId.get(message.call_id) : undefined;
+          // Minimal in-flow trace (user P3): the pill marks that a tool ran;
+          // args/output belong to the context dock's ledger, not the prose.
           return (
-            <li key={message.seq} className={[styles.row, styles.userRow].join(' ')}>
-              <div className={styles.body}>
-                <ToolCallCard
-                  name={message.tool ?? message.exposed_tool ?? 'tool'}
-                  server={message.server_id ?? undefined}
-                  status={message.is_error ? 'error' : 'done'}
-                  arguments={call?.arguments ?? ''}
-                  output={message.content}
-                />
-              </div>
+            <li key={message.seq} className={styles.toolRow}>
+              <button
+                type="button"
+                className={styles.toolPill}
+                onClick={onOpenLedger}
+                title="Tool activity — see the page context"
+              >
+                {message.is_error ? '✕' : '✓'}{' '}
+                {message.tool ?? message.exposed_tool ?? 'tool'}
+                {message.is_error ? ' failed' : ''}
+              </button>
             </li>
           );
         }
         if (message.kind === 'tool_call') {
           if (pairedCallSeqs.has(message.seq)) return null;
           return (
-            <li key={message.seq} className={[styles.row, styles.userRow].join(' ')}>
-              <div className={styles.body}>
-                <ToolCallCard
-                  name={message.tool ?? message.exposed_tool ?? 'tool'}
-                  server={message.server_id ?? undefined}
-                  status="error"
-                  arguments={message.arguments ?? ''}
-                />
-              </div>
+            <li key={message.seq} className={styles.toolRow}>
+              <button
+                type="button"
+                className={`${styles.toolPill} ${styles.toolPillErr}`}
+                onClick={onOpenLedger}
+                title="No result arrived for this call"
+              >
+                ✕ {message.tool ?? message.exposed_tool ?? 'tool'} (no result)
+              </button>
             </li>
           );
         }

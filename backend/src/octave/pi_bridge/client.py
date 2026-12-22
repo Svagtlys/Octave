@@ -142,11 +142,14 @@ class PiRpcClient:
         message: str,
         timeout: float = 30.0,
         images: list[dict] | None = None,
+        streaming_behavior: str | None = None,
     ) -> str:
         """Send a user prompt; returns the disposition (not the answer).
 
         ``"started"`` means run events will follow — completion is
         ``agent_settled`` on the event stream, never this response.
+        ``"queued"`` means pi parked it for the running turn
+        (``streaming_behavior``: "steer" | "followUp").
 
         ``images``: optional list of pi ``ImageContent`` objects
         (``{"type":"image","data":<base64>,"mimeType":...}``) forwarded
@@ -155,6 +158,8 @@ class PiRpcClient:
         fields: dict[str, Any] = {"message": message}
         if images:
             fields["images"] = images
+        if streaming_behavior is not None:
+            fields["streamingBehavior"] = streaming_behavior
         data = await self.request("prompt", timeout=timeout, **fields)
         return (data or {}).get("disposition", "?")
 

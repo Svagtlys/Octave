@@ -21,7 +21,7 @@ export default function ContextDock({
   open: boolean;
   onClose: () => void;
 }) {
-  const { pageRun } = useShellChrome();
+  const { pageRun, toolLedger } = useShellChrome();
   const conversations = useConversations();
   const session = conversations.sessions.find((c) => c.id === sessionId);
   const [running, connected] = pageRun;
@@ -58,6 +58,33 @@ export default function ContextDock({
           <span className={styles.kvK}>last activity</span>
           <span>{session ? new Date(session.last_activity).toLocaleString() : '—'}</span>
         </div>
+      </div>
+
+      <div>
+        <div className={styles.sect}>Tool calls</div>
+        {toolLedger.length === 0 ? (
+          <p className={styles.empty}>None this session.</p>
+        ) : (
+          <ul className={styles.toolList}>
+            {toolLedger.map((t) => (
+              <li key={t.id}>
+                <span
+                  className={
+                    t.status === 'error'
+                      ? styles.toolErr
+                      : t.status === 'calling'
+                        ? styles.toolBusy
+                        : styles.toolOk
+                  }
+                  aria-hidden="true"
+                >
+                  {t.status === 'error' ? '✕' : t.status === 'calling' ? '⟳' : '✓'}
+                </span>{' '}
+                {t.name}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <LedgerStrip sessionId={sessionId} />

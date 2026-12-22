@@ -65,9 +65,13 @@ class FakeClient:
         self.prompts: list[str] = []
 
     async def prompt(
-        self, text: str, timeout: float = 30.0, images: list[dict] | None = None
+        self,
+        text: str,
+        timeout: float = 30.0,
+        images: list[dict] | None = None,
+        streaming_behavior: str | None = None,
     ) -> str:
-        self.prompts.append(text)
+        self.prompts.append((text, streaming_behavior))
         return "started"
 
     async def request(self, command: str, timeout: float = 120.0, **fields):
@@ -327,7 +331,7 @@ async def test_crashed_session_resumes_on_next_command(make_runtime) -> None:
     supervisor.get_or_spawn_raises = PiRpcError("session 's1' is crashed: ...")
     await rt.prompt("s1", "still there?")
     assert supervisor.respawn_calls == ["s1"]
-    assert fake.prompts == ["still there?"]
+    assert fake.prompts == [("still there?", None)]
 
 
 async def test_failed_session_does_not_auto_retry(make_runtime) -> None:
@@ -340,3 +344,58 @@ async def test_failed_session_does_not_auto_retry(make_runtime) -> None:
     with pytest.raises(PiRpcError, match="failed"):
         await rt.prompt("s1", "hi")
     assert supervisor.respawn_calls == []
+
+
+async def test_prompt_midrun_rejection_retries_as_steer(make_runtime) -> None:
+    """A send during a live run must never be lost: pi's streaming
+    rejection triggers a steer retry (rpc-commands.md#prompt)."""
+    from octave.pi_bridge.client import PiRpcError
+
+    rt = make_runtime()
+
+    class StreamingRejectClient(FakeClient):
+        async def prompt(self, text, timeout=30.0, images=None,
+                         streaming_behavior=None):
+            self.prompts.append((text, streaming_behavior))
+            if streaming_behavior is None:
+                raise PiRpcError(
+                    "prompt failed: Agent is already streaming; specify "
+                    "streamingBehavior ('steer' or 'followUp') to queue"
+                )
+            return "queued"
+
+    fake = StreamingRejectClient()
+    rt.supervisor.clients["s1"] = fake
+    rt.supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.LIVE
+    )
+    result = await rt.prompt("s1", "mid-thinking interjection")
+    assert result == "queued"
+    assert fake.prompts == [
+        ("mid-thinking interjection", None),
+        ("mid-thinking interjection", "steer"),
+    ]
+
+
+async def test_prompt_non_streaming_error_is_not_retried(make_runtime) -> None:
+    """Only pi's streaming rejection steers; other failures surface."""
+    from octave.pi_bridge.client import PiRpcError
+
+    rt = make_runtime()
+
+    class BrokenClient(FakeClient):
+        async def prompt(self, text, timeout=30.0, images=None,
+                         streaming_behavior=None):
+            self.prompts.append((text, streaming_behavior))
+            raise PiRpcError("prompt failed: model not found")
+
+    fake = BrokenClient()
+    rt.supervisor.clients["s1"] = fake
+    rt.supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.LIVE
+    )
+    import pytest
+
+    with pytest.raises(PiRpcError, match="model not found"):
+        await rt.prompt("s1", "doomed")
+    assert fake.prompts == [("doomed", None)]

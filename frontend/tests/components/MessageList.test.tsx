@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MessageList } from '../../src/components/chat/MessageList';
 import type { TranscriptMessage } from '../../src/lib/api/sessions';
@@ -126,20 +126,28 @@ describe('MessageList', () => {
     expect(screen.queryByText('Thinking')).toBeNull();
   });
 
-  it('pairs tool_call + tool_result into one card', () => {
+  it('pairs tool_call + tool_result into ONE tiny pill, no body or args', () => {
     render(<MessageList messages={[toolCall(1, 'c1'), toolResult(2, 'c1')]} />);
-    expect(screen.getAllByText('read')).toHaveLength(1);
-    expect(screen.getByText('body')).toBeDefined();
-    expect(screen.getByText('{"path":"a"}')).toBeDefined();
+    expect(screen.getAllByText(/✓ read/)).toHaveLength(1);
+    // the minimal trace keeps args and output OUT of the prose column
+    expect(screen.queryByText('body')).toBeNull();
+    expect(screen.queryByText('{"path":"a"}')).toBeNull();
   });
 
-  it('renders an error card for a tool_result with is_error', () => {
+  it('marks a failed tool_result pill', () => {
     render(<MessageList messages={[toolCall(1, 'c1'), toolResult(2, 'c1', true)]} />);
-    expect(screen.getByText('error')).toBeDefined();
+    expect(screen.getByText(/✕ read failed/)).toBeDefined();
   });
 
-  it('renders an error card for an unpaired tool_call', () => {
+  it('marks an unpaired tool_call pill as no result', () => {
     render(<MessageList messages={[toolCall(1, 'c1')]} />);
-    expect(screen.getByText('error')).toBeDefined();
+    expect(screen.getByText(/✕ read \(no result\)/)).toBeDefined();
+  });
+
+  it('opens the ledger when a tool pill is clicked', () => {
+    const open = vi.fn();
+    render(<MessageList messages={[toolResult(2, 'c1')]} onOpenLedger={open} />);
+    screen.getByText(/✓ read/).click();
+    expect(open).toHaveBeenCalled();
   });
 });

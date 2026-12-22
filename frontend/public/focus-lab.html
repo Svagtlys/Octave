@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Octave — focus-mode lab</title>
+<style>
+  :root {
+    --paper: #faf6ee;
+    --panel: #fffdf7;
+    --ink: #23201c;
+    --dim: #7c7365;
+    --border: #e4dccb;
+    --accent: #9a6b3f;
+    --ember: #b3541e;
+    --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --speed: 1; /* global pacing slider */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+    padding: 28px 4vw 80px;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--dim); font-size: 0.9rem; margin-bottom: 22px; }
+  .sub b { color: var(--accent); }
+  .controls {
+    position: sticky; top: 0; z-index: 50;
+    background: var(--paper);
+    padding: 10px 0 12px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 22px;
+    font-size: 0.85rem;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .controls input[type="range"] { accent-color: var(--accent); width: 180px; }
+  .controls button { margin-left: auto; }
+  button.fab {
+    font-family: inherit; font-size: 0.78rem; font-weight: 600;
+    color: #4a4237; background: #f6efe1;
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 14px; cursor: pointer;
+  }
+  button.fab[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .lab { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 26px; }
+  @media (max-width: 950px) { .lab { grid-template-columns: 1fr; } }
+
+  .card h2 { font-size: 1rem; margin: 0 0 2px; display: flex; align-items: baseline; gap: 8px; }
+  .card h2 .tag { font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ember); font-weight: 400; }
+  .card p.note { color: var(--dim); font-size: 0.78rem; margin: 0 0 8px; min-height: 2.4em; }
+
+  /* ---------- mini desk anatomy (shared) ---------- */
+  .desk {
+    height: 300px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #f1e9d8;
+    overflow: hidden;
+    position: relative;
+  }
+  .strip {
+    width: 20px; flex: none; background: #e7ddc8; border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 10px; align-items: center; padding-top: 14px;
+  }
+  .strip i { width: 10px; height: 10px; border-radius: 2px; background: #cbbfa5; display: block; }
+  .col { flex: none; background: var(--paper); padding: 10px; overflow: hidden; }
+  .col h4 { margin: 0 0 8px; font-size: 0.58rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .ln { height: 7px; border-radius: 2px; background: #ded4bf; margin-bottom: 7px; }
+  .ln.a { width: 80%; } .ln.b { width: 60%; } .ln.c { width: 90%; } .ln.d { width: 45%; }
+  .ln.tint { background: #cdbfa4; }
+  .page {
+    flex: 1; min-width: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+    padding: 14px 16px; overflow: hidden;
+  }
+  .page .bubble { height: 9px; border-radius: 2px; background: #e9e2d2; margin-bottom: 9px; }
+  .page .bubble.me { background: #e2d3ba; width: 70%; margin-left: auto; }
+  .page .bubble.long { width: 95%; }
+  .row { display: flex; height: 100%; }
+
+  /* ---------- A. current: width collapse + fade, right cascade ---------- */
+  .vA .col { display: flex; flex-direction: column; transition: opacity calc(550ms * var(--speed)) ease, width calc(850ms * var(--speed)) var(--ease); }
+  .vA .col.left { width: 90px; } .vA .col.right { width: 100px; }
+  .vA .strip { transition: opacity calc(550ms * var(--speed)) ease, width calc(850ms * var(--speed)) var(--ease); }
+  .vA.f .strip, .vA.f .col { opacity: 0; width: 0; padding: 0 0; overflow: hidden; }
+  .vA.f .col.right { transition-delay: calc(160ms * var(--speed)); }
+
+  /* ---------- B. opacity first, then snap ---------- */
+  .vB .col { transition: opacity calc(180ms * var(--speed)) ease; }
+  .vB .strip { transition: opacity calc(180ms * var(--speed)) ease; }
+  .vB.f .col, .vB.f .strip { opacity: 0; }
+  .vB.gone .col, .vB.gone .strip { display: none; }
+
+  /* ---------- C. slide off the edges (transform) ---------- */
+  .vC { position: relative; }
+  .vC .strip { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2;
+    transition: transform calc(650ms * var(--speed)) var(--ease), opacity calc(650ms * var(--speed)) ease; }
+  .vC .col.left { position: absolute; left: 20px; top: 0; bottom: 0; width: 96px; z-index: 2;
+    transition: transform calc(700ms * var(--speed)) var(--ease), opacity calc(500ms * var(--speed)) ease; }
+  .vC .col.right { position: absolute; right: 0; top: 0; bottom: 0; width: 104px; z-index: 2;
+    transition: transform calc(700ms * var(--speed)) var(--ease), opacity calc(500ms * var(--speed)) ease; }
+  .vC .page { width: 100%; transition: padding calc(700ms * var(--speed)) var(--ease); }
+  .vC.f .strip { transform: translateX(-110%); opacity: 0; }
+  .vC.f .col.left { transform: translateX(-120%); opacity: 0; }
+  .vC.f .col.right { transform: translateX(120%); opacity: 0; }
+  .vC.f .page { padding-left: 46px; padding-right: 46px; }
+
+  /* ---------- D. one-beat grid squeeze (no fade) ---------- */
+  .vD .row { display: grid; grid-template-columns: 20px 92px 1fr 104px; transition: grid-template-columns calc(800ms * var(--speed)) var(--ease); }
+  .vD.f .row { grid-template-columns: 0px 0px 1fr 0px; }
+  .vD .col, .vD .strip { overflow: hidden; }
+  .vD .page { transition: padding calc(800ms * var(--speed)) var(--ease); }
+  .vD.f .page { padding: 20px 8vw; }
+
+  /* ---------- E. two beats: fade away, pause, then expand ---------- */
+  .vE .col, .vE .strip { transition: opacity calc(300ms * var(--speed)) ease, max-width calc(550ms * var(--speed)) var(--ease) calc(420ms * var(--speed)); }
+  .vE .col.left { width: 92px; max-width: 400px; } .vE .col.right { width: 102px; max-width: 400px; }
+  .vE .strip { max-width: 40px; }
+  .vE.f .col, .vE.f .strip { opacity: 0; max-width: 0; padding-left: 0; padding-right: 0; overflow: hidden; }
+  .vE .page { transition: padding calc(600ms * var(--speed)) var(--ease) calc(450ms * var(--speed)); }
+  .vE.f .page { padding: 22px 7vw; }
+</style>
+</head>
+<body>
+  <h1>Focus-mode lab</h1>
+  <p class="sub">Five ways to fold the desk away. Click <b>focus</b> on any card to toggle it (Esc releases all).
+    The slider re-paces every variant together — pick the motion you like <i>and</i> the speed. All GPU-cheap except
+    A/B which animate width/opacity. Current production ≈ <b>A</b> (slower, cascaded).</p>
+
+  <div class="controls">
+    <span>pacing</span>
+    <input id="speed" type="range" min="0.5" max="2" step="0.1" value="1" />
+    <span id="speedOut">1.0×</span>
+    <span style="color:var(--dim)">(higher = slower)</span>
+    <button class="fab" id="all">toggle all</button>
+  </div>
+
+  <div class="lab">
+    <div class="card">
+      <h2>A — Current <span class="tag">width collapse + cascade</span></h2>
+      <p class="note">Everything animates its width; right side leaves 160ms later. Smooth-ish but width animation is the wobbliest property and padding snaps.</p>
+      <div class="desk vA" id="dA"><div class="row">
+        <div class="strip"><i></i><i></i><i></i></div>
+        <div class="col left"><h4>margin</h4><div class="ln a"></div><div class="ln b"></div><div class="ln c tint"></div><div class="ln d"></div></div>
+        <div class="page"><div class="bubble me"></div><div class="bubble long"></div><div class="bubble"></div><div class="bubble me"></div><div class="bubble long"></div></div>
+        <div class="col right"><h4>this page</h4><div class="ln a tint"></div><div class="ln c"></div><div class="ln b"></div></div>
+      </div></div>
+    </div>
+
+    <div class="card">
+      <h2>B — Fade, then it's just gone <span class="tag">opacity → snap</span></h2>
+      <p class="note">Furniture fades in 180ms and the layout reclaims space instantly. Zero wobble, one abrupt jump most people read as “clean”. Cheapest to build.</p>
+      <div class="desk vB" id="dB"><div class="row">
+        <div class="strip"><i></i><i></i><i></i></div>
+        <div class="col left"><h4>margin</h4><div class="ln a"></div><div class="ln b"></div><div class="ln c tint"></div><div class="ln d"></div></div>
+        <div class="page"><div class="bubble me"></div><div class="bubble long"></div><div class="bubble"></div><div class="bubble me"></div><div class="bubble long"></div></div>
+        <div class="col right"><h4>this page</h4><div class="ln a tint"></div><div class="ln c"></div><div class="ln b"></div></div>
+      </div></div>
+    </div>
+
+    <div class="card">
+      <h2>C — Slide off the edges <span class="tag">transform only</span></h2>
+      <p class="note">Furniture slides outward past the viewport edge while the page text eases into the open space. Reads physical, all transform+opacity (butter). My pick if you want motion.</p>
+      <div class="desk vC" id="dC"><div class="row">
+        <div class="strip"><i></i><i></i><i></i></div>
+        <div class="col left"><h4>margin</h4><div class="ln a"></div><div class="ln b"></div><div class="ln c tint"></div><div class="ln d"></div></div>
+        <div class="page"><div class="bubble me"></div><div class="bubble long"></div><div class="bubble"></div><div class="bubble me"></div><div class="bubble long"></div></div>
+        <div class="col right"><h4>this page</h4><div class="ln a tint"></div><div class="ln c"></div><div class="ln b"></div></div>
+      </div></div>
+    </div>
+
+    <div class="card">
+      <h2>D — One-breath squeeze <span class="tag">grid-template-columns</span></h2>
+      <p class="note">The whole desk is one grid; a single eased property squeezes columns to zero while the text block relaxes. No fading at all — the desk physically folds. Very tidy, slightly magical.</p>
+      <div class="desk vD" id="dD"><div class="row">
+        <div class="strip"><i></i><i></i><i></i></div>
+        <div class="col left"><h4>margin</h4><div class="ln a"></div><div class="ln b"></div><div class="ln c tint"></div><div class="ln d"></div></div>
+        <div class="page"><div class="bubble me"></div><div class="bubble long"></div><div class="bubble"></div><div class="bubble me"></div><div class="bubble long"></div></div>
+        <div class="col right"><h4>this page</h4><div class="ln a tint"></div><div class="ln c"></div><div class="ln b"></div></div>
+      </div></div>
+    </div>
+
+    <div class="card">
+      <h2>E — Two beats <span class="tag">fade · pause · open</span></h2>
+      <p class="note">Furniture fades out (300ms), a deliberate pause, then the reading area opens (550ms). Feels intentional and calm; takes the longest wall-clock.</p>
+      <div class="desk vE" id="dE"><div class="row">
+        <div class="strip"><i></i><i></i><i></i></div>
+        <div class="col left"><h4>margin</h4><div class="ln a"></div><div class="ln b"></div><div class="ln c tint"></div><div class="ln d"></div></div>
+        <div class="page"><div class="bubble me"></div><div class="bubble long"></div><div class="bubble"></div><div class="bubble me"></div><div class="bubble long"></div></div>
+        <div class="col right"><h4>this page</h4><div class="ln a tint"></div><div class="ln c"></div><div class="ln b"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+<script>
+  const desks = [...document.querySelectorAll('.desk')];
+  const speed = document.getElementById('speed');
+  const speedOut = document.getElementById('speedOut');
+  speed.addEventListener('input', () => {
+    document.documentElement.style.setProperty('--speed', speed.value);
+    speedOut.textContent = Number(speed.value).toFixed(1) + '×';
+  });
+  document.querySelectorAll('.card h2').forEach((h) => {
+    const desk = h.parentElement.querySelector('.desk');
+    const btn = document.createElement('button');
+    btn.className = 'fab'; btn.textContent = 'focus'; btn.style.marginTop = '10px';
+    btn.onclick = () => {
+      const on = desk.classList.toggle('f');
+      btn.setAttribute('aria-pressed', on);
+      btn.textContent = on ? 'leave focus' : 'focus';
+      if (desk.classList.contains('vB')) setTimeout(() => desk.classList.toggle('gone', on), on ? 180 * speed.value : 0);
+    };
+    h.parentElement.appendChild(btn);
+  });
+  document.getElementById('all').onclick = () => desks.forEach((d) => {
+    const on = d.classList.toggle('f');
+    if (d.classList.contains('vB')) setTimeout(() => d.classList.toggle('gone', on), on ? 180 * speed.value : 0);
+    const b = d.closest('.card').querySelector('button.fab'); if (b) { b.textContent = on ? 'leave focus' : 'focus'; b.setAttribute('aria-pressed', on); }
+  });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') desks.forEach((d) => { d.classList.remove('f'); d.classList.remove('gone'); const b = d.closest('.card').querySelector('button.fab'); if (b) { b.textContent = 'focus'; b.setAttribute('aria-pressed', false); } }); });
+</script>
+</body>
+</html>

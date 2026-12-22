@@ -255,9 +255,18 @@
   padding: 0;
 }
 
-/* header agent picker — compact, sits beside the pin/style buttons */
+/* header agent picker — same metrics as .pinBtn so the three header
+   controls read as one set (0.72rem, 6px 10px, 3px radius). */
 .agentPicker {
   margin-left: 6px;
-  min-width: 140px;
-  max-width: 190px;
+  min-width: 130px;
+  max-width: 180px;
+}
+.agentPicker select {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-dim);
+  padding: 6px 26px 6px 10px; /* right pad clears the chevron */
+  border-radius: 3px;
+  min-height: 29px;
 }

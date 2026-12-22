@@ -183,3 +183,20 @@ export function MicIcon({ filled = false }: { filled?: boolean }) {
     </svg>
   );
 }
+
+export function PaletteIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3 3h-1.8a1.8 1.8 0 0 0-1.3 3c.4.5.3 1.2-.2 1.6-.5.3-1.4.4-2.7.4Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <circle cx="7.5" cy="12" r="1.15" fill="currentColor" />
+      <circle cx="9.5" cy="8" r="1.15" fill="currentColor" />
+      <circle cx="14" cy="7" r="1.15" fill="currentColor" />
+      <circle cx="17" cy="10" r="1.15" fill="currentColor" />
+    </svg>
+  );
+}

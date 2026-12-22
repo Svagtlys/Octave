@@ -12,6 +12,7 @@
   border-right: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
+  transition: max-width 600ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .content {
@@ -99,11 +100,61 @@
   flex: none;
 }
 
-/* ---- focus mode ---- */
+/* ---- focus mode: a move, not a jump ---- */
 
-/* The spine strip is gone; the page column reclaims its 52px. */
+/* Furniture fades + collapses (.furn/.furnGone); the desk reclaims the
+   spine strip and the page column widens — all on one ~500ms beat. */
+.desk {
+  transition: padding-left 500ms ease;
+}
+
+.furn {
+  display: flex;
+  min-width: 0;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 420ms ease,
+    width 520ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    visibility 0s;
+}
+
+.furnFlow {
+  flex: none;
+}
+
+.furnGone {
+  opacity: 0;
+  pointer-events: none;
+  /* visibility flips only after the fade-out, so fading furniture is
+     still visible while it fades but never focusable afterwards */
+  visibility: hidden;
+  transition:
+    opacity 260ms ease,
+    width 520ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    visibility 0s linear 260ms;
+}
+
+.furnFlow.furnGone {
+  width: 0 !important;
+  overflow: hidden;
+}
+
+/* The spine strip is gone; the page column reclaims its 52px and, given
+   room, breathes wider while the furniture collapses. */
 @media (min-width: 960px) {
   .desk.focus { padding-left: 0; }
+  .desk.focus .pageColumn { max-width: min(1060px, 96vw); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk,
+  .pageColumn,
+  .furn,
+  .furnGone {
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+  }
 }
 
 .focusChip {

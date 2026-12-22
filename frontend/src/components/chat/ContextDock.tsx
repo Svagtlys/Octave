@@ -1,3 +1,4 @@
+import { XIcon } from '../ui/icons';
 import { useConversations } from '../../lib/api/useConversations';
 import { useShellChrome } from '../layout/ShellChrome';
 import LedgerStrip from './LedgerStrip';
@@ -38,26 +39,20 @@ export default function ContextDock({
           onClick={onClose}
           aria-label="Close context"
         >
-          ✕
+          <XIcon />
         </button>
-      </div>
-
-      <div className={styles.runRow}>
-        <span
-          className={`${styles.pulse} ${running ? '' : styles.pulseIdle}`}
-          aria-hidden="true"
-        />
-        {!connected ? 'reconnecting…' : running ? 'working' : 'idle'}
       </div>
 
       <div className={styles.card}>
         <div className={styles.kv}>
-          <span className={styles.kvK}>runs on</span>
-          <span>{session?.runtime_host ?? 'this server'}</span>
+          <span className={styles.kvK}>state</span>
+          <span className={running ? styles.stateLive : undefined}>
+            {!connected ? 'reconnecting…' : running ? 'running' : 'idle'}
+          </span>
         </div>
         <div className={styles.kv}>
-          <span className={styles.kvK}>page</span>
-          <span>{session?.title ?? 'Untitled'}</span>
+          <span className={styles.kvK}>runs on</span>
+          <span>{session?.runtime_host ?? 'this server'}</span>
         </div>
         <div className={styles.kv}>
           <span className={styles.kvK}>last activity</span>

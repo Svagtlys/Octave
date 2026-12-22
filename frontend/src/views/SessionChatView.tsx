@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PinIcon, QuoteIcon, SlidersIcon, XIcon } from '../components/ui/icons';import { useNavigate } from '@tanstack/react-router';
+import { PaletteIcon, PinIcon, QuoteIcon, XIcon } from '../components/ui/icons';import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages } from '../lib/api/sessions';
 import type { TranscriptMessage } from '../lib/api/sessions';
@@ -608,7 +608,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               onClick={() => setStyleOpen(true)}
               title="How I should ask and explain on this page"
             >
-              <SlidersIcon />
+              <PaletteIcon />
               style
             </button>
             {agents.length > 0 && (

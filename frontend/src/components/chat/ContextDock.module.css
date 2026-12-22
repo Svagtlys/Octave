@@ -34,10 +34,8 @@
 
 .sect { font-size: 0.62rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--color-text-dim); font-weight: 600; margin-bottom: 8px; }
 
-.runRow { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; }
-.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--color-ember); animation: pulse 1.4s infinite; flex: none; }
-.pulseIdle { background: #999; animation: none; }
-@keyframes pulse { 50% { opacity: 0.25; } }
+/* running state is a word, not a dot (user: fewer blinking things) */
+.stateLive { color: var(--color-ember); font-weight: 600; }
 
 .card {
   background: #fffdf7;

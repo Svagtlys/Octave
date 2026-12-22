@@ -1,5 +1,5 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { HashIcon, PencilIcon, XIcon } from '../ui/icons';import { useEffect, useState, type ReactNode } from 'react';
+import { DotsIcon, HashIcon, PencilIcon, XIcon } from '../ui/icons';import { useEffect, useState, type ReactNode } from 'react';
 import ContextDock from '../chat/ContextDock';
 import MarginNotesPanel from '../chat/MarginNotesPanel';
 import RibbonRail from './RibbonRail';
@@ -36,6 +36,41 @@ function useMedia(query: string, fallback = false): boolean {
  * columns are the furniture, not per-page decorations. Below the dock
  * breakpoint the same panels demote to drawers/floats (CSS + gating).
  */
+/**
+ * One wrapper for every desk furniture piece: fading + width-collapsing
+ * instead of unmounting, so focus mode is a ~500ms move, not a jump.
+ * `flow` pieces participate in the desk row (their width animates);
+ * fixed pieces (spine, rail, tabs, stickies) just fade. Gone pieces are
+ * aria-hidden and inert; visibility flips after the fade for a11y.
+ */
+function Furniture({
+  gone,
+  flow = false,
+  width,
+  children,
+}: {
+  gone: boolean;
+  flow?: boolean;
+  width?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      aria-hidden={gone || undefined}
+      className={[
+        styles.furn,
+        flow ? styles.furnFlow : '',
+        gone ? styles.furnGone : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      style={flow && !gone ? { width } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
 function Desk({ children }: { children?: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const sessionId = sessionIdFromPath(path);
@@ -55,25 +90,36 @@ function Desk({ children }: { children?: ReactNode }) {
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      {!focus && <SpineNav />}
-      {!focus && <RibbonRail />}
+      <Furniture gone={focus}>
+        <SpineNav />
+      </Furniture>
+      <Furniture gone={focus}>
+        <RibbonRail />
+      </Furniture>
 
-      {!focus && (wide || marginOpen) && (
+      <Furniture
+        gone={focus || !(wide || marginOpen)}
+        flow={wide}
+        width="clamp(210px, 17vw, 340px)"
+      >
         <MarginNotesPanel
           sessionId={sessionId}
           open={marginOpen}
           onClose={() => setMarginOpen(false)}
         />
-      )}
-      {!focus && !wide && sessionId && (
-        <button
-          type="button"
-          className={styles.edgeTabMargin}
-          aria-label="Open margin"
-          onClick={() => setMarginOpen(true)}
-        >
-          <PencilIcon /> margin
-        </button>
+      </Furniture>
+      {sessionId && (
+        <Furniture gone={focus || wide}>
+          <button
+            type="button"
+            className={styles.edgeTabMargin}
+            aria-label="Open margin"
+            onClick={() => setMarginOpen(true)}
+            tabIndex={focus || wide ? -1 : undefined}
+          >
+            <PencilIcon /> margin
+          </button>
+        </Furniture>
       )}
 
       <div className={styles.pageColumn}>
@@ -83,26 +129,45 @@ function Desk({ children }: { children?: ReactNode }) {
         </main>
       </div>
 
-      {!focus && sessionId && (wide || dockOpen) && (
-        <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
+      {sessionId && (
+        <Furniture
+          gone={focus || !(wide || dockOpen)}
+          flow={wide}
+          width="clamp(210px, 17vw, 340px)"
+        >
+          <ContextDock sessionId={sessionId} open={dockOpen} onClose={() => setDockOpen(false)} />
+        </Furniture>
       )}
       {/* The dock slot is reserved on every wide page (same width the
           ContextDock occupies on chat) so the middle column is pixel-
           identical everywhere. Must match ContextDock.module.css .panel. */}
-      {!focus && wide && !sessionId && <div className={styles.dockSlot} aria-hidden="true" />}
-      {!focus && sessionId && !wide && (
-        <button
-          type="button"
-          className={styles.edgeTabDock}
-          aria-label="Open page context"
-          onClick={() => setDockOpen(true)}
-        >
-          ⋯ page
-        </button>
+      {wide && !sessionId && (
+        <Furniture gone={focus} flow width="clamp(210px, 17vw, 340px)">
+          <div className={styles.dockSlot} aria-hidden="true" />
+        </Furniture>
+      )}
+      {sessionId && !wide && (
+        <Furniture gone={focus}>
+          <button
+            type="button"
+            className={styles.edgeTabDock}
+            aria-label="Open page context"
+            onClick={() => setDockOpen(true)}
+            tabIndex={focus ? -1 : undefined}
+          >
+            <DotsIcon /> page
+          </button>
+        </Furniture>
       )}
 
-      {!focus && wide && <SideRail />}
-      {!focus && <StickiesLayer />}
+      {wide && (
+        <Furniture gone={focus} flow width="clamp(190px, 15vw, 230px)">
+          <SideRail />
+        </Furniture>
+      )}
+      <Furniture gone={focus}>
+        <StickiesLayer />
+      </Furniture>
 
       {/* Focus chip: always reachable, always escapable — the model may
           ask for focus, only the user can hold or release it. */}

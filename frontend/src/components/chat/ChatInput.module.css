@@ -104,6 +104,7 @@
 
 /* dictation recording: slow red pulse */
 .micRec {
+  color: var(--color-ember, #b3541e);
   animation: micPulse 1.2s ease-in-out infinite;
 }
 

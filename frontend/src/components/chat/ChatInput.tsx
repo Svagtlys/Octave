@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, KeyboardEvent, ClipboardEvent } from 'react';
 import { Button, Textarea } from '../ui';
 import type { ImageAttachment } from '../../lib/api/useSessionSocket';
+import { MicIcon, PaperclipIcon } from '../ui/icons';
 import { transcribeClip } from '../../lib/api/speech';
 import { notifyLedgerChanged } from '../../lib/api/files';
 import { MicRecorder } from '../../lib/audio/wavrecorder';
@@ -261,7 +262,7 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
           disabled={disabled || images.length >= MAX_IMAGES}
           onClick={() => fileInputRef.current?.click()}
         >
-          📎
+          <PaperclipIcon />
         </Button>
         <input
           ref={fileInputRef}
@@ -292,7 +293,11 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
           disabled={disabled || micState === 'uploading'}
           onClick={() => (micState === 'recording' ? stopRecording() : void startRecording())}
         >
-          {micState === 'recording' ? '🔴' : micState === 'uploading' ? '…' : '🎙'}
+          {micState === 'uploading' ? (
+            <span aria-hidden>…</span>
+          ) : (
+            <MicIcon filled={micState === 'recording'} />
+          )}
         </Button>
         <Textarea
           ref={textareaRef}

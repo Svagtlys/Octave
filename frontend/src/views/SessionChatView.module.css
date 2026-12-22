@@ -45,7 +45,7 @@
 
 .titleRow {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   margin-top: 2px;
 }
@@ -68,7 +68,11 @@
   border-radius: 3px;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+
 
 .pinBtn:hover {
   border-color: var(--color-accent);

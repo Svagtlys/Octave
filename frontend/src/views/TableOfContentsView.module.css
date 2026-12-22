@@ -120,7 +120,11 @@
   background: transparent;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+
 
 .newPageBtn:hover {
   border-color: var(--color-accent);
@@ -155,7 +159,11 @@
 .pinMark {
   color: #b04a5a;
   font-size: 0.8em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+
 
 .addRow {
   margin-top: 28px;
@@ -171,7 +179,11 @@
   border-radius: var(--radius-md);
   cursor: pointer;
   width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+
 
 .addNotebook:hover {
   color: var(--color-accent);
@@ -259,7 +271,11 @@
   border-radius: 4px;
   opacity: 0.6;
   transition: opacity 120ms ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+
 
 .pageItem:hover .actionBtn,
 .actionBtn:focus-visible { opacity: 1; }
@@ -300,7 +316,11 @@
   padding: 8px 10px;
   border-radius: 4px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+
 
 .menuBtn:hover:not(:disabled) { background: rgba(154, 107, 63, 0.1); }
 

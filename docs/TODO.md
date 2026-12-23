@@ -448,3 +448,51 @@ as a workspace of colleagues, not isolated threads.
 - [ ] Guardrails: per-hop rate limit + depth cap (no A→B→A→B loops);
       sessions must be *reachable* — a sleeping target gets woken
       headlessly (reuses the C2 runner's spawn-and-settle machinery).
+
+### H. Photo metadata for agents (added 2026-12-22, user request)
+
+Give attached photos a voice: EXIF (taken-at time, GPS, camera, orientation)
+extracted server-side so the agent can compare against real time (F) and
+place — "this photo is from 3 days ago, taken in Berlin, you're in Munich now".
+
+- [ ] Extract on attach: EXIF parse during `_mirror_chat_images` (needs
+      pillow-heif for iPhone HEIC — plain PIL won't crack it); store as
+      JSON metadata beside the ledger image row (files table has a meta
+      column? verify; else add).
+- [ ] Wire to the agent: when a message with images is delivered, append a
+      compact `[photo: taken 2026-12-21 18:03 CEST, 52.52°N 13.40°E, iPhone 17]`
+      line per image (vision-bridge-adjacent — text-only AND vision models
+      get the metadata line; vision models additionally get the pixels).
+      EXIF time is naive — resolve zone via GPS or EXIF OffsetTime; label it.
+- [ ] Optional reverse geocode (GPS → city name): Nominatim polite pool
+      (1 req/s, cache aggressively) — nice-to-have, degrade to raw coords.
+- [ ] User location for the "real time and location" comparison: browser
+      Geolocation API behind an explicit permission prompt (mirrors the mic
+      pattern), stashed per-session; agents get user location only when the
+      session grants it.
+- [ ] Privacy gate: GPS coordinates are sensitive — opt-out per session
+      (strip GPS by default? decide: OFF with a per-page "include location"
+      toggle is the safe default for a home product with shared notebooks).
+
+### I. Agents may edit agent details — on user command only (added 2026-12-22, user request)
+
+Sibling of "LLM can create agents" in the Artifacts/Ink/LLM-Control cluster,
+for EDITING existing agents: system prompt, model tags/binding, assignments,
+token budget, inject_datetime. Same review-card posture, stricter reason:
+a prompt edit changes how an agent behaves forever, and a model_tags edit
+changes what it costs.
+
+- [ ] Tool surface (`octave-agents`, MCP or built-in): `get(agent)`,
+      `patch(agent, field, value)` — reads free, writes PROPOSED only.
+- [ ] Propose → diff card → user approves (reuse the settings-tool seam,
+      roadmap item 9/10): before→after rendered, one-click apply/reject,
+      undo after apply. **No silent writes** — a patch without an approved
+      card must fail loud in the tool result.
+- [ ] "On command of user" enforcement is the card itself: the approval IS
+      the command record. Phrasing heuristics ("the user asked me to") are
+      untrusted; the transcript of the asking is not evidence — only the
+      card click is.
+- [ ] Guardrails: only agents the requester's owner can manage (never
+      cross-owner); self-edit lockout warning (an agent editing its own
+      system prompt shows the diff in its OWN context next turn — note it);
+      model_tags patch must hit the tag-def registry (existing 422 path).

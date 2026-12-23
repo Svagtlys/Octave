@@ -17,7 +17,7 @@ describe('ChatInput', () => {
     const box = screen.getByRole('textbox', { name: /message input/i });
     await userEvent.type(box, '  hello there  {Enter}');
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(onSend).toHaveBeenCalledWith('hello there', []);
+    expect(onSend).toHaveBeenCalledWith('hello there', [], []);
     expect((box as HTMLTextAreaElement).value).toBe('');
   });
 
@@ -46,7 +46,7 @@ describe('ChatInput', () => {
     render(<ChatInput onSend={onSend} disabled={false} />);
     await userEvent.type(screen.getByRole('textbox', { name: /message input/i }), 'hi');
     await userEvent.click(screen.getByRole('button', { name: /^send$/i }));
-    expect(onSend).toHaveBeenCalledWith('hi', []);
+    expect(onSend).toHaveBeenCalledWith('hi', [], []);
   });
 
   it('disabled blocks typing paths: button disabled, Enter suppressed', async () => {
@@ -116,7 +116,7 @@ describe('ChatInput image attachments', () => {
     const txt = new File(['nope'], 'notes.txt', { type: 'text/plain' });
     fireEvent.change(input, { target: { files: [txt] } });
     await screen.findByRole('status');
-    expect(await screen.findByText(/only PNG\/JPEG\/WebP\/GIF/)).toBeTruthy();
+    expect(await screen.findByText(/images or PDF only/)).toBeTruthy();
     expect(screen.queryAllByAltText(/Attachment/)).toHaveLength(0);
   });
 });

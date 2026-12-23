@@ -212,3 +212,30 @@ async def test_voices_endpoint_lists_curated_set(tmp_path: Path) -> None:
     assert "af_heart" in ids
     assert body["default_voice"] == "af_heart"
     await client.aclose()
+
+
+def test_strip_markdown_removes_spoken_markup() -> None:
+    from octave.routes.speech import _strip_markdown
+
+    md = "# Heading\n\nSome **bold** and `code` and a [link](https://x.y).\n\n- item one\n- item two\n\n```python\nprint('secret')\n```\n"
+    out = _strip_markdown(md)
+    assert "hash" not in out.lower()
+    assert "#" not in out
+    assert "**" not in out and "`" not in out
+    assert "link" in out and "https://x.y" not in out
+    assert "item one" in out
+    assert "print" not in out and "secret" not in out  # fenced code dropped
+
+
+async def test_synthesize_speaks_stripped_text(tmp_path: Path) -> None:
+    seen: dict[str, str] = {}
+
+    async def fake(text: str, voice: str, model: str) -> tuple[bytes, str]:
+        seen["text"] = text
+        return b"a", "audio/mpeg"
+
+    client = await _make_env(tmp_path, synth=fake)  # type: ignore[arg-type]
+    r = await client.post("/api/speech/synthesize", json={"text": "# Title\n\nhi"})
+    assert r.status_code == 200
+    assert seen["text"] == "Title\n\nhi"  # leading hash gone, prose kept
+    await client.aclose()

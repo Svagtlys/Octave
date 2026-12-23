@@ -160,6 +160,52 @@ async def transcribe(
     return {"text": cleaned}
 
 
+def _strip_markdown(text: str) -> str:
+    """Markdown → speakable prose. The engine reads EVERYTHING literally,
+    so `# Heading` came out as "hash heading" and code fences droned on.
+    Best-effort: drop code, unwrap links, shed emphasis/list/table marks.
+    Idempotent-ish and never raises — worst case the original text."""
+    import re
+
+    try:
+        t = text
+        # fenced code blocks (with optional lang) → drop the body entirely
+        t = re.sub(r"```[\w+-]*\n.*?```", " ", t, flags=re.DOTALL)
+        t = re.sub(r"~~~[\w+-]*\n.*?~~~", " ", t, flags=re.DOTALL)
+        # images ![alt](url) → drop; links [text](url) → text
+        t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)
+        t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)
+        t = re.sub(r"\[([^\]]*)\]\[[^\]]*\]", r"\1", t)  # reference links
+        # inline code / bold / italic / strike → keep the words, shed marks
+        t = re.sub(r"`([^`]*)`", r"\1", t)
+        t = re.sub(r"\*\*(.+?)\*\*", r"\1", t, flags=re.DOTALL)
+        t = re.sub(r"__(.+?)__", r"\1", t, flags=re.DOTALL)
+        t = re.sub(r"(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])", r"\1", t, flags=re.DOTALL)
+        t = re.sub(r"~~(.+?)~~", r"\1", t, flags=re.DOTALL)
+        # block-level line prefixes: headings, blockquotes, list bullets
+        lines = []
+        for ln in t.splitlines():
+            ln = re.sub(r"^\s{0,3}#{1,6}\s+", "", ln)  # heading hashes
+            ln = re.sub(r"^\s{0,3}>+\s?", "", ln)  # blockquote
+            ln = re.sub(r"^\s*[-*+]\s+", "", ln)  # bullet
+            ln = re.sub(r"^\s*\d+[.)]\s+", "", ln)  # ordered list
+            # table separator rows (|---|:--:|) and pipes → prose
+            if re.fullmatch(r"\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*", ln):
+                continue
+            ln = ln.replace("|", " , ") if ln.strip().startswith("|") else ln
+            lines.append(ln)
+        t = "\n".join(lines)
+        # horizontal rules + stray html tags
+        t = re.sub(r"^\s*([-*_])(\s*\1){2,}\s*$", "", t, flags=re.MULTILINE)
+        t = re.sub(r"</?[a-zA-Z][^>]*>", " ", t)
+        # collapse runs of spaces (keep newlines: they are natural pauses)
+        t = re.sub(r"[ \t]+", " ", t)
+        t = re.sub(r"\n{3,}", "\n\n", t)
+        return t.strip()
+    except Exception:  # noqa: BLE001 — a cleaner is never worth a 500
+        return text
+
+
 async def _engine_synth(
     session: AsyncSession, text: str, voice: str, model: str
 ) -> tuple[bytes, str]:
@@ -224,6 +270,11 @@ async def synthesize(
     text = (body.text or "").strip()
     if not text:
         raise HTTPException(status_code=422, detail="empty text")
+    # Speak prose, not markup: strip markdown so `# Heading` isn't read as
+    # "hash heading" and code fences don't drone. Cap AFTER stripping.
+    text = _strip_markdown(text)
+    if not text:
+        raise HTTPException(status_code=422, detail="nothing left to speak")
     if len(text) > MAX_TTS_CHARS:
         raise HTTPException(
             status_code=413,

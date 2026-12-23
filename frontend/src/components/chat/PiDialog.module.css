@@ -1,20 +1,29 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(20, 16, 12, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: 90;
+  padding: 24px;
+  animation: piFade 120ms ease;
+}
+
+@keyframes piFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .box {
-  background: var(--color-bg, #1a222c);
-  border: 1px solid var(--color-border, #2e3a48);
+  background: var(--color-panel, #faf6ee);
+  color: var(--color-text, #23201c);
+  border: 1px solid var(--color-border, #e4ddd0);
   border-radius: 10px;
   padding: 20px 24px;
   max-width: 420px;
   width: calc(100% - 48px);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
 }
 
 .title {
@@ -42,12 +51,19 @@
 
 .input,
 .textarea {
-  background: var(--color-bg-inset, #10161d);
-  color: inherit;
-  border: 1px solid var(--color-border, #2e3a48);
+  background: #fffdf7;
+  color: var(--color-text, #23201c);
+  border: 1px solid var(--color-border, #e4ddd0);
   border-radius: 6px;
   padding: 8px;
   font: inherit;
+}
+
+.input:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--color-accent, #9a6b3f);
+  box-shadow: 0 0 0 3px var(--color-accent-soft, rgba(154, 107, 63, 0.12));
 }
 
 .fieldRow {
@@ -59,7 +75,7 @@
 }
 
 .fieldLabel {
-  color: var(--text-secondary, #9aa);
+  color: var(--color-text-dim, #8a8378);
   font-weight: 600;
   font-size: 0.75rem;
   text-transform: uppercase;

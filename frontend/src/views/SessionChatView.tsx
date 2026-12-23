@@ -758,6 +758,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         )}
         {state === 'ready' && (
           <>
+            <div className={styles.scrollRegion}>
             {prevCursor !== null && (
               <div className={styles.loadMore}>
                 <Button variant="ghost" size="sm" onClick={loadOlder} disabled={prepending}>
@@ -845,6 +846,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 onOpenLedger={() => chrome.setDockOpen(true)}
               />
             )}
+            </div>
             <div className={styles.composerArea}>
               <div className={styles.voiceRow}>
                 <span className={styles.hostLabel}>Read aloud</span>

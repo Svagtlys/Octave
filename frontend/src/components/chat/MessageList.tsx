@@ -7,6 +7,26 @@ import { Badge } from '../ui';
 import FileLightbox from './FileLightbox';
 import styles from './MessageList.module.css';
 
+/* Outline action icons (currentColor stroke — read-aloud is an outline,
+   not an emoji). */
+function SpeakIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 9v6h4l5 4V5L8 9H4z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <path d="M16.5 8.5a4.5 4.5 0 0 1 0 7M19 6a8 8 0 0 1 0 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+
 /** Agent prose is markdown (issue: chat md display); links leave the
  *  app in a new tab, everything else is react-markdown's safe default
  *  (raw HTML is escaped, no rehype-raw). */
@@ -176,30 +196,34 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
               .join(' ')}
             data-seq={message.seq}
           >
-            {onPin && message.content && (
-              <button
-                type="button"
-                className={styles.pinAct}
-                title="Pin to margin"
-                aria-label={`Pin this ${isAgent ? 'response' : 'message'} to the margin`}
-                onClick={() => onPin(message)}
-              >
-                ✎ pin
-              </button>
-            )}
-            {onSpeak && isAgent && message.content && (
-              <button
-                type="button"
-                className={[styles.pinAct, speakingKey === String(message.seq) ? styles.speaking : '']
-                  .filter(Boolean)
-                  .join(' ')}
-                title={speakingKey === String(message.seq) ? 'Stop reading' : 'Read aloud'}
-                aria-label={speakingKey === String(message.seq) ? 'Stop reading' : 'Read aloud'}
-                onClick={() => onSpeak(String(message.seq), message.content ?? '')}
-              >
-                {speakingKey === String(message.seq) ? '⏹' : '🔊'}
-              </button>
-            )}
+            {(onPin && message.content) || (onSpeak && isAgent && message.content) ? (
+              <div className={styles.actions}>
+                {onPin && message.content && (
+                  <button
+                    type="button"
+                    className={styles.actBtn}
+                    title="Pin to margin"
+                    aria-label={`Pin this ${isAgent ? 'response' : 'message'} to the margin`}
+                    onClick={() => onPin(message)}
+                  >
+                    ✎ pin
+                  </button>
+                )}
+                {onSpeak && isAgent && message.content && (
+                  <button
+                    type="button"
+                    className={[styles.actBtn, styles.actIcon, speakingKey === String(message.seq) ? styles.speaking : '']
+                      .filter(Boolean)
+                      .join(' ')}
+                    title={speakingKey === String(message.seq) ? 'Stop reading' : 'Read aloud'}
+                    aria-label={speakingKey === String(message.seq) ? 'Stop reading' : 'Read aloud'}
+                    onClick={() => onSpeak(String(message.seq), message.content ?? '')}
+                  >
+                    {speakingKey === String(message.seq) ? <StopIcon /> : <SpeakIcon />}
+                  </button>
+                )}
+              </div>
+            ) : null}
             <span
               className={[styles.avatar, isAgent ? styles.avatarAgent : styles.avatarUser].join(
                 ' '
@@ -299,7 +323,7 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
             {streaming.text ? (
               <Md text={streaming.text} />
             ) : (
-              <span className={styles.thinkingHint}>thinking…</span>
+              !streaming.thinking && <span className={styles.thinkingHint}>thinking…</span>
             )}
           </div>
         </li>

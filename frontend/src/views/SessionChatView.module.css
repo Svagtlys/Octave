@@ -7,6 +7,11 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  /* Fixed shell height (zoom-safe). Makes the transcript scroll *inside*
+     the column, so the page header can't scroll away — html{zoom} breaks
+     position:sticky under window-scroll, so we own the scroll here. */
+  height: calc(100dvh / var(--ui-zoom, 1));
+  box-sizing: border-box;
 }
 
 .chatColumn {
@@ -14,6 +19,8 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
   padding: 0 22px 0;
   /* S3 no-reflow measure: when focus widens the paper, the text block
      holds its comfortable width and centers inside it. In the normal
@@ -24,6 +31,7 @@
 
 /* ---- page header ---- */
 .pageHeader {
+  flex: 0 0 auto;
   padding-top: 14px;
   border-bottom: 1px solid var(--color-border);
   padding-bottom: 10px;
@@ -32,6 +40,16 @@
   top: 0;
   background: var(--color-panel);
   z-index: 10;
+}
+
+/* Scrollable transcript body between the pinned header and the pinned
+   composer. flex:1 + min-height:0 + overflow gives it a bounded height
+   that scrolls, independent of the window. */
+.scrollRegion {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .crumbsBack {
@@ -166,12 +184,12 @@
 
 /* ---- composer ---- */
 .composerArea {
-  position: sticky;
-  bottom: 0;
+  flex: 0 0 auto;
+  position: relative;
   background: var(--color-panel);
   border-top: 1px solid var(--color-border);
   padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
-  margin-top: auto;
+  margin-top: 0;
 }
 
 .composerRow {

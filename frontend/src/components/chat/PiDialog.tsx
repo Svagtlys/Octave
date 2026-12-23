@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '../ui';
 import type { FormField, PendingDialog } from '../../lib/chat/piTranscript';
 import styles from './PiDialog.module.css';
@@ -109,15 +110,23 @@ export interface PiDialogProps {
  */
 export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
   const [text, setText] = useState('');
-  if (!dialog) return null;
+  // Instant local close: pi unblocks on the answer, but the server's
+  // dialog-clear frame lands a beat later — hide now, don't wait on it.
+  const [dismissedId, setDismissedId] = useState<string | null>(null);
+  if (!dialog || dismissedId === dialog.id) return null;
   const title = dialog.title || 'The assistant is asking';
 
-  const close = () => {
+  // Send an answer AND mark this dialog dismissed so the box vanishes
+  // immediately (the parent swaps the dialog out when the ack returns).
+  const send = (answer: { confirmed?: boolean; value?: string; cancelled?: true }) => {
+    setDismissedId(dialog.id);
     setText('');
-    onAnswer({ cancelled: true });
+    onAnswer(answer);
   };
 
-  return (
+  const close = () => send({ cancelled: true });
+
+  return createPortal(
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label={title}>
       <div className={styles.box}>
         <h3 className={styles.title}>{title}</h3>
@@ -128,10 +137,10 @@ export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
             <Button variant="secondary" size="sm" onClick={close}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => onAnswer({ confirmed: false })}>
+            <Button size="sm" onClick={() => send({ confirmed: false })}>
               No
             </Button>
-            <Button size="sm" onClick={() => onAnswer({ confirmed: true })}>
+            <Button size="sm" onClick={() => send({ confirmed: true })}>
               Yes
             </Button>
           </div>
@@ -143,7 +152,7 @@ export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
               Cancel
             </Button>
             {(dialog.options ?? []).map((opt) => (
-              <Button key={opt} size="sm" onClick={() => onAnswer({ value: opt })}>
+              <Button key={opt} size="sm" onClick={() => send({ value: opt })}>
                 {opt}
               </Button>
             ))}
@@ -151,7 +160,7 @@ export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
         )}
 
         {dialog.method === 'form' && dialog.form && (
-          <OctaveForm dialog={dialog} onAnswer={(value) => onAnswer({ value })} onCancel={close} />
+          <OctaveForm dialog={dialog} onAnswer={(value) => send({ value })} onCancel={close} />
         )}
 
         {(dialog.method === 'input' || dialog.method === 'editor') && (
@@ -162,7 +171,7 @@ export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
                 autoFocus
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && text && onAnswer({ value: text })}
+                onKeyDown={(e) => e.key === 'Enter' && text && send({ value: text })}
               />
             ) : (
               <textarea
@@ -177,13 +186,14 @@ export function PiDialog({ dialog, onAnswer }: PiDialogProps) {
               <Button variant="secondary" size="sm" onClick={close}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={!text} onClick={() => onAnswer({ value: text })}>
+              <Button size="sm" disabled={!text} onClick={() => send({ value: text })}>
                 Send
               </Button>
             </div>
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

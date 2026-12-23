@@ -123,11 +123,19 @@
 
 /* D5: hover "pin to margin" affordance */
 .row { position: relative; }
-.pinAct {
+.actions {
   position: absolute;
   top: 4px;
-  right: 4px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   opacity: 0;
+  transition: opacity 120ms ease;
+  z-index: 2;
+}
+
+.actBtn {
   border: 1px solid var(--color-border);
   background: #fffdf7;
   border-radius: 3px;
@@ -136,10 +144,23 @@
   color: var(--color-accent);
   cursor: pointer;
   padding: 2px 7px;
-  z-index: 2;
+  display: inline-flex;
+  align-items: center;
 }
-.row:hover .pinAct,
-.pinAct:focus-visible { opacity: 1; }
+
+.actIcon {
+  padding: 3px 6px;
+  line-height: 0;
+}
+
+.actBtn:hover {
+  background: var(--color-accent-soft);
+}
+
+.row:hover .actions,
+.actions:focus-within {
+  opacity: 1;
+}
 
 /* margin-pin jump target: a brief ember glow while the reader orients */
 .rowTarget {

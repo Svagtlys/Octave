@@ -38,3 +38,10 @@ export async function moveSticky(
 export async function dismissSticky(id: string): Promise<void> {
   await deleteRequest<void>(`/api/stickies/${encodeURIComponent(id)}`);
 }
+
+
+/** Cross-component invalidation: the docked SideRail and the floating
+ * StickiesLayer both render the same rows; whoever mutates announces. */
+export function announceStickiesChanged(): void {
+  window.dispatchEvent(new Event('octave:stickies-changed'));
+}

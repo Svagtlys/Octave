@@ -14,6 +14,7 @@ vi.mock('../../src/lib/api/stickies', () => ({
   fetchStickies: vi.fn(),
   createSticky: vi.fn(),
   moveSticky: vi.fn(),
+  announceStickiesChanged: vi.fn(),
   dismissSticky: vi.fn(),
 }));
 

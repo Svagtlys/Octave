@@ -59,7 +59,9 @@
 .addBox {
   position: fixed;
   right: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  /* stacked above the focus chip (bottom-right anchor) — they used to
+     sit dead-on each other */
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   z-index: 61;
 }
 

@@ -17,6 +17,7 @@ import {
   fetchStickies,
   moveSticky,
   type Sticky,
+  announceStickiesChanged,
 } from '../../lib/api/stickies';
 import styles from './StickiesLayer.module.css';
 
@@ -58,7 +59,9 @@ export default function StickiesLayer() {
 
   const handleDismiss = useCallback((id: string) => {
     apply(stickiesRef.current.filter((s) => s.id !== id));
-    void dismissSticky(id).catch(() => undefined);
+    void dismissSticky(id)
+      .then(announceStickiesChanged)
+      .catch(() => undefined);
   }, [apply]);
 
   const handleDragEnd = useCallback((id: string, x: number, y: number) => {
@@ -76,6 +79,7 @@ export default function StickiesLayer() {
     setDraft('');
     try {
       const created = await createSticky(text, 'You');
+      announceStickiesChanged();
       apply([...stickiesRef.current, { ...created, x: 14, y: 112 }]);
     } catch {
       /* keep the draft so the note isn't lost */

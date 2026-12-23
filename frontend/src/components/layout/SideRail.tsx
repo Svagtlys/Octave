@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { XIcon } from '../ui/icons';import { useNavigate } from '@tanstack/react-router';
 import { useConversations } from '../../lib/api/useConversations';
-import { dismissSticky, fetchStickies, type Sticky } from '../../lib/api/stickies';
+import {
+  announceStickiesChanged,
+  dismissSticky,
+  fetchStickies,
+  type Sticky,
+} from '../../lib/api/stickies';
 import styles from './SideRail.module.css';
 
 /**
@@ -16,7 +21,12 @@ export default function SideRail() {
   const pinnedPages = conversations.sessions.filter((c) => c.pinned);
 
   useEffect(() => {
-    fetchStickies().then((all) => setStickies(all.slice(0, 8))).catch(() => setStickies([]));
+    const load = () =>
+      fetchStickies().then((all) => setStickies(all.slice(0, 8))).catch(() => setStickies([]));
+    void load();
+    // live refresh: a note created (or dismissed) anywhere re-lands here
+    window.addEventListener('octave:stickies-changed', load);
+    return () => window.removeEventListener('octave:stickies-changed', load);
   }, []);
 
   return (
@@ -51,7 +61,9 @@ export default function SideRail() {
             aria-label="Dismiss note"
             onClick={() => {
               setStickies((prev) => prev.filter((x) => x.id !== s.id));
-              void dismissSticky(s.id).catch(() => undefined);
+              void dismissSticky(s.id)
+                .then(announceStickiesChanged)
+                .catch(() => undefined);
             }}
           >
             <XIcon />

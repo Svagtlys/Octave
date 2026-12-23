@@ -391,9 +391,9 @@ the API. Backend + hook are already real: `DELETE /api/sessions/{id}`
 and `deleteSession()` in `lib/api/useConversations`. What's missing is
 the *surface* and the danger handling:
 
-- [ ] ToC + notebook row affordance: hover/⋯ menu item "Delete page"
-      (match the rename pencil's quiet-hover pattern; keyboard
-      reachable).
+- [x] **ToC + notebook row affordance (shipped 2027-01-06):** the row's ⋯
+      menu gains "🗑 delete" (ToC) and a hover 🗑 (notebook rows,
+      role=button spans); notebook ToC too.
 - [ ] Confirmation UX: this is a HARD delete (transcript, margin
       notes, ledger references) — a typed-name confirm is too heavy
       for routine tidying, so: inline "Delete? yes / no" swap on the

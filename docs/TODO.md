@@ -229,12 +229,17 @@ to touch — with the user always holding veto.
       Engine probe: Lemonade has the WHOLE whisper family + Moonshine +
       Kokoro/moss TTS registered (`models?show_all=true`) — no sidecar
       needed. Default `Whisper-Small`, `OCTAVE_SPEECH_MODEL` to change.
-- [ ] **Text-to-speech output** — a `🔊 read aloud` action per assistant
-      message + a global auto-read toggle (Off / last message / all). Stream
-      sentence chunks so voice starts before the reply finishes. Same engine
-      seam (TTS slot); Kokoro-class recipe expected on Lemonade — verify
-      what's loadable without evicting the resident big model. Voice is a
-      per-user preference (user row), not global.
+- [ ] **Text-to-speech output** (core shipped 2026-12-23) — `🔊 read aloud`
+      per assistant message (⏹ while speaking, one clip at a time) + auto-read
+      toggle (Off / last message) + voice picker, all persisted (localStorage
+      for now). `POST /api/speech/synthesize` proxies the engine's
+      `/audio/speech` (OpenAI-compat) → mp3 blob; `GET /api/speech/voices`
+      feeds the picker. **Verified kokoro-v1 (`mikkoph/kokoro-onnx`) loads in
+      its own Lemonade slot beside a resident 262k big model and speaks —
+      evicts nothing**; live-confirmed on prod (78 KB 24 kHz mp3). Remaining:
+      sentence-chunk streaming (voice starts before the reply finishes);
+      "all" auto-read mode; per-user voice pref on the user row (vs browser
+      localStorage) so it follows the account across devices.
 
 ## Remote providers (Anthropic / OpenAI)
 
@@ -511,9 +516,9 @@ changes what it costs.
   - STT: reuse the composer's 16k WAV → `/api/speech/transcribe` seam;
     needs a *continuous* capture mode (VAD or hold-to-talk v1) instead of
     click-per-utterance.
-  - TTS: the Voice I/O section's pending TTS bullet is a hard prerequisite
-    (Kokoro slot probe on Lemonade — must coexist with the resident big
-    model, same ctx-cap discipline as scout/planner recipes).
+  - TTS: **unblocked 2026-12-23** — the read-aloud rung shipped and kokoro-v1
+    is verified to coexist with a resident big model (no eviction). The
+    synthesis endpoint + player are reusable as the voice-out half here.
   - Router v1: title/summary embedding match (recall infra exists) + LLM
     pick-or-create fallback; every routed answer names its page ("sent to
     'P45 paperwork'") so misroutes are audible and fixable.

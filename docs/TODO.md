@@ -509,10 +509,15 @@ changes what it costs.
       → **contract pass** (LLM refines the utterance into a prompt against
       that page's context, asking one clarifying question out loud when
       confidence is low — max ~2 rounds, then commit) → send into the
-      session → await settled → **speak the reply**. Mood-tagged voice is
-      the bonus: the answering agent emits a trailing `[mood: calm|happy|
-      concerned|excited]` tag (system-prompt addition), TTS maps mood →
-      rate/pitch/energy presets, tag stripped before display.
+      session → await settled → **speak the reply**. Mood tagging lives on
+      the HUMAN INPUT, not the LLM output: the STT pass also reads the
+      caller's emotional tone (from the audio, or the transcript's phrasing
+      as a fallback) and tags their message `[mood: calm|happy|frustrated|
+      urgent|sad|excited]`. That tag is injected as CONTEXT on the user row
+      so the agent can meet the moment (a frustrated user gets a tighter,
+      no-preamble answer), and it can steer the read-aloud prosody (mood →
+      rate/pitch presets). The tag is metadata: never shown as raw text in
+      the transcript.
   - STT: reuse the composer's 16k WAV → `/api/speech/transcribe` seam;
     needs a *continuous* capture mode (VAD or hold-to-talk v1) instead of
     click-per-utterance.

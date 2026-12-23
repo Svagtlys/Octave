@@ -483,7 +483,9 @@ async def test_record_user_message_persists_and_survives_unknown_user(make_runti
 
     async with factory() as db:
         rows = (await db.execute(select(Event.kind, Event.payload))).all()
-    assert rows == [("user_message", {"content": "mid-thinking steer"})]
+    assert rows == [
+        ("user_message", {"content": "mid-thinking steer", "attachments": None})
+    ]
 
 
 # ---- per-agent model binding (the "small tag loaded 3.8 Chat" bug) ----

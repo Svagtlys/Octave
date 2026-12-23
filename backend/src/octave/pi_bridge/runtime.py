@@ -904,7 +904,11 @@ class PiRuntime:
                 )
 
     async def record_user_message(
-        self, session_id: str, user_id: str, text: str
+        self,
+        session_id: str,
+        user_id: str,
+        text: str,
+        attachments: list[dict] | None = None,
     ) -> None:
         """Durable user row at send time — including mid-run steers. A
         missing participant identity must not cost the message."""
@@ -915,10 +919,13 @@ class PiRuntime:
                 author = participant.id if participant is not None else None
         except Exception:  # noqa: BLE001
             log.warning("user participant lookup failed for %s", user_id)
+        payload: dict = {"content": text}
+        if attachments:
+            payload["attachments"] = attachments
         self.transcript.enqueue(
             session_id,
             EventKind.USER_MESSAGE,
-            {"content": text},
+            payload,
             author_participant_id=author,
         )
 

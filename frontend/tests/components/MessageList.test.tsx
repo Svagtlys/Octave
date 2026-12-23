@@ -31,6 +31,25 @@ function toolResult(seq: number, callId: string, isError = false): TranscriptMes
 }
 
 describe('MessageList', () => {
+
+  it('renders ledger attachment history inline (image thumbnails + doc chips)', () => {
+    render(
+      <MessageList
+        messages={[
+          msg({
+            attachments: [
+              { id: 'f1', filename: 'mood.png', mime: 'image/png', kind: 'image' },
+              { id: 'f2', filename: 'lease.pdf', mime: 'application/pdf', kind: 'doc' },
+            ],
+          }),
+        ]}
+      />
+    );
+    const img = screen.getByAltText('mood.png') as HTMLImageElement;
+    expect(img.src).toContain('/api/files/f1');
+    // emoji + name are sibling text nodes — match the chip by its title
+    expect(screen.getByTitle('lease.pdf')).toBeTruthy();
+  });
   it('renders author, content and role badge for user and agent messages', () => {
     render(
       <MessageList

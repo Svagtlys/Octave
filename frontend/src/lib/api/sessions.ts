@@ -5,6 +5,13 @@
 // `prev_cursor` (null = no older messages remain).
 import { deleteRequest, get, patch, post, put } from './client';
 
+export interface LedgerAttachment {
+  id: string;
+  filename: string;
+  mime: string;
+  kind: 'image' | 'doc';
+}
+
 export interface TranscriptMessage {
   seq: number;
   kind: string;
@@ -23,9 +30,12 @@ export interface TranscriptMessage {
   arguments?: string | null;
   is_error?: boolean | null;
   /** Client-side optimistic image previews (data URLs). Live-only: the
-   *  pi session file keeps the real bytes; ingest replay carries text only
-   *  until TODO (docs/TODO.md, image history). */
+   *  pi session file keeps the real bytes; reload rows carry
+   *  ``attachments`` instead (ledger mirrors). */
   images?: string[];
+  /** Ledger mirrors recorded at send (image/PDF history): stable file ids
+   *  — thumbnails + lightbox straight from the file route. */
+  attachments?: LedgerAttachment[] | null;
 }
 
 export interface TranscriptPage {

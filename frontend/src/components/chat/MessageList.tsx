@@ -1,5 +1,8 @@
-import type { TranscriptMessage } from '../../lib/api/sessions';
+import { useState } from 'react';
+import type { LedgerAttachment, TranscriptMessage } from '../../lib/api/sessions';
+import { fileUrl } from '../../lib/api/files';
 import { Badge } from '../ui';
+import FileLightbox from './FileLightbox';
 import styles from './MessageList.module.css';
 
 export interface MessageListProps {
@@ -55,6 +58,7 @@ function initials(author: string | null): string {
  * crashing — the endpoint is the filter authority.
  */
 export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: MessageListProps) {
+  const [viewing, setViewing] = useState<LedgerAttachment | null>(null);
   if (messages.length === 0) {
     return (
       <p className={styles.empty} role="status">
@@ -179,6 +183,25 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: Messag
                 {message.content ?? (
                   <span className={styles.corrupt}>[unavailable message content]</span>
                 )}
+                {message.attachments && message.attachments.length > 0 && (
+                  <span className={styles.imageRow}>
+                    {message.attachments.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className={a.kind === 'image' ? styles.attachThumb : styles.attachDoc}
+                        title={a.filename}
+                        onClick={() => a.id && setViewing(a)}
+                      >
+                        {a.kind === 'image' ? (
+                          <img src={fileUrl(a.id)} alt={a.filename} loading="lazy" />
+                        ) : (
+                          <span>📄 {a.filename}</span>
+                        )}
+                      </button>
+                    ))}
+                  </span>
+                )}
                 {message.images && message.images.length > 0 && (
                   <span className={styles.imageRow}>
                     {message.images.map((src, i) => (
@@ -199,6 +222,7 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: Messag
           </li>
         );
       })}
+      {viewing && <FileLightbox file={viewing} onClose={() => setViewing(null)} />}
     </ol>
   );
 }

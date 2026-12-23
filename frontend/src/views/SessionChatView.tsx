@@ -516,6 +516,17 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
             content: text,
             timestamp: new Date().toISOString(),
             images: images.length > 0 ? images.map((img) => img.previewUrl) : undefined,
+            // optimistic doc chips (no ledger id yet — the click arms once
+            // the row reloads with its mirror)
+            attachments:
+              docs.length > 0
+                ? docs.map((d) => ({
+                    id: '',
+                    filename: d.name,
+                    mime: d.mimeType,
+                    kind: 'doc' as const,
+                  }))
+                : undefined,
           },
         ]);
       }

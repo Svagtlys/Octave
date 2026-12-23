@@ -87,6 +87,9 @@ class TranscriptMessageResponse(BaseModel):
     arguments: str | None = None
     is_error: bool | None = None
     """Tool card fields (issue #113); set on tool_call/tool_result rows only."""
+    attachments: list[dict] | None = None
+    """Ledger attachments mirrored at send (image/PDF history inline in
+    the transcript); None when the message had none."""
 
 
 class TranscriptListResponse(BaseModel):
@@ -660,6 +663,7 @@ def _to_message_response(row: TranscriptMessageRow) -> TranscriptMessageResponse
         exposed_tool=row.exposed_tool,
         arguments=row.arguments,
         is_error=row.is_error,
+        attachments=row.attachments,
     )
 
 

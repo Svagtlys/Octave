@@ -178,8 +178,8 @@ async def _mirror_chat_images(
     """Copy inbound chat images into the page ledger (session_files).
 
     Best-effort by design: a ledger hiccup must never sink the user's
-    prompt. Transcript ingest stays text-only; this is the only place
-    the bytes survive a reload."""
+    prompt. Returns ledger metadata (id/filename/mime/kind) for the
+    messages-row payload — empty list on any failure."""
     import base64
     import logging
 
@@ -197,6 +197,7 @@ async def _mirror_chat_images(
                 url = str(probe.get_bind().url)
             root = resolve_files_root(url)
             app_state.files_root = root  # cheap one-shot cache
+        metas: list[dict] = []
         async with factory() as db:
             store = SessionFileStore(db)
             for i, img in enumerate(images):
@@ -211,7 +212,7 @@ async def _mirror_chat_images(
                     "image/webp": ".webp",
                     "image/gif": ".gif",
                 }.get(mime, ".jpg")
-                await store.add(
+                row = await store.add(
                     session_id=session_id,
                     user_id=user_id,
                     data=data,
@@ -220,16 +221,27 @@ async def _mirror_chat_images(
                     source="chat",
                     files_root=root,
                 )
+                metas.append(
+                    {
+                        "id": row.id,
+                        "filename": row.filename,
+                        "mime": mime,
+                        "kind": "image",
+                    }
+                )
             await db.commit()
+        return metas
     except Exception:  # noqa: BLE001 — ledger is never fatal
         log.warning("chat image ledger failed for %s", session_id, exc_info=True)
+        return []
 
 
 async def _mirror_chat_docs(
     app_state: object, session_id: str, user_id: str, docs: list[dict]
 ) -> None:
     """Copy inbound chat PDFs into the page ledger (bytes kept, viewer-
-    downloadable). Best-effort, same posture as _mirror_chat_images."""
+    downloadable). Best-effort; returns ledger metadata for the messages
+    row, same posture as _mirror_chat_images."""
     import base64
     import logging
 
@@ -245,13 +257,14 @@ async def _mirror_chat_docs(
             async with factory() as probe:
                 root = resolve_files_root(str(probe.get_bind().url))
             app_state.files_root = root
+        metas: list[dict] = []
         async with factory() as db:
             store = SessionFileStore(db)
             for i, doc in enumerate(docs):
                 data = base64.b64decode(doc["data"])
                 if not data:
                     continue
-                await store.add(
+                row = await store.add(
                     session_id=session_id,
                     user_id=user_id,
                     data=data,
@@ -260,9 +273,19 @@ async def _mirror_chat_docs(
                     source="chat",
                     files_root=root,
                 )
+                metas.append(
+                    {
+                        "id": row.id,
+                        "filename": row.filename,
+                        "mime": "application/pdf",
+                        "kind": "doc",
+                    }
+                )
             await db.commit()
+        return metas
     except Exception:  # noqa: BLE001 — ledger is never fatal
         log.warning("chat doc ledger failed for %s", session_id, exc_info=True)
+        return []
 
 
 @router.websocket("/ws")
@@ -315,8 +338,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         json.dumps({"type": "error", "error": str(exc)})
                     )
                     continue
+                attachment_metas: list[dict] = []
                 if images:
-                    await _mirror_chat_images(
+                    attachment_metas += await _mirror_chat_images(
                         websocket.app.state, session_id, user_id, images
                     )
                 try:
@@ -327,7 +351,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     )
                     continue
                 if docs:
-                    await _mirror_chat_docs(
+                    attachment_metas += await _mirror_chat_docs(
                         websocket.app.state, session_id, user_id, docs
                     )
                 if runtime is None:
@@ -367,7 +391,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         # Durable transcript row for what the user typed —
                         # accepted OR queued (a steer is still a message).
                         del disposition  # (record regardless of disposition)
-                        await runtime.record_user_message(session_id, user_id, content)
+                        await runtime.record_user_message(
+                            session_id, user_id, content, attachments=attachment_metas or None
+                        )
                 continue
             if message.get("type") in _PI_COMMANDS or message.get("type") in (
                 "pi_set_model",

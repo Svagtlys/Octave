@@ -443,6 +443,37 @@ async def test_messages_returns_transcript_with_labels(app_and_factory) -> None:
     assert body["next_cursor"] is None
 
 
+async def test_messages_user_row_carries_ledger_attachments(app_and_factory) -> None:
+    """Image/PDF history: a user_message whose send mirrored ledger files
+    serves their metadata inline; untouched rows carry attachments=None."""
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        me = (await client.get("/api/auth/me")).json()
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        alice = await _participant_id(factory, me["id"])
+    atts = [{"id": "f1", "filename": "mood.png", "mime": "image/png", "kind": "image"}]
+    async with factory() as session:
+        await EventStore(session).append(
+            session_id,
+            EventKind.USER_MESSAGE,
+            author_participant_id=alice,
+            payload={"content": "look", "attachments": atts},
+        )
+        await EventStore(session).append(
+            session_id,
+            EventKind.ASSISTANT_MESSAGE,
+            author_participant_id=alice,
+            payload={"content": "nice"},
+        )
+        await session.commit()
+    async with await _client(app) as client:
+        await _bootstrap_login(client)
+        body = (await client.get(f"/api/sessions/{session_id}/messages")).json()
+    assert body["items"][0]["attachments"] == atts
+    assert body["items"][1]["attachments"] is None
+
+
 async def test_messages_author_falls_back_to_session_agent(app_and_factory) -> None:
     """Assistant rows written without an author participant (the live
     persist path never attached one) render the session's agent name.

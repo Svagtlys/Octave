@@ -100,6 +100,9 @@ class TranscriptMessageRow:
     """Raw JSON arguments string on tool_call rows."""
     is_error: bool | None = None
     """MCP-level failure flag on tool_result rows."""
+    attachments: list[dict] | None = None
+    """Ledger-backed attachments (id/filename/mime/kind) on user_message
+    rows whose send mirrored images or PDFs; None elsewhere."""
 
 
 def _to_transcript_row(row: Any) -> TranscriptMessageRow:
@@ -129,6 +132,11 @@ def _to_transcript_row(row: Any) -> TranscriptMessageRow:
         content=payload.get("content") if isinstance(raw, dict) else None,
         created_at=row.created_at,
         thinking=payload.get("thinking"),
+        attachments=(
+            payload["attachments"]
+            if isinstance(raw, dict) and isinstance(payload.get("attachments"), list)
+            else None
+        ),
     )
 
 

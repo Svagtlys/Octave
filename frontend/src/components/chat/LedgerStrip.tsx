@@ -1,5 +1,5 @@
 // The page ledger (docs/TODO.md "view context-ledger items"): every
-import { XIcon } from '../ui/icons';// image/PDF that lives behind this page — chat attachments mirrored at
+// image/PDF that lives behind this page — chat attachments mirrored at
 // send, plus explicit uploads. Thumbnails; click opens the lightbox
 // (browser-native PDF frame, image fit). The first rung of the ink
 // staircase: anything shown here will become drawable.
@@ -13,6 +13,7 @@ import {
   uploadSessionFile,
   type FileMeta,
 } from '../../lib/api/files';
+import FileLightbox from './FileLightbox';
 import styles from './LedgerStrip.module.css';
 
 function label(f: FileMeta): string {
@@ -123,38 +124,15 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
       )}
 
       {open && (
-        <div className={styles.lightbox} role="dialog" aria-label={open.filename} onClick={() => setOpen(null)}>
-          <div className={styles.frame} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.lbHead}>
-              <span>{open.filename}</span>
-              <span className={styles.lbActions}>
-                <a href={fileUrl(open.id)} download={open.filename} className={styles.dl}>
-                  save ↓
-                </a>{' '}
-                <button
-                  type="button"
-                  className={styles.del}
-                  title="Remove from the ledger"
-                  onClick={async () => {
-                    await deleteSessionFile(open.id);
-                    setOpen(null);
-                    load();
-                  }}
-                >
-                  remove
-                </button>{' '}
-                <button type="button" className={styles.close} onClick={() => setOpen(null)} aria-label="Close">
-                  <XIcon />
-                </button>
-              </span>
-            </div>
-            {open.mime.startsWith('image/') ? (
-              <img src={fileUrl(open.id)} alt={open.filename} className={styles.lbImage} />
-            ) : (
-              <iframe src={fileUrl(open.id)} title={open.filename} className={styles.lbPdf} />
-            )}
-          </div>
-        </div>
+        <FileLightbox
+          file={open}
+          onClose={() => setOpen(null)}
+          onRemove={async () => {
+            await deleteSessionFile(open.id);
+            setOpen(null);
+            load();
+          }}
+        />
       )}
     </div>
   );

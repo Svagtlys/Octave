@@ -195,10 +195,24 @@ class VectorHit:
     """vec0 ``distance`` under the cosine metric: 0 is identical, 2 is opposite."""
 
 
+class AttachmentMeta(BaseModel):
+    """Ledger file mirrored at send time (image or PDF). ``id`` is the
+    ``session_files`` row id — the frontend renders through the file
+    route, so these stay tiny pointers, never blobs."""
+
+    id: str
+    filename: str
+    mime: str
+    kind: Literal["image", "doc"]
+
+
 class UserMessagePayload(BaseModel):
-    """Human input. ``content`` is the text as entered."""
+    """Human input. ``content`` is the text as entered; ``attachments``
+    records the ledger mirrors so a reopened transcript renders image
+    and PDF history inline (no DB round-trips per row)."""
 
     content: str
+    attachments: list[AttachmentMeta] | None = None
 
 
 class AssistantMessagePayload(BaseModel):

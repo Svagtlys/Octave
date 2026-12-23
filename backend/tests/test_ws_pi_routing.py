@@ -32,7 +32,7 @@ class FakeRuntime:
         else:
             await self._record("prompt", session_id, text)
 
-    async def record_user_message(self, session_id, user_id, text) -> None:
+    async def record_user_message(self, session_id, user_id, text, attachments=None) -> None:
         pass  # durable write — covered in test_pi_runtime
 
     async def steer(self, session_id, text):

@@ -111,3 +111,45 @@ class TestSpliceDocs:
 
     def test_text_comes_first(self):
         assert doc_bridge.splice_docs("hi", ["A"]) == "hi\n\nA"
+
+
+class TestPopplerPrimary:
+    def test_poppler_output_used_when_available(self, monkeypatch):
+        data = _pdf_with_text("POPPLER PRIMARY PATH")
+        out = doc_bridge.extract_pdf_text(data, "p.pdf")
+        assert "POPPLER PRIMARY PATH" in out
+
+    def test_fallback_to_pypdf_when_no_binary(self, monkeypatch):
+        import shutil
+
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        data = _pdf_with_text("PYPDF FALLBACK PATH")
+        out = doc_bridge.extract_pdf_text(data, "p.pdf")
+        assert "PYPDF FALLBACK PATH" in out
+
+    def test_field_lines_dump(self):
+        from types import SimpleNamespace
+
+        reader = SimpleNamespace(
+            get_fields=lambda: {
+                "name": {"/V": "WYATT"},
+                "empty": {"/V": None},
+                "plain": "MORGAN",
+            }
+        )
+        assert doc_bridge._field_lines(reader) == ["name: WYATT", "plain: MORGAN"]
+
+    def test_no_text_layer_note_survives_poppler(self, monkeypatch):
+        import shutil
+
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        from pypdf import PdfWriter
+
+        w = PdfWriter()
+        w.add_blank_page(width=100, height=100)
+        import io
+
+        buf = io.BytesIO()
+        w.write(buf)
+        out = doc_bridge.extract_pdf_text(buf.getvalue(), "scan.pdf")
+        assert "NO extractable text" in out

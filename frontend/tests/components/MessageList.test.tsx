@@ -32,6 +32,33 @@ function toolResult(seq: number, callId: string, isError = false): TranscriptMes
 
 describe('MessageList', () => {
 
+  it('renders agent prose as markdown (bold, lists, code)', () => {
+    render(
+      <MessageList
+        messages={[
+          msg({
+            kind: 'assistant_message',
+            author: 'Octave',
+            content: '**bold claim**\n\n- item one\n- item two\n\n`code`',
+          }),
+        ]}
+      />
+    );
+    const strong = screen.getByText('bold claim');
+    expect(strong.tagName).toBe('STRONG');
+    // the transcript row is itself an <li> — count only markdown items
+    expect(document.querySelectorAll('[class*=md] li')).toHaveLength(2);
+    expect((screen.getByText('code') as HTMLElement).tagName).toBe('CODE');
+  });
+
+  it('renders a live streaming agent row inside the transcript', () => {
+    render(<MessageList messages={[msg()]} streaming={{ text: 'partial a**nswer' }} />);
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live).toBeTruthy();
+    expect(live?.textContent).toContain('partial a');
+    expect(live?.textContent).toContain('Agent');
+  });
+
   it('renders ledger attachment history inline (image thumbnails + doc chips)', () => {
     render(
       <MessageList

@@ -118,6 +118,7 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
               ) : (
                 <span className={styles.pdfGlyph}>PDF</span>
               )}
+              <span className={styles.cap}>{f.filename}</span>
             </button>
           ))}
         </div>

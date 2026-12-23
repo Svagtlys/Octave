@@ -52,15 +52,65 @@ def sanitize_docs(raw: object) -> list[dict]:
     return out
 
 
+def _extract_with_poppler(data: bytes) -> str | None:
+    """`pdftotext -layout` — the gold standard: correct column order AND
+    AcroForm field values (pypdf silently skips form overlays, which made
+    filled forms answer half-right, half-template)."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    exe = shutil.which("pdftotext")
+    if exe is None:
+        return None
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as tmp:
+        tmp.write(data)
+        tmp.flush()
+        try:
+            out = subprocess.run(  # noqa: S603 — fixed argv, temp file
+                [exe, "-layout", "-enc", "UTF-8", tmp.name, "-"],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+    if out.returncode != 0:
+        return None
+    text = out.stdout.decode("utf-8", errors="replace").strip()
+    return text or None
+
+
+def _field_lines(reader: object) -> list[str]:
+    """``/V`` values of AcroForm fields as `name: value` lines — the
+    fallback path's answer to form-overlay data pypdf can't see in
+    page text (poppler handles these natively; this is the safety net)."""
+    fields = getattr(reader, "get_fields", lambda: None)() or {}
+    out = []
+    for name, value in fields.items():
+        raw = value.get("/V") if isinstance(value, dict) else value
+        if raw not in (None, ""):
+            out.append(f"{name}: {raw}")
+    return out
+
+
 def extract_pdf_text(data: bytes, filename: str) -> str:
-    """Best-effort text layer extraction. A PDF without a text layer
-    (scan) answers with an honest note instead of silence."""
+    """Best-effort text extraction. A PDF without a text layer (scan)
+    answers with an honest note instead of silence."""
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     try:
+        total = len(PdfReader(io.BytesIO(data)).pages)
+    except PdfReadError:
+        total = 0
+
+    poppler = _extract_with_poppler(data)
+    if poppler is not None:
+        return _wrap_extracted(filename, total, poppler)
+
+    try:
         reader = PdfReader(io.BytesIO(data))
-        total = len(reader.pages)
         pages = reader.pages[:MAX_DOC_PAGES]
         chunks = []
         for n, page in enumerate(pages, start=1):
@@ -70,6 +120,15 @@ def extract_pdf_text(data: bytes, filename: str) -> str:
                 txt = ""
             if txt:
                 chunks.append(f"--- page {n} ---\n{txt}")
+        # AcroForm values never appear in page content streams on
+        # generated forms — dump them explicitly so the model sees what
+        # the user sees.
+        try:
+            fv = _field_lines(reader)
+            if fv:
+                chunks.append("--- form fields ---\n" + "\n".join(fv))
+        except Exception:  # noqa: BLE001
+            pass
         body = "\n".join(chunks)
     except PdfReadError:
         return (
@@ -82,9 +141,11 @@ def extract_pdf_text(data: bytes, filename: str) -> str:
             "layer — likely a scan. The file is saved in the page ledger; "
             "ask the user for screenshots of the relevant pages if needed.]"
         )
+    return _wrap_extracted(filename, total, body)
+
+
+def _wrap_extracted(filename: str, total: int, body: str) -> str:
     clipped = ""
-    if total > MAX_DOC_PAGES:
-        clipped = f" …truncated at page {MAX_DOC_PAGES} of {total}"
     if len(body) > MAX_DOC_CHARS:
         body = body[:MAX_DOC_CHARS]
         clipped += " …text truncated"

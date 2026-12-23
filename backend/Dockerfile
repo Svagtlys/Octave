@@ -40,7 +40,7 @@ COPY --from=pi /usr/local/bin/node /usr/local/bin/node
 COPY --from=pi /opt/pi/ /usr/local/
 COPY --from=pi /opt/npm/ /app/npm/
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ripgrep ca-certificates libatomic1 \
+    && apt-get install -y --no-install-recommends ripgrep ca-certificates libatomic1 poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && pi --version  # build fails loudly if the harness is broken
 

@@ -1,9 +1,38 @@
 import { useState } from 'react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import type { LedgerAttachment, TranscriptMessage } from '../../lib/api/sessions';
 import { fileUrl } from '../../lib/api/files';
 import { Badge } from '../ui';
 import FileLightbox from './FileLightbox';
 import styles from './MessageList.module.css';
+
+/** Agent prose is markdown (issue: chat md display); links leave the
+ *  app in a new tab, everything else is react-markdown's safe default
+ *  (raw HTML is escaped, no rehype-raw). */
+function Md({ text }: { text: string }) {
+  return (
+    <div className={styles.md}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ children, ...rest }) => (
+            <a {...rest} target="_blank" rel="noreferrer">
+              {children}
+            </a>
+          ),
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  );
+}
+
+export interface StreamingState {
+  text: string;
+  thinking?: string;
+}
 
 export interface MessageListProps {
   messages: TranscriptMessage[];
@@ -13,6 +42,11 @@ export interface MessageListProps {
   targetSeq?: number | null;
   /** Tiny tool pill clicked → open the context dock ledger. */
   onOpenLedger?: () => void;
+  /** Live in-flight agent reply: renders as a proper agent row *inside*
+   *  the transcript (was a bare floating div that reflowed on finish). */
+  streaming?: StreamingState | null;
+  /** Author label for the streaming row (agent name; default Octave). */
+  streamingAuthor?: string | null;
 }
 
 /**
@@ -57,9 +91,9 @@ function initials(author: string | null): string {
  * anything unexpected degrades to the neutral (user) rendering rather than
  * crashing — the endpoint is the filter authority.
  */
-export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: MessageListProps) {
+export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streaming, streamingAuthor }: MessageListProps) {
   const [viewing, setViewing] = useState<LedgerAttachment | null>(null);
-  if (messages.length === 0) {
+  if (messages.length === 0 && !streaming) {
     return (
       <p className={styles.empty} role="status">
         No messages yet — the conversation will appear here.
@@ -180,9 +214,13 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: Messag
                     <div className={styles.thinkingContent}>{message.thinking}</div>
                   </details>
                 )}
-                {message.content ?? (
-                  <span className={styles.corrupt}>[unavailable message content]</span>
-                )}
+                {message.content
+                  ? isAgent
+                    ? <Md text={message.content} />
+                    : message.content
+                  : (
+                    <span className={styles.corrupt}>[unavailable message content]</span>
+                  )}
                 {message.attachments && message.attachments.length > 0 && (
                   <span className={styles.imageRow}>
                     {message.attachments.map((a) => (
@@ -222,6 +260,33 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger }: Messag
           </li>
         );
       })}
+      {streaming && (
+        <li className={[styles.row, styles.agentRow, styles.streamingRow].join(' ')} aria-live="polite">
+          <span className={[styles.avatar, styles.avatarAgent].join(' ')} aria-hidden="true">
+            {initials(streamingAuthor ?? 'Octave')}
+          </span>
+          <div className={styles.body}>
+            <div className={styles.header}>
+              <span className={styles.author}>{streamingAuthor ?? 'Octave'}</span>
+              <Badge tone="accent" className={styles.roleBadge}>
+                Agent
+              </Badge>
+              <span className={styles.typingDot} aria-label="generating" />
+            </div>
+            {streaming.thinking && !streaming.text && (
+              <details className={styles.thinkingBlock} open>
+                <summary>Thinking…</summary>
+                <div className={styles.thinkingContent}>{streaming.thinking}</div>
+              </details>
+            )}
+            {streaming.text ? (
+              <Md text={streaming.text} />
+            ) : (
+              <span className={styles.thinkingHint}>thinking…</span>
+            )}
+          </div>
+        </li>
+      )}
       {viewing && <FileLightbox file={viewing} onClose={() => setViewing(null)} />}
     </ol>
   );

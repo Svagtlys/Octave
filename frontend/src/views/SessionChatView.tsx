@@ -769,7 +769,27 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               </p>
             )}
                         <div ref={transcriptRef}>
-              <MessageList messages={messages} onPin={handlePinToMargin} targetSeq={jumpTarget} onOpenLedger={() => chrome.setDockOpen(true)} />
+              <MessageList
+                messages={messages}
+                onPin={handlePinToMargin}
+                targetSeq={jumpTarget}
+                onOpenLedger={() => chrome.setDockOpen(true)}
+                streaming={
+                  provisional.text || provisional.thinking || piTurn.text || piTurn.thinking
+                    ? {
+                        text: provisional.text || piTurn.text,
+                        thinking: provisional.thinking || piTurn.thinking,
+                      }
+                    : null
+                }
+                streamingAuthor={
+                  // label of the most recent committed agent row wins;
+                  // MessageList falls back to Octave on a cold page
+                  [...messages]
+                    .reverse()
+                    .find((m) => m.kind === 'assistant_message')?.author ?? null
+                }
+              />
             </div>
             {awaitingReply &&
               !provisional.thinking &&
@@ -780,20 +800,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 Agent is thinking…
               </p>
             )}
-            {(provisional.thinking || provisional.text || piTurn.thinking || piTurn.text) && (
-              <div className={styles.streaming} role="status" aria-live="polite">
-                {(provisional.thinking || piTurn.thinking) && (
-                  <details
-                    className={styles.thinkingBlock}
-                    open={!provisional.text && !piTurn.text}
-                  >
-                    <summary>Thinking…</summary>
-                    <div className={styles.thinkingContent}>{provisional.thinking || piTurn.thinking}</div>
-                  </details>
-                )}
-                <div className={styles.streamingText}>{provisional.text || piTurn.text}</div>
-              </div>
-            )}
+
             {(provisional.cards.length > 0 || piTurn.cards.length > 0) && (
               <ToolTrace
                 items={[

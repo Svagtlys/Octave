@@ -18,6 +18,10 @@
   width: 100%;
   /* % not dvh: the app shell sets html{zoom} — viewport units ignore
      that zoom and overflow the screen, hiding the close button. */
+  /* definite height: with only max-height the frame sized to content
+     and the iframe — an intrinsically 150px box — never got stretch
+     room ("viewer is 1/6 of the page") */
+  height: 92%;
   max-height: 92%;
   display: flex;
   flex-direction: column;

@@ -211,3 +211,8 @@
   50% { opacity: 1; }
 }
 .thinkingHint { font-style: italic; color: #8a8171; }
+
+.speaking {
+  color: #2f7d4f;
+  font-weight: 700;
+}

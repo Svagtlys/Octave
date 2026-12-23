@@ -47,6 +47,10 @@ export interface MessageListProps {
   streaming?: StreamingState | null;
   /** Author label for the streaming row (agent name; default Octave). */
   streamingAuthor?: string | null;
+  /** 🔊 read-aloud (assistant rows only). Absent = no button. */
+  onSpeak?: (key: string, content: string) => void;
+  /** Which row is currently speaking (shows a stop affordance). */
+  speakingKey?: string | null;
 }
 
 /**
@@ -91,7 +95,7 @@ function initials(author: string | null): string {
  * anything unexpected degrades to the neutral (user) rendering rather than
  * crashing — the endpoint is the filter authority.
  */
-export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streaming, streamingAuthor }: MessageListProps) {
+export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streaming, streamingAuthor, onSpeak, speakingKey }: MessageListProps) {
   const [viewing, setViewing] = useState<LedgerAttachment | null>(null);
   if (messages.length === 0 && !streaming) {
     return (
@@ -181,6 +185,19 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
                 onClick={() => onPin(message)}
               >
                 ✎ pin
+              </button>
+            )}
+            {onSpeak && isAgent && message.content && (
+              <button
+                type="button"
+                className={[styles.pinAct, speakingKey === String(message.seq) ? styles.speaking : '']
+                  .filter(Boolean)
+                  .join(' ')}
+                title={speakingKey === String(message.seq) ? 'Stop reading' : 'Read aloud'}
+                aria-label={speakingKey === String(message.seq) ? 'Stop reading' : 'Read aloud'}
+                onClick={() => onSpeak(String(message.seq), message.content ?? '')}
+              >
+                {speakingKey === String(message.seq) ? '⏹' : '🔊'}
               </button>
             )}
             <span

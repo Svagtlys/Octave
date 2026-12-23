@@ -17,7 +17,7 @@ from octave.routes.auth import router as auth_router
 from octave.routes.speech import router as speech_router
 
 
-async def _make_env(tmp_path: Path, transcriber=None):
+async def _make_env(tmp_path: Path, transcriber=None, synth=None):
     engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'speech.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -28,6 +28,8 @@ async def _make_env(tmp_path: Path, transcriber=None):
     app.state.auth_settings = AuthSettings(cookie_secure=False)
     if transcriber is not None:
         app.state.speech_transcriber = transcriber
+    if synth is not None:
+        app.state.speech_synth = synth
     add_error_handlers(app)
     app.include_router(auth_router, prefix="/api")
     app.include_router(speech_router, prefix="/api")
@@ -136,4 +138,77 @@ async def test_blank_audio_sentinel_is_stripped(tmp_path: Path) -> None:
     )
     assert r.status_code == 200, r.text
     assert r.json() == {"text": ""}
+    await client.aclose()
+
+
+# ---- text-to-speech ----
+
+
+async def test_synthesize_roundtrip(tmp_path: Path) -> None:
+    """Synthesize returns raw audio bytes with an audio content-type, the
+    default kokoro recipe and voice reaching the engine seam."""
+    seen: dict[str, str] = {}
+
+    async def fake(text: str, voice: str, model: str) -> tuple[bytes, str]:
+        seen.update(text=text, voice=voice, model=model)
+        return b"\xff\xf3fake-mp3", "audio/mpeg"
+
+    client = await _make_env(tmp_path, synth=fake)
+    r = await client.post("/api/speech/synthesize", json={"text": "Hello there"})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("audio/")
+    assert r.content == b"\xff\xf3fake-mp3"
+    assert seen["text"] == "Hello there"
+    assert seen["model"] == "kokoro-v1"  # documented default
+    assert seen["voice"] == "af_heart"
+    await client.aclose()
+
+
+async def test_synthesize_voice_and_model_override(tmp_path: Path) -> None:
+    captured: list[tuple[str, str]] = []
+
+    async def fake(text: str, voice: str, model: str) -> tuple[bytes, str]:
+        captured.append((voice, model))
+        return b"a", "audio/mpeg"
+
+    client = await _make_env(tmp_path, synth=fake)
+    r = await client.post(
+        "/api/speech/synthesize",
+        json={"text": "hi", "voice": "bm_daniel", "model": "kokoro-v1"},
+    )
+    assert r.status_code == 200
+    assert captured == [("bm_daniel", "kokoro-v1")]
+    await client.aclose()
+
+
+async def test_synthesize_rejects_empty_and_oversize(tmp_path: Path) -> None:
+    async def fake(text: str, voice: str, model: str) -> tuple[bytes, str]:
+        return b"a", "audio/mpeg"
+
+    client = await _make_env(tmp_path, synth=fake)
+    assert (await client.post("/api/speech/synthesize", json={"text": "   "})).status_code == 422
+    r = await client.post(
+        "/api/speech/synthesize", json={"text": "x" * 8001}
+    )
+    assert r.status_code == 413
+    await client.aclose()
+
+
+async def test_synthesize_requires_auth(tmp_path: Path) -> None:
+    client = await _make_env(tmp_path)
+    transport = ASGITransport(app=client._transport.app)  # type: ignore[attr-defined]
+    async with AsyncClient(transport=transport, base_url="http://test") as anon:
+        r = await anon.post("/api/speech/synthesize", json={"text": "hi"})
+        assert r.status_code == 401
+    await client.aclose()
+
+
+async def test_voices_endpoint_lists_curated_set(tmp_path: Path) -> None:
+    client = await _make_env(tmp_path)
+    r = await client.get("/api/speech/voices")
+    assert r.status_code == 200
+    body = r.json()
+    ids = [v["id"] for v in body["voices"]]
+    assert "af_heart" in ids
+    assert body["default_voice"] == "af_heart"
     await client.aclose()

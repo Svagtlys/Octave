@@ -27,6 +27,8 @@ import { ToolTrace } from '../components/chat/ToolTrace';
 import { PiDialog } from '../components/chat/PiDialog';
 import { CollabStyleModal } from '../components/notebook/CollabStyleModal';
 import { useConversations } from '../lib/api/useConversations';
+import { useReadAloud } from '../lib/useReadAloud';
+import { listVoices, type VoiceOption } from '../lib/api/speech';
 import { fetchNotebooks } from '../lib/api/notebooks';
 import { listAgents, type AgentDefinition } from '../lib/api/agents';
 import { setSessionAgent } from '../lib/api/sessions';
@@ -540,6 +542,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const navigate = useNavigate();
   const conversations = useConversations();
   const auth = useAuth();
+  const readAloud = useReadAloud();
   const summary = conversations.sessions.find((c) => c.id === sessionId);
   const saveTitle = useCallback(async () => {
     const next = (titleEdit ?? '').trim();
@@ -556,6 +559,26 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // summary is derived from the list query; ref keeps saveTitle stable
   const summaryRef = useRef(summary);
   summaryRef.current = summary;
+
+  // --- read aloud (kokoro TTS) ---
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
+  useEffect(() => {
+    listVoices()
+      .then((v) => setVoices(v.voices))
+      .catch(() => setVoices([])); // picker just stays empty; per-message play still works
+  }, []);
+
+  // auto-read the newest agent reply (Off / last message). Guarded by seq
+  // so a re-render never replays; 'all' is a deliberate later rung.
+  const lastAutoSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (readAloud.autoRead !== 'last') return;
+    const last = [...messages].reverse().find((m) => m.kind === 'assistant_message');
+    if (!last || !last.content) return;
+    if (lastAutoSeqRef.current === last.seq) return;
+    lastAutoSeqRef.current = last.seq;
+    void readAloud.speak(String(last.seq), last.content);
+  }, [messages, readAloud]);
 
 
   const [notebookNames, setNotebookNames] = useState<Record<string, string>>({});
@@ -768,7 +791,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 {piTurn.compactionNote}
               </p>
             )}
-                        <div ref={transcriptRef}>
+                                    <div ref={transcriptRef}>
               <MessageList
                 messages={messages}
                 onPin={handlePinToMargin}
@@ -789,6 +812,8 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                     .reverse()
                     .find((m) => m.kind === 'assistant_message')?.author ?? null
                 }
+                onSpeak={(key, content) => void readAloud.speak(key, content)}
+                speakingKey={readAloud.speakingKey}
               />
             </div>
             {awaitingReply &&
@@ -821,6 +846,34 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               />
             )}
             <div className={styles.composerArea}>
+              <div className={styles.voiceRow}>
+                <span className={styles.hostLabel}>Read aloud</span>
+                <button
+                  type="button"
+                  className={[styles.voiceChip, readAloud.autoRead === 'last' ? styles.voiceOn : '']
+                    .filter(Boolean)
+                    .join(' ')}
+                  aria-pressed={readAloud.autoRead === 'last'}
+                  title="Auto-read the newest reply"
+                  onClick={() =>
+                    readAloud.setAutoRead(readAloud.autoRead === 'last' ? 'off' : 'last')
+                  }
+                >
+                  auto
+                </button>
+                {voices.length > 0 && (
+                  <Select
+                    options={voices.map((v) => ({ value: v.id, label: v.label }))}
+                    value={readAloud.voice ?? voices[0].id}
+                    onValueChange={(v: string) => readAloud.setVoice(v)}
+                  />
+                )}
+                {readAloud.error && (
+                  <span className={styles.voiceErr} role="status">
+                    {readAloud.error}
+                  </span>
+                )}
+              </div>
               {myDevices.length > 0 && messages.length === 0 && !awaitingReply && (
                 <div className={styles.hostRow}>
                   <span className={styles.hostLabel}>Runs on</span>

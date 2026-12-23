@@ -496,3 +496,35 @@ changes what it costs.
       cross-owner); self-edit lockout warning (an agent editing its own
       system prompt shows the diff in its OWN context next turn — note it);
       model_tags patch must hit the tag-def registry (existing 422 path).
+
+## Gorim's requests (added 2026-12-23)
+
+- [ ] **Full voice mode** — talk *at* Octave, it talks back. The full loop:
+      mic in → STT → **page router** (find the fitting page or create one)
+      → **contract pass** (LLM refines the utterance into a prompt against
+      that page's context, asking one clarifying question out loud when
+      confidence is low — max ~2 rounds, then commit) → send into the
+      session → await settled → **speak the reply**. Mood-tagged voice is
+      the bonus: the answering agent emits a trailing `[mood: calm|happy|
+      concerned|excited]` tag (system-prompt addition), TTS maps mood →
+      rate/pitch/energy presets, tag stripped before display.
+  - STT: reuse the composer's 16k WAV → `/api/speech/transcribe` seam;
+    needs a *continuous* capture mode (VAD or hold-to-talk v1) instead of
+    click-per-utterance.
+  - TTS: the Voice I/O section's pending TTS bullet is a hard prerequisite
+    (Kokoro slot probe on Lemonade — must coexist with the resident big
+    model, same ctx-cap discipline as scout/planner recipes).
+  - Router v1: title/summary embedding match (recall infra exists) + LLM
+    pick-or-create fallback; every routed answer names its page ("sent to
+    'P45 paperwork'") so misroutes are audible and fixable.
+  - UI: floating mic orb, states listening/thinking/speaking, barge-in
+    (speech during TTS pauses playback). v1 is push-to-talk, not wake-word.
+- [ ] **Dark mode, with a toggle** — theming exists as CSS custom props
+      (`--color-panel`, `--color-border`, …) but the palettes are hard
+      light values scattered in module files (`#f6efe1`, `#24201c`,
+      rgba literals in the ink/lightbox/mic styles are the holdouts).
+      Plan: define a `[data-theme=dark]` token block, sweep module CSS to
+      tokens, toggle in Settings + persisted user pref (user row, like
+      voice prefs), respect `prefers-color-scheme` on first load. Watch:
+      ledger thumbnails and PDF frames sit on dark already — tokenizing
+      must not flip those twice.

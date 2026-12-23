@@ -98,7 +98,10 @@ class NotebookStore:
             await self._session.scalar(
                 select(func.count())
                 .select_from(Session)
-                .where(Session.notebook_id == notebook_id)
+                .where(
+                    Session.notebook_id == notebook_id,
+                    Session.deleted_at.is_(None),
+                )
             )
             or 0
         )
@@ -140,7 +143,10 @@ class NotebookStore:
                 Session.created_at,
                 last_activity,
             )
-            .where(Session.notebook_id == notebook_id)
+            .where(
+                Session.notebook_id == notebook_id,
+                Session.deleted_at.is_(None),
+            )
             .order_by(last_activity.desc(), Session.id.desc())
         )
         if limit is not None:

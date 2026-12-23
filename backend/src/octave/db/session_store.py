@@ -219,7 +219,10 @@ class SessionStore:
                 Session.notebook_id,
                 Session.pinned,
             )
-            .where(Session.id.in_(membership))
+            .where(
+                Session.id.in_(membership),
+                Session.deleted_at.is_(None),
+            )
             .order_by(last_activity.desc(), Session.id.desc())
             .limit(limit)
             .offset(offset)
@@ -227,9 +230,11 @@ class SessionStore:
         total = await self._session.scalar(
             select(func.count())
             .select_from(SessionParticipant)
+            .join(Session, Session.id == SessionParticipant.session_id)
             .where(
                 SessionParticipant.participant_id == participant_id,
                 SessionParticipant.left_at.is_(None),
+                Session.deleted_at.is_(None),
             )
         )
         items: list[SessionActivityRow] = []
@@ -257,7 +262,9 @@ class SessionStore:
         ``denied``. Mirrors the WS join guard (``_may_join``)."""
         owner = await self._session.scalar(
             select(Session.id).where(
-                Session.id == session_id, Session.created_by_user_id == user_id
+                Session.id == session_id,
+                Session.created_by_user_id == user_id,
+                Session.deleted_at.is_(None),
             )
         )
         if owner is not None:
@@ -265,16 +272,20 @@ class SessionStore:
         participant = await self._session.scalar(
             select(SessionParticipant.session_id)
             .join(Participant, Participant.id == SessionParticipant.participant_id)
+            .join(Session, Session.id == SessionParticipant.session_id)
             .where(
                 SessionParticipant.session_id == session_id,
                 Participant.user_id == user_id,
                 SessionParticipant.left_at.is_(None),
+                Session.deleted_at.is_(None),
             )
         )
         if participant is not None:
             return "granted"
         exists = await self._session.scalar(
-            select(Session.id).where(Session.id == session_id)
+            select(Session.id).where(
+                Session.id == session_id, Session.deleted_at.is_(None)
+            )
         )
         return "missing" if exists is None else "denied"
 
@@ -357,12 +368,55 @@ class SessionStore:
         the caller (owner-only delete; participant reads stay resolve_access).
         Never commits."""
         owner: str | None = await self._session.scalar(
-            select(Session.created_by_user_id).where(Session.id == session_id)
+            select(Session.created_by_user_id).where(
+                Session.id == session_id, Session.deleted_at.is_(None)
+            )
         )
         return owner
 
+    async def soft_delete_session(self, session_id: str) -> int:
+        """G: tombstone an owned, not-yet-deleted session (rowcount 0 =
+        unknown id or already deleted -> caller 404s). Children stay —
+        every user-facing read filters ``deleted_at``, so the page vanishes
+        from lists/ToC/transcripts/pins while the undo window is open, and
+        ``restore_session`` brings it back whole (pins included). Hard
+        CASCADE happens only at purge. Never commits."""
+        result = await self._session.execute(
+            update(Session)
+            .where(Session.id == session_id, Session.deleted_at.is_(None))
+            .values(deleted_at=utcnow(), updated_at=utcnow())
+        )
+        return int(cast(CursorResult[Any], result).rowcount)
+
+    async def restore_session(self, session_id: str, owner_user_id: str) -> int:
+        """Undo within any window the sweep hasn't purged: clears the
+        tombstone for one's OWN deleted page (rowcount 0 = not yours /
+        not deleted / gone). Never commits."""
+        result = await self._session.execute(
+            update(Session)
+            .where(
+                Session.id == session_id,
+                Session.created_by_user_id == owner_user_id,
+                Session.deleted_at.is_not(None),
+            )
+            .values(deleted_at=None, updated_at=utcnow())
+        )
+        return int(cast(CursorResult[Any], result).rowcount)
+
+    async def purge_deleted(self, *, before) -> int:
+        """Hard CASCADE for tombstones older than ``before`` (the sweep's
+        DB half; a cron/lifespan scheduler is the follow-up). Existing
+        tests' hard-delete path uses this. Never commits."""
+        result = await self._session.execute(
+            delete(Session).where(
+                Session.deleted_at.is_not(None), Session.deleted_at < before
+            )
+        )
+        return int(cast(CursorResult[Any], result).rowcount)
+
     async def delete_session(self, session_id: str) -> int:
-        """Hard delete of the sessions row; returns rowcount (issue #160).
+        """Hard delete (bypasses the tombstone — sweep/tests/admin only;
+        the HTTP route soft-deletes). Returns rowcount (issue #160).
         DB-level FK CASCADE (PRAGMA foreign_keys=ON) removes
         session_participants, events, agent_instances and child sessions —
         no app-side child deletes. Bulk statement: no ORM object load.

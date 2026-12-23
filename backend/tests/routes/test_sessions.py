@@ -642,11 +642,12 @@ async def test_delete_non_owner_participant_403(app_and_factory) -> None:
         assert await db.get(Session, session_id) is not None  # untouched
 
 
-async def test_delete_owner_removes_session_and_children_204(
+async def test_delete_softens_then_restore_204(
     app_and_factory,
 ) -> None:
-    """204 empty body; participants/events/agent_instances rows cascade away
-    and the session disappears from the caller's list."""
+    """G contract: DELETE tombstones (204 empty), the page vanishes from
+    lists AND its transcript 404s, but children SURVIVE in the DB — and
+    POST /restore brings the page back whole."""
     app, factory = app_and_factory
     async with await _client(app) as client:
         await _bootstrap(client)
@@ -674,16 +675,56 @@ async def test_delete_owner_removes_session_and_children_204(
         listing = (await client.get("/api/sessions")).json()
         assert [item["id"] for item in listing["items"]] == []
         assert listing["total"] == 0
+        # tombstoned pages are invisible, not forbidden: 404 like never-existed
+        assert (
+            await client.get(f"/api/sessions/{session_id}/messages?end=true")
+        ).status_code == 404
 
     async with factory() as db:
-        assert await db.get(Session, session_id) is None
-        for model in (SessionParticipant, Event):
-            count = await db.scalar(
-                select(func.count())
-                .select_from(model)
-                .where(model.session_id == session_id)
-            )
-            assert count == 0, model
+        row = await db.get(Session, session_id)
+        assert row is not None and row.deleted_at is not None
+        # children untouched until the purge sweep
+        count = await db.scalar(
+            select(func.count())
+            .select_from(Event)
+            .where(Event.session_id == session_id)
+        )
+        assert count == 2
+
+    async with await _client(app) as client:
+        await _bootstrap_login(client)
+        restored = await client.post(f"/api/sessions/{session_id}/restore")
+        assert restored.status_code == 200
+        listing = (await client.get("/api/sessions")).json()
+        assert [item["id"] for item in listing["items"]] == [session_id]
+        body = (
+            await client.get(f"/api/sessions/{session_id}/messages?end=true")
+        ).json()
+        assert [item["content"] for item in body["items"]] == ["hi", "tool"]
+        # restore of a live page is a 404 (nothing tombstoned)
+        assert (
+            await client.post(f"/api/sessions/{session_id}/restore")
+        ).status_code == 404
+
+
+async def test_restore_is_owner_scoped(app_and_factory) -> None:
+    """A participant (or anyone) cannot restore someone else's tombstone —
+    the store's owner predicate answers rowcount 0 -> 404."""
+    app, factory = app_and_factory
+    async with await _client(app) as client:
+        await _bootstrap(client)
+        session_id = (await client.post("/api/sessions", json={})).json()["id"]
+        assert (await client.delete(f"/api/sessions/{session_id}")).status_code == 204
+        await _create_member(client, "bob")
+    async with await _client(app) as bob:
+        await _login(bob, "bob")
+        assert (
+            await bob.post(f"/api/sessions/{session_id}/restore")
+        ).status_code == 404
+        # and bob never sees it in a listing either way
+        assert session_id not in [
+            item["id"] for item in (await bob.get("/api/sessions")).json()["items"]
+        ]
 
 
 async def test_delete_repeat_404(app_and_factory) -> None:

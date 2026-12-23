@@ -9,7 +9,8 @@ import {
   renameNotebook,
   type NotebookSummary,
 } from '../lib/api/notebooks';
-import { createSession, updateSession } from '../lib/api/sessions';
+import { createSession, deleteSession, restoreSession, updateSession } from '../lib/api/sessions';
+import { ApiError } from '../lib/api/client';
 import { useAuth } from '../lib/auth/useAuth';
 import HealthStatus from '../components/HealthStatus';
 import styles from './TableOfContentsView.module.css';
@@ -42,6 +43,10 @@ export default function TableOfContentsView() {
   const [menu, setMenu] = useState<string | null>(null);
   const [pageEdit, setPageEdit] = useState<{ id: string; value: string } | null>(null);
   const [moveDraft, setMoveDraft] = useState<{ id: string; to: string } | null>(null);
+  // G delete: one row in inline-confirm state + one undoable tombstone.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [undoSlot, setUndoSlot] = useState<{ id: string; title: string } | null>(null);
+  const [notice, setNotice] = useState('');
   const navigate = useNavigate();
   const auth = useAuth();
 
@@ -79,7 +84,37 @@ export default function TableOfContentsView() {
     setMenu(null);
     setPageEdit(null);
     setMoveDraft(null);
+    setConfirmDelete(null);
   }, []);
+
+  const deletePage = useCallback(
+    async (id: string, title: string) => {
+      try {
+        await deleteSession(id);
+        setMenu(null);
+        setConfirmDelete(null);
+        load();
+        setUndoSlot({ id, title: title || 'Untitled page' });
+        window.setTimeout(() => setUndoSlot(null), 8000);
+      } catch (err) {
+        setNotice(
+          err instanceof ApiError && err.status === 409
+            ? 'That page is still running — stop its agent first.'
+            : 'Could not delete that page.',
+        );
+        window.setTimeout(() => setNotice(''), 5000);
+      }
+    },
+    [load],
+  );
+
+  const undoDelete = useCallback(() => {
+    if (!undoSlot) return;
+    void restoreSession(undoSlot.id).then(() => {
+      setUndoSlot(null);
+      load();
+    });
+  }, [undoSlot, load]);
 
   const saveNotebookRename = useCallback(async () => {
     if (!renaming) return;
@@ -348,6 +383,33 @@ export default function TableOfContentsView() {
                               </button>
                             </>
                           )}
+                          {confirmDelete === p.id ? (
+                            <span className={styles.confirmRow}>
+                              delete “{(p.title ?? 'Untitled page').slice(0, 30)}”?
+                              <button
+                                type="button"
+                                className={styles.dangerBtn}
+                                onClick={() => void deletePage(p.id, p.title ?? '')}
+                              >
+                                delete
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.menuBtn}
+                                onClick={() => setConfirmDelete(null)}
+                              >
+                                keep
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className={styles.menuBtn}
+                              onClick={() => setConfirmDelete(p.id)}
+                            >
+                              🗑 delete
+                            </button>
+                          )}
                         </span>
                       )}
                     </>
@@ -358,6 +420,16 @@ export default function TableOfContentsView() {
           )}
         </section>
       ))}
+
+      {notice && <p className={styles.noticeRow}>{notice}</p>}
+      {undoSlot && (
+        <div className={styles.snackbar} role="status">
+          deleted “{undoSlot.title}”
+          <button type="button" className={styles.menuBtn} onClick={undoDelete}>
+            Undo
+          </button>
+        </div>
+      )}
 
       <div className={styles.addRow}>
         {adding ? (

@@ -86,7 +86,9 @@ async def _may_join(user_id: str, session_id: str, websocket: WebSocket) -> bool
     async with factory() as db:
         owner = await db.scalar(
             select(Session.id).where(
-                Session.id == session_id, Session.created_by_user_id == user_id
+                Session.id == session_id,
+                Session.created_by_user_id == user_id,
+                Session.deleted_at.is_(None),
             )
         )
         if owner is not None:
@@ -95,10 +97,12 @@ async def _may_join(user_id: str, session_id: str, websocket: WebSocket) -> bool
         participant = await db.scalar(
             select(SessionParticipant.session_id)
             .join(Participant, Participant.id == SessionParticipant.participant_id)
+            .join(Session, Session.id == SessionParticipant.session_id)
             .where(
                 SessionParticipant.session_id == session_id,
                 Participant.user_id == user_id,
                 SessionParticipant.left_at.is_(None),
+                Session.deleted_at.is_(None),
             )
         )
         return participant is not None

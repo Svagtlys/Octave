@@ -100,6 +100,12 @@ class Session(Base):
     then runs on the house baseline alone."""
 
     title: Mapped[str | None] = mapped_column(Text)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    """G (docs/TODO.md): soft delete. Set by DELETE (undoable), NULL for
+    live rows. Every user-facing read filters ``deleted_at IS NULL``;
+    a sweep job purges rows older than a grace window to hard CASCADE.
+    Hard-delete remains for tests/admin via store.purge_session."""
+
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, nullable=False
     )

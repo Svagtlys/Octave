@@ -7,7 +7,8 @@ import {
   renameNotebook,
   type NotebookDetail,
 } from '../lib/api/notebooks';
-import { createSession, updateSession } from '../lib/api/sessions';
+import { createSession, deleteSession, restoreSession, updateSession } from '../lib/api/sessions';
+import { ApiError } from '../lib/api/client';
 import { useConversations } from '../lib/api/useConversations';
 import styles from './TableOfContentsView.module.css';
 
@@ -32,6 +33,10 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
   const [draft, setDraft] = useState('');
   // inline page rename (user: rename from the notebook ToC too)
   const [pageEdit, setPageEdit] = useState<{ id: string; value: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [undoSlot, setUndoSlot] = useState<{ id: string; title: string } | null>(null);
+  const [notice, setNotice] = useState('');
+
   const conversations = useConversations();
   const navigate = useNavigate();
 
@@ -62,6 +67,34 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
   }, [notebookId]);
 
   useEffect(load, [load]);
+
+  const deletePage = useCallback(
+    async (id: string, title: string) => {
+      try {
+        await deleteSession(id);
+        setConfirmDelete(null);
+        load();
+        setUndoSlot({ id, title: title || 'Untitled page' });
+        window.setTimeout(() => setUndoSlot(null), 8000);
+      } catch (err) {
+        setNotice(
+          err instanceof ApiError && err.status === 409
+            ? 'That page is still running — stop its agent first.'
+            : 'Could not delete that page.',
+        );
+        window.setTimeout(() => setNotice(''), 5000);
+      }
+    },
+    [load],
+  );
+
+  const undoDelete = useCallback(() => {
+    if (!undoSlot) return;
+    void restoreSession(undoSlot.id).then(() => {
+      setUndoSlot(null);
+      load();
+    });
+  }, [undoSlot, load]);
 
   const saveName = useCallback(async () => {
     const name = draft.trim();
@@ -155,7 +188,9 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
             type="button"
             className={styles.pageRow}
             onClick={() =>
-              void navigate({ to: '/sessions/$sessionId', params: { sessionId: p.id } })
+              confirmDelete === p.id
+                ? undefined
+                : void navigate({ to: '/sessions/$sessionId', params: { sessionId: p.id } })
             }
           >
             {p.pinned && (
@@ -180,7 +215,7 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
             ) : (
               <span>{p.title ?? 'Untitled page'}</span>
             )}
-            {pageEdit?.id !== p.id && (
+            {pageEdit?.id !== p.id && confirmDelete !== p.id && (
               <span
                 className={styles.editMark}
                 role="button"
@@ -194,11 +229,59 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
                 ✎
               </span>
             )}
+            {pageEdit?.id !== p.id && confirmDelete !== p.id && (
+              <span
+                className={styles.editMark}
+                role="button"
+                tabIndex={-1}
+                title="Delete page"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setConfirmDelete(p.id);
+                }}
+              >
+                🗑
+              </span>
+            )}
+            {confirmDelete === p.id && (
+              <span
+                className={styles.confirmRow}
+                onClick={(e) => e.stopPropagation()}
+              >
+                delete “{(p.title ?? 'Untitled page').slice(0, 24)}”?
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className={styles.dangerBtn}
+                  onClick={() => void deletePage(p.id, p.title ?? '')}
+                >
+                  delete
+                </span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className={styles.menuBtn}
+                  onClick={() => setConfirmDelete(null)}
+                >
+                  keep
+                </span>
+              </span>
+            )}
             <span className={styles.leaders} />
             <span className={styles.pgcount}>{whenLabel(p.last_activity)}</span>
           </button>
         ))}
       </div>
+
+      {notice && <p className={styles.noticeRow}>{notice}</p>}
+      {undoSlot && (
+        <div className={styles.snackbar} role="status">
+          deleted “{undoSlot.title}”
+          <button type="button" className={styles.menuBtn} onClick={undoDelete}>
+            Undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }

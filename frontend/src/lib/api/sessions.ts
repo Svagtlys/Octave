@@ -123,6 +123,11 @@ export async function deleteSession(sessionId: string): Promise<void> {
   await deleteRequest<void>(`/api/sessions/${encodeURIComponent(sessionId)}`);
 }
 
+/** G undo: revive one's own tombstoned page (404 if purged/not yours). */
+export async function restoreSession(sessionId: string): Promise<void> {
+  await post(`/api/sessions/${encodeURIComponent(sessionId)}/restore`, {});
+}
+
 /** Pin an UNUSED chat to a runner (null = this server). 409 once the
  * session has spoken or is running — the picker only shows while unused. */
 export async function setSessionRuntimeHost(

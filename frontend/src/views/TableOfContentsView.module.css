@@ -366,3 +366,55 @@
   opacity: 1 !important;
   color: var(--color-accent, #9a6b3f);
 }
+
+/* ---- G: delete / undo surface ---- */
+.confirmRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 10px;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary, #666);
+}
+
+.dangerBtn {
+  border: 1px solid #b3261e;
+  background: #b3261e;
+  color: #fff;
+  border-radius: 6px;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.dangerBtn:hover {
+  background: #8c1d18;
+}
+
+.snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #2b2b2b;
+  color: #f5f1e8;
+  border-radius: 10px;
+  padding: 10px 18px;
+  font-size: 0.9rem;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+  z-index: 90;
+}
+
+.snackbar button {
+  color: #ffd98a;
+}
+
+.noticeRow {
+  color: #b3261e;
+  font-size: 0.88rem;
+  text-align: center;
+}

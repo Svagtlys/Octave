@@ -1030,3 +1030,40 @@ async def test_get_pi_runtime_missing_session_fails_loud(session_factory) -> Non
     async with session_factory() as session:
         with pytest.raises(LookupError, match="nope"):
             await SessionStore(session).get_pi_runtime("nope")
+
+async def test_purge_deleted_only_removes_old_tombstones(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """purge_deleted(before) hard-removes tombstones older than the cutoff
+    only; live rows and future-cutoff tombstones stay."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from octave.db.models import Session
+
+    async with session_factory() as session:
+        await _seed_user(
+            session, user_id="u_p", participant_id="p_p", display_name="Purged"
+        )
+        await _make_session(session, session_id="s_tomb", owner_user_id="u_p", created_at=_dt(1))
+        await _make_session(session, session_id="s_live", owner_user_id="u_p", created_at=_dt(2))
+        store = SessionStore(session)
+        assert await store.soft_delete_session("s_tomb") == 1
+        await session.commit()
+
+    async with session_factory() as session:
+        store = SessionStore(session)
+        # cutoff in the past: tombstone is NEWER than it -> nothing goes
+        assert await store.purge_deleted(before=datetime(2000, 1, 1, tzinfo=timezone.utc)) == 0
+        # cutoff in the future: tombstone goes, live row stays
+        future = datetime.now(timezone.utc) + timedelta(days=1)
+        assert await store.purge_deleted(before=future) == 1
+        await session.commit()
+
+    async with session_factory() as session:
+        remaining = (
+            await session.execute(select(Session.id))
+        ).scalars().all()
+        assert "s_tomb" not in remaining
+        assert "s_live" in remaining

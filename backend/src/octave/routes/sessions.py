@@ -665,15 +665,17 @@ def _to_message_response(row: TranscriptMessageRow) -> TranscriptMessageResponse
 
 @router.delete("/{session_id}", status_code=204)
 async def delete_session(
+    request: Request,
     session_id: str,
     user: Annotated[User, Depends(get_current_user)],
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """Hard delete an owned session (issue #160). Owner-only: a live
-    participant may read but never destroy the transcript. 404 unknown id
-    (repeat delete included), 403 exists-but-not-owner, 204 on success with
-    an empty body. Children (participants/events/agent_instances/child
-    sessions) go via schema-level FK CASCADE; the route owns the commit."""
+    """Soft delete (G): tombstone an owned page — undoable from the
+    snackbar until the purge sweep hard-CASCADEs it. Owner-only: a live
+    participant may read but never destroy. 404 unknown/already-deleted,
+    403 exists-but-not-owner, 409 while a pi process is live ("stop it
+    first" — the UI offers stop-then-delete), 204 on success. Children
+    stay until purge; every read path filters the tombstone."""
     store = SessionStore(session)
     owner = await store.get_session_owner(session_id)
     if owner is None:
@@ -682,9 +684,42 @@ async def delete_session(
         raise HTTPException(
             status_code=403, detail="Only the owner can delete this session"
         )
-    await store.delete_session(session_id)
+    runtime = getattr(request.app.state, "pi_runtime", None)
+    supervisor = getattr(runtime, "supervisor", None)
+    status_fn = getattr(supervisor, "status", None)
+    if status_fn is not None:
+        from octave.pi_bridge.supervisor import SessionLiveness
+
+        status = status_fn(session_id)
+        if status is not None and status.liveness in (
+            SessionLiveness.SPAWNING,
+            SessionLiveness.LIVE,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="session is running — stop it before deleting",
+            )
+    await store.soft_delete_session(session_id)
     await session.commit()
     return Response(status_code=204)
+
+
+@router.post("/{session_id}/restore")
+async def restore_session(
+    session_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, str]:
+    """G undo: revive one's own tombstoned page (pins, margin notes and
+    transcript all come back whole — children were never touched). 404
+    unknown/not-deleted, 403 not-owner. The caller refetches lists."""
+    rowcount = await SessionStore(session).restore_session(session_id, user.id)
+    if rowcount == 0:
+        raise HTTPException(
+            status_code=404, detail="No deleted session to restore"
+        )
+    await session.commit()
+    return {"id": session_id, "restored": "true"}
 
 
 # -- margin notes (D5 desktop margin column) ----------------------------------

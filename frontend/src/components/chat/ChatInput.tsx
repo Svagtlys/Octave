@@ -205,7 +205,7 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     onSend(trimmed, out, outDocs);
     // The server mirrors chat images into the page ledger as it sends;
     // give open ledger strips a nudge to pick them up.
-    if (out.length > 0) notifyLedgerChanged();
+    if (out.length > 0 || outDocs.length > 0) notifyLedgerChanged();
   }, [text, images, disabled, onSend, clearText]);
 
   const handleChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {

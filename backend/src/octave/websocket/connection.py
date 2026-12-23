@@ -24,6 +24,7 @@ builds a transient ``AsyncSession`` from ``app.state.db_session_factory``
 and owns its transaction (commit after the idle-expiry slide).
 """
 
+import base64
 import json
 from collections.abc import Awaitable, Callable
 
@@ -31,6 +32,7 @@ from fastapi import APIRouter, WebSocket
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from octave.pi_bridge import doc_bridge
 from octave.auth.config import AuthSettings
 from octave.auth.deps import SESSION_COOKIE
 from octave.auth.passwords import Argon2Hasher
@@ -223,6 +225,46 @@ async def _mirror_chat_images(
         log.warning("chat image ledger failed for %s", session_id, exc_info=True)
 
 
+async def _mirror_chat_docs(
+    app_state: object, session_id: str, user_id: str, docs: list[dict]
+) -> None:
+    """Copy inbound chat PDFs into the page ledger (bytes kept, viewer-
+    downloadable). Best-effort, same posture as _mirror_chat_images."""
+    import base64
+    import logging
+
+    from octave.db.file_store import SessionFileStore, resolve_files_root
+
+    log = logging.getLogger(__name__)
+    factory = getattr(app_state, "db_session_factory", None)
+    if factory is None:
+        return
+    try:
+        root = getattr(app_state, "files_root", None)
+        if root is None:
+            async with factory() as probe:
+                root = resolve_files_root(str(probe.get_bind().url))
+            app_state.files_root = root
+        async with factory() as db:
+            store = SessionFileStore(db)
+            for i, doc in enumerate(docs):
+                data = base64.b64decode(doc["data"])
+                if not data:
+                    continue
+                await store.add(
+                    session_id=session_id,
+                    user_id=user_id,
+                    data=data,
+                    filename=doc["name"],
+                    mime="application/pdf",
+                    source="chat",
+                    files_root=root,
+                )
+            await db.commit()
+    except Exception:  # noqa: BLE001 — ledger is never fatal
+        log.warning("chat doc ledger failed for %s", session_id, exc_info=True)
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     user_id = await _resolve_identity(websocket)
@@ -277,6 +319,17 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     await _mirror_chat_images(
                         websocket.app.state, session_id, user_id, images
                     )
+                try:
+                    docs = doc_bridge.sanitize_docs(message.get("files"))
+                except ValueError as exc:
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "error": str(exc)})
+                    )
+                    continue
+                if docs:
+                    await _mirror_chat_docs(
+                        websocket.app.state, session_id, user_id, docs
+                    )
                 if runtime is None:
                     await websocket.send_text(
                         json.dumps(
@@ -291,12 +344,21 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     # Fire-and-forget prompt; the answer streams back to
                     # every joined socket as pi_event frames (P1-6/7).
                     try:
+                        wire_text = content
+                        if docs:
+                            blocks = [
+                                doc_bridge.extract_pdf_text(
+                                    base64.b64decode(d["data"]), d["name"]
+                                )
+                                for d in docs
+                            ]
+                            wire_text = doc_bridge.splice_docs(content, blocks)
                         if images:
                             disposition = await runtime.prompt(
-                                session_id, content, images=images
+                                session_id, wire_text, images=images
                             )
                         else:
-                            disposition = await runtime.prompt(session_id, content)
+                            disposition = await runtime.prompt(session_id, wire_text)
                     except Exception as exc:  # noqa: BLE001
                         await websocket.send_text(
                             json.dumps({"type": "error", "error": str(exc)})

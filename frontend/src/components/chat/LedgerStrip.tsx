@@ -4,8 +4,15 @@ import { XIcon } from '../ui/icons';// image/PDF that lives behind this page —
 // (browser-native PDF frame, image fit). The first rung of the ink
 // staircase: anything shown here will become drawable.
 
-import { useCallback, useEffect, useState } from 'react';
-import { deleteSessionFile, fileUrl, LEDGER_EVENT, listSessionFiles, type FileMeta } from '../../lib/api/files';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  deleteSessionFile,
+  fileUrl,
+  LEDGER_EVENT,
+  listSessionFiles,
+  uploadSessionFile,
+  type FileMeta,
+} from '../../lib/api/files';
 import styles from './LedgerStrip.module.css';
 
 function label(f: FileMeta): string {
@@ -18,6 +25,8 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
   const [files, setFiles] = useState<FileMeta[] | null>(null);
   const [open, setOpen] = useState<FileMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(() => {
     listSessionFiles(sessionId)
@@ -58,6 +67,36 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
         <span className={styles.title}>Ledger</span>
         <button type="button" className={styles.refresh} onClick={load} aria-label="Refresh ledger">
           ↻
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+          style={{ display: 'none' }}
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setUploading(true);
+            try {
+              await uploadSessionFile(sessionId, f);
+              setError(null);
+              load();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'upload failed');
+            } finally {
+              setUploading(false);
+            }
+          }}
+        />
+        <button
+          type="button"
+          className={styles.refresh}
+          onClick={() => fileInputRef.current?.click()}
+          aria-label="Attach a file to this page"
+          disabled={uploading}
+        >
+          {uploading ? '…' : '+ file'}
         </button>
       </div>
       {error && <p className={styles.fine}>{error}</p>}

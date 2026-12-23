@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, KeyboardEvent, ClipboardEvent } from 'react';
 import { Button, Textarea } from '../ui';
-import type { ImageAttachment } from '../../lib/api/useSessionSocket';
+import type { DocAttachment, ImageAttachment } from '../../lib/api/useSessionSocket';
 import { MicIcon, PaperclipIcon } from '../ui/icons';
 import { transcribeClip } from '../../lib/api/speech';
 import { notifyLedgerChanged } from '../../lib/api/files';
@@ -11,22 +11,50 @@ import styles from './ChatInput.module.css';
 /** ~6 visible rows before the textarea stops growing and scrolls. */
 const MAX_GROW_PX = 132;
 
-const ACCEPTED_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const PDF_MIME = 'application/pdf';
+const ACCEPTED_MIMES = [...IMAGE_MIMES, PDF_MIME];
 /** Binary size cap per image (backend allows ~6 MB; stay under). */
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAX_IMAGES = 4;
+const MAX_DOCS = 3;
+const MAX_DOC_BYTES = 12 * 1024 * 1024;
 
 export interface ChatInputProps {
   /** Called with trimmed text (+ any attachments); the input clears. */
-  onSend: (text: string, images: ImageAttachment[]) => void;
+  onSend: (text: string, images: ImageAttachment[], docs?: DocAttachment[]) => void;
   /** Disables the textarea and Send button (socket not open). */
   disabled: boolean;
 }
 
-function fileToAttachment(file: File): Promise<ImageAttachment | string> {
+type AttachmentResult =
+  | (ImageAttachment & { kind: 'image' })
+  | (DocAttachment & { kind: 'doc' })
+  | string;
+
+function fileToAttachment(file: File): Promise<AttachmentResult> {
   // resolves with an attachment, or a human-readable rejection string
   if (!ACCEPTED_MIMES.includes(file.type)) {
-    return Promise.resolve(`${file.name}: only PNG/JPEG/WebP/GIF images`);
+    return Promise.resolve(`${file.name}: images or PDF only`);
+  }
+  if (file.type === PDF_MIME) {
+    if (file.size > MAX_DOC_BYTES) {
+      return Promise.resolve(`${file.name}: PDF over ${MAX_DOC_BYTES / 1024 / 1024} MB`);
+    }
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        resolve({
+          kind: 'doc',
+          name: file.name,
+          mimeType: PDF_MIME,
+          data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+        });
+      };
+      reader.onerror = () => resolve(`${file.name}: read failed`);
+      reader.readAsDataURL(file);
+    });
   }
   if (file.size > MAX_IMAGE_BYTES) {
     return Promise.resolve(`${file.name}: over ${MAX_IMAGE_BYTES / 1024 / 1024} MB`);
@@ -37,6 +65,7 @@ function fileToAttachment(file: File): Promise<ImageAttachment | string> {
       const dataUrl = String(reader.result);
       const comma = dataUrl.indexOf(',');
       resolve({
+        kind: 'image',
         data: dataUrl.slice(comma + 1),
         mimeType: file.type,
         previewUrl: dataUrl,
@@ -57,6 +86,7 @@ function fileToAttachment(file: File): Promise<ImageAttachment | string> {
 export function ChatInput({ onSend, disabled }: ChatInputProps) {
   const [text, setText] = useState('');
   const [images, setImages] = useState<ImageAttachment[]>([]);
+  const [docs, setDocs] = useState<DocAttachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -137,28 +167,42 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
     if (list.length === 0) return;
     const results = await Promise.all(list.map(fileToAttachment));
     const rejected = results.filter((r): r is string => typeof r === 'string');
-    const accepted = results.filter(
-      (r): r is ImageAttachment => typeof r !== 'string'
+    const acceptedImages = results.filter(
+      (r): r is ImageAttachment & { kind: 'image' } =>
+        typeof r !== 'string' && r.kind === 'image'
+    );
+    const acceptedDocs = results.filter(
+      (r): r is DocAttachment & { kind: 'doc' } =>
+        typeof r !== 'string' && r.kind === 'doc'
     );
     setImages((prev) => {
       const room = MAX_IMAGES - prev.length;
-      if (accepted.length > room) {
+      if (acceptedImages.length > room) {
         setNotice(`At most ${MAX_IMAGES} images per message`);
       }
-      return [...prev, ...accepted.slice(0, Math.max(0, room))];
+      return [...prev, ...acceptedImages.slice(0, Math.max(0, room))];
+    });
+    setDocs((prev) => {
+      const room = MAX_DOCS - prev.length;
+      if (acceptedDocs.length > room) {
+        setNotice(`At most ${MAX_DOCS} PDFs per message`);
+      }
+      return [...prev, ...acceptedDocs.slice(0, Math.max(0, room))];
     });
     if (rejected.length > 0) setNotice(rejected.join(' · '));
-    else if (accepted.length > 0) setNotice(null);
+    else if (acceptedImages.length + acceptedDocs.length > 0) setNotice(null);
   }, []);
 
   const send = useCallback(() => {
     const trimmed = text.trim();
-    if ((!trimmed && images.length === 0) || disabled) return;
+    if ((!trimmed && images.length === 0 && docs.length === 0) || disabled) return;
     const out = images;
+    const outDocs = docs;
     clearText();
     setImages([]);
+    setDocs([]);
     setNotice(null);
-    onSend(trimmed, out);
+    onSend(trimmed, out, outDocs);
     // The server mirrors chat images into the page ledger as it sends;
     // give open ledger strips a nudge to pick them up.
     if (out.length > 0) notifyLedgerChanged();
@@ -228,7 +272,7 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
           Drop images to attach
         </div>
       )}
-      {images.length > 0 && (
+      {(images.length > 0 || docs.length > 0) && (
         <div className={styles.tray}>
           {images.map((img, i) => (
             <span key={`${img.name}-${i}`} className={styles.thumbWrap}>
@@ -242,6 +286,21 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
                 className={styles.thumbRemove}
                 aria-label={`Remove ${img.name}`}
                 onClick={() => removeImage(i)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {docs.map((d, i) => (
+            <span key={`${d.name}-${i}`} className={styles.thumbWrap}>
+              <span className={styles.docChip} title={d.name}>
+                📄 {d.name.length > 24 ? `${d.name.slice(0, 22)}…` : d.name}
+              </span>
+              <button
+                type="button"
+                className={styles.thumbRemove}
+                aria-label={`Remove ${d.name}`}
+                onClick={() => setDocs((prev) => prev.filter((_, j) => j !== i))}
               >
                 ×
               </button>

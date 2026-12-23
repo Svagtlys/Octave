@@ -30,6 +30,7 @@ dependencies = [
     # ADR 0005 pi-bridge ws transport + pi-host daemon.
     "websockets>=15.0",
     "joserfc>=1.8.0",
+    "pypdf>=7.4.2",
 ]
 
 [project.optional-dependencies]

@@ -4,6 +4,7 @@ import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages, updateSession } from '../lib/api/sessions';
 import type { TranscriptMessage } from '../lib/api/sessions';
 import {
+  DocAttachment,
   useSessionSocket,
   type FrameSink,
   type ImageAttachment,
@@ -493,10 +494,10 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   );
 
   const handleSend = useCallback(
-    (rawText: string, images: ImageAttachment[] = []) => {
+    (rawText: string, images: ImageAttachment[] = [], docs: DocAttachment[] = []) => {
       setError(null);
       const text = composeWithCitations(marginRefs, rawText);
-      sendUserMessage(text, images);
+      sendUserMessage(text, images, docs);
       clearCites();
       setProvisional(EMPTY_PROVISIONAL);
       piTurnRef.current = { ...EMPTY_PI_TURN, harness: piTurnRef.current.harness };

@@ -113,3 +113,17 @@
     opacity: 0.35;
   }
 }
+
+.docChip {
+  display: inline-flex;
+  align-items: center;
+  height: 56px;
+  max-width: 160px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #f6efe1;
+  padding: 0 10px;
+  font-size: 0.78rem;
+  color: #4c4436;
+}

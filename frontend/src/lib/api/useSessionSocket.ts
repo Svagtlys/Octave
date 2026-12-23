@@ -132,11 +132,22 @@ export interface ImageAttachment {
   name: string;
 }
 
+/** PDF attachment (doc_bridge path): raw base64, no preview. */
+export interface DocAttachment {
+  name: string;
+  mimeType: string; // 'application/pdf'
+  data: string; // base64
+}
+
 export interface UseSessionSocket {
   status: SocketStatus;
   /** Sends {"type":"user_message","session_id","content"[,"images"]};
    * no-op unless open. */
-  sendUserMessage: (content: string, images?: ImageAttachment[]) => void;
+  sendUserMessage: (
+    content: string,
+    images?: ImageAttachment[],
+    docs?: DocAttachment[],
+  ) => void;
   /** pi runtime commands (P1-7 frame names); no-op unless open. */
   sendPiSteer: (content: string) => void;
   sendPiFollowUp: (content: string) => void;
@@ -230,7 +241,7 @@ export function useSessionSocket(
   }, [sessionId, onFrameRef]);
 
   const sendUserMessage = useCallback(
-    (content: string, images?: ImageAttachment[]) => {
+    (content: string, images?: ImageAttachment[], docs?: DocAttachment[]) => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         const payload: Record<string, unknown> = {
           type: 'user_message',
@@ -242,6 +253,13 @@ export function useSessionSocket(
             type: 'image',
             data: img.data,
             mimeType: img.mimeType,
+          }));
+        }
+        if (docs && docs.length > 0) {
+          payload.files = docs.map((d) => ({
+            name: d.name,
+            mimeType: d.mimeType,
+            data: d.data,
           }));
         }
         wsRef.current.send(JSON.stringify(payload));

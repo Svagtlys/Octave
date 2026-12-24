@@ -64,7 +64,7 @@
 .citeBtn:hover { text-decoration: underline; }
 .cited { color: var(--color-ember); font-weight: 600; }
 
-.delBtn { margin-left: auto; border: 0; background: none; cursor: pointer; color: rgba(35, 32, 28, 0.4); font-size: 0.7rem; }
+.delBtn { margin-left: auto; border: 0; background: none; cursor: pointer; color: var(--color-text-dim); font-size: 0.7rem; }
 .delBtn:hover { color: var(--color-danger); }
 
 .addRow { display: flex; gap: 6px; margin-top: 12px; }

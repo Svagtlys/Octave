@@ -12,7 +12,7 @@
 }
 
 .frame {
-  background: var(--color-panel, #faf6ee);
+  background: var(--color-panel, var(--color-panel));
   border: 1px solid var(--color-border);
   max-width: min(1100px, 96%);
   width: 100%;
@@ -41,7 +41,7 @@
 .lbActions a,
 .lbActions button {
   font-size: 0.72rem;
-  color: #6b6152;
+  color: var(--color-text-dim);
   background: none;
   border: 0;
   cursor: pointer;

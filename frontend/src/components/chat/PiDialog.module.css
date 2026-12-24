@@ -16,7 +16,7 @@
 }
 
 .box {
-  background: var(--color-panel, #faf6ee);
+  background: var(--color-panel, var(--color-panel));
   color: var(--color-text, #23201c);
   border: 1px solid var(--color-border, #e4ddd0);
   border-radius: 10px;
@@ -51,7 +51,7 @@
 
 .input,
 .textarea {
-  background: #fffdf7;
+  background: var(--color-panel);
   color: var(--color-text, #23201c);
   border: 1px solid var(--color-border, #e4ddd0);
   border-radius: 6px;
@@ -62,7 +62,7 @@
 .input:focus,
 .textarea:focus {
   outline: none;
-  border-color: var(--color-accent, #9a6b3f);
+  border-color: var(--color-accent, var(--color-accent));
   box-shadow: 0 0 0 3px var(--color-accent-soft, rgba(154, 107, 63, 0.12));
 }
 
@@ -75,7 +75,7 @@
 }
 
 .fieldLabel {
-  color: var(--color-text-dim, #8a8378);
+  color: var(--color-text-dim, var(--color-text-dim));
   font-weight: 600;
   font-size: 0.75rem;
   text-transform: uppercase;

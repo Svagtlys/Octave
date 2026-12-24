@@ -137,7 +137,7 @@
 
 .actBtn {
   border: 1px solid var(--color-border);
-  background: #fffdf7;
+  background: var(--color-panel);
   border-radius: 3px;
   font-family: inherit;
   font-size: 0.68rem;
@@ -211,7 +211,7 @@
   border-left: 3px solid var(--color-border);
   margin: 0.4em 0;
   padding: 0.1em 0.8em;
-  color: #57503f;
+  color: var(--color-text-dim);
 }
 .md table { border-collapse: collapse; margin: 0.4em 0; }
 .md th, .md td { border: 1px solid var(--color-border); padding: 3px 8px; font-size: 0.85em; }
@@ -231,9 +231,9 @@
   0%, 100% { opacity: 0.25; }
   50% { opacity: 1; }
 }
-.thinkingHint { font-style: italic; color: #8a8171; }
+.thinkingHint { font-style: italic; color: var(--color-text-dim); }
 
 .speaking {
-  color: #2f7d4f;
+  color: var(--color-ok);
   font-weight: 700;
 }

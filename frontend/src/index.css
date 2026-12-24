@@ -19,6 +19,8 @@
   --color-warn: #b08a2e;
   --color-warn-soft: rgba(176, 138, 46, 0.14);
   --color-sticky: #f6e9a8;      /* the Now pile */
+  --color-note-green: #e4eed6;  /* sticky variant (green) */
+  --color-note-blue: #dbe8ee;   /* sticky variant (blue) */
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -66,6 +68,8 @@
   --color-warn: #d3ad4e;
   --color-warn-soft: rgba(211, 173, 78, 0.18);
   --color-sticky: #574d24;      /* pinned highlight (light text sits on it) */
+  --color-note-green: #333f2b;  /* sticky green, night */
+  --color-note-blue: #28353d;   /* sticky blue, night */
 }
 
 * {

@@ -74,8 +74,8 @@
   font-size: 0.72rem;
   letter-spacing: 0.04em;
   text-transform: lowercase;
-  color: var(--accent, #9a6b3f);
-  border: 1px dashed color-mix(in srgb, var(--accent, #9a6b3f) 45%, transparent);
+  color: var(--accent, var(--color-accent));
+  border: 1px dashed color-mix(in srgb, var(--accent, var(--color-accent)) 45%, transparent);
   border-radius: 4px;
   padding: 0.05rem 0.4rem;
   font-style: italic;

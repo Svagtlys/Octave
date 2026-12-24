@@ -235,8 +235,8 @@
   top: 38%;
   z-index: 55;
   border: 1px solid var(--color-border);
-  background: #f6efe1;
-  color: #6b6152;
+  background: var(--color-panel);
+  color: var(--color-text-dim);
   font-family: inherit;
   font-size: 0.68rem;
   padding: 10px 6px;
@@ -329,7 +329,7 @@
   gap: 8px;
   margin-bottom: 8px;
   font-size: 0.75rem;
-  color: #6b6152;
+  color: var(--color-text-dim);
 }
 
 .voiceChip {
@@ -343,12 +343,12 @@
 }
 
 .voiceOn {
-  background: #2f7d4f;
-  border-color: #2f7d4f;
+  background: var(--color-ok);
+  border-color: var(--color-ok);
   color: #fbf7ee;
 }
 
 .voiceErr {
-  color: #a4462f;
+  color: var(--color-ember);
   font-size: 0.72rem;
 }

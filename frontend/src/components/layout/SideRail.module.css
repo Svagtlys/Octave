@@ -9,7 +9,7 @@
   padding: 14px 16px 20px 4px;
   overflow-y: auto;
   border-left: 1px solid var(--color-border);
-  background: #f3ecdd;
+  background: var(--color-bg-deep);
 }
 
 @media (min-width: 1460px) {
@@ -26,7 +26,7 @@
 .tab {
   display: block;
   width: 100%;
-  background: #fffdf7;
+  background: var(--color-panel);
   border: 1px solid var(--color-border);
   border-left: 3px solid var(--color-accent);
   border-radius: 3px;
@@ -47,7 +47,7 @@
   width: 100%;
   min-height: 64px;
   padding: 10px 12px 20px;
-  background: #fdf2cf;
+  background: var(--color-sticky);
   border: 1px solid rgba(35, 32, 28, 0.14);
   box-shadow: 0 2px 4px rgba(35, 32, 28, 0.14);
   font-size: 0.76rem;
@@ -55,8 +55,8 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.stickyGreen { background: #e4eed6; }
-.stickyBlue { background: #dbe8ee; }
+.stickyGreen { background: var(--color-note-green); }
+.stickyBlue { background: var(--color-note-blue); }
 
 .x {
   position: absolute;
@@ -66,7 +66,7 @@
   background: none;
   cursor: pointer;
   font-size: 0.72rem;
-  color: rgba(35, 32, 28, 0.5);
+  color: var(--color-text-dim);
   padding: 2px 4px;
 }
 .x:hover { color: var(--color-danger); }

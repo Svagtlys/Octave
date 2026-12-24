@@ -1,46 +1,85 @@
-// The page ledger (docs/TODO.md "view context-ledger items"): every
-// image/PDF that lives behind this page — chat attachments mirrored at
-// send, plus explicit uploads. Thumbnails; click opens the lightbox
-// (browser-native PDF frame, image fit). The first rung of the ink
-// staircase: anything shown here will become drawable.
+// The page ledger: a merged view of "what this page is made of" — files
+// (images/PDFs mirrored or uploaded) AND the agent's tool calls. Every row
+// carries a transcript `seq` so a click can jump to the response it was
+// introduced in / used by (provenance), via the shared chrome jump. Two view
+// modes: grouped Sections (Files / Activity — default) or a merged Timeline.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteSessionFile,
   fileUrl,
   LEDGER_EVENT,
-  listSessionFiles,
+  listSessionLedger,
   uploadSessionFile,
   type FileMeta,
+  type LedgerItem,
 } from '../../lib/api/files';
+import { useShellChrome } from '../layout/ShellChrome';
 import FileLightbox from './FileLightbox';
 import styles from './LedgerStrip.module.css';
 
-function label(f: FileMeta): string {
-  const k = f.size_bytes / 1024;
-  const size = k > 1024 ? `${(k / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(k))} KB`;
-  return `${f.filename} · ${size} · ${f.source === 'chat' ? 'from chat' : 'uploaded'}`;
+type Mode = 'sections' | 'timeline';
+const MODE_KEY = 'octave.ledgerMode';
+
+function fileMetaOf(it: LedgerItem, sessionId: string): FileMeta {
+  return {
+    id: it.id,
+    session_id: sessionId,
+    filename: it.filename ?? 'file',
+    mime: it.mime ?? 'application/octet-stream',
+    size_bytes: it.size_bytes ?? 0,
+    source: (it.source as FileMeta['source']) ?? 'upload',
+    created_at: it.created_at,
+  };
+}
+
+function sizeLabel(bytes: number): string {
+  const k = bytes / 1024;
+  return k > 1024 ? `${(k / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(k))} KB`;
+}
+
+function shortTool(it: LedgerItem): string {
+  const name = it.label ?? it.exposed_tool ?? it.tool ?? 'tool';
+  // mcp__server__tool → server/tool; keep it short.
+  return name.replace(/^mcp__/, '').replace(/__/g, ' / ');
 }
 
 export default function LedgerStrip({ sessionId }: { sessionId: string }) {
-  const [files, setFiles] = useState<FileMeta[] | null>(null);
+  const [items, setItems] = useState<LedgerItem[] | null>(null);
+  const [mode, setMode] = useState<Mode>(() => {
+    try {
+      const v = localStorage.getItem(MODE_KEY);
+      return v === 'timeline' ? 'timeline' : 'sections';
+    } catch {
+      return 'sections';
+    }
+  });
   const [open, setOpen] = useState<FileMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { requestJump } = useShellChrome();
+
+  const setViewMode = (m: Mode) => {
+    setMode(m);
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const load = useCallback(() => {
-    listSessionFiles(sessionId)
-      .then((f) => {
-        setFiles(f);
+    listSessionLedger(sessionId)
+      .then((list) => {
+        setItems(list);
         setError(null);
       })
       .catch(() => setError('Could not read the page ledger.'));
   }, [sessionId]);
 
-  // After a send, the server mirrors images on the WS path while this
-  // fetch rides HTTP — the first answer can legitimately lag. Nudge
-  // twice with backoff; users never wait on a race.
+  // After a send, the server mirrors images/tool calls on the WS path while
+  // this fetch rides HTTP — nudge twice with backoff so a fresh page settles.
   const loadSettled = useCallback(() => {
     load();
     let delay = 700;
@@ -51,7 +90,7 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
   }, [load]);
 
   useEffect(() => {
-    setFiles(null);
+    setItems(null);
     setOpen(null);
     load();
   }, [load]);
@@ -62,10 +101,94 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
     return () => window.removeEventListener(LEDGER_EVENT, refetch);
   }, [loadSettled]);
 
+  const { files, activity } = useMemo(() => {
+    const list = items ?? [];
+    return {
+      files: list.filter((i) => i.kind === 'file'),
+      activity: list.filter((i) => i.kind === 'tool_call'),
+    };
+  }, [items]);
+
+  const jump = (seq: number | null) => {
+    if (seq != null) requestJump(seq);
+  };
+
+  const isEmpty = items !== null && items.length === 0;
+
+  // A file row: thumbnail (click → lightbox) + a jump badge (→ transcript).
+  const FileThumb = ({ it }: { it: LedgerItem }) => {
+    const meta = fileMetaOf(it, sessionId);
+    const isImg = (it.mime ?? '').startsWith('image/');
+    return (
+      <div className={styles.thumbWrap}>
+        <button
+          type="button"
+          className={styles.thumb}
+          title={`${it.filename} · ${sizeLabel(it.size_bytes ?? 0)} · ${
+            it.source === 'chat' ? 'from chat' : 'uploaded'
+          }`}
+          onClick={() => setOpen(meta)}
+        >
+          {isImg ? (
+            <img src={fileUrl(it.id)} alt={it.filename ?? 'file'} loading="lazy" />
+          ) : (
+            <span className={styles.pdfGlyph}>PDF</span>
+          )}
+          <span className={styles.cap}>{it.filename}</span>
+        </button>
+        {it.seq != null && (
+          <button
+            type="button"
+            className={styles.jump}
+            title={`Jump to where “${it.filename}” entered the page`}
+            aria-label={`Jump to source of ${it.filename}`}
+            onClick={() => jump(it.seq)}
+          >
+            ↳
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const ActivityRow = ({ it }: { it: LedgerItem }) => (
+    <button
+      type="button"
+      className={styles.actRow}
+      disabled={it.seq == null}
+      title={it.seq != null ? 'Jump to this tool call in the transcript' : ''}
+      onClick={() => jump(it.seq)}
+    >
+      <span className={styles.glyph} aria-hidden="true">
+        ⚙
+      </span>
+      <span className={styles.actName}>{shortTool(it)}</span>
+      {it.seq != null && <span className={styles.jumpHint}>↳ {it.seq}</span>}
+    </button>
+  );
+
   return (
     <div className={styles.wrap}>
       <div className={styles.head}>
         <span className={styles.title}>Ledger</span>
+        <div className={styles.modes} role="group" aria-label="Ledger view">
+          <button
+            type="button"
+            className={`${styles.modeBtn} ${mode === 'sections' ? styles.modeBtnOn : ''}`}
+            onClick={() => setViewMode('sections')}
+            aria-pressed={mode === 'sections'}
+          >
+            Sections
+          </button>
+          <button
+            type="button"
+            className={`${styles.modeBtn} ${mode === 'timeline' ? styles.modeBtnOn : ''}`}
+            onClick={() => setViewMode('timeline')}
+            aria-pressed={mode === 'timeline'}
+          >
+            Timeline
+          </button>
+        </div>
         <button type="button" className={styles.refresh} onClick={load} aria-label="Refresh ledger">
           ↻
         </button>
@@ -100,27 +223,47 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
           {uploading ? '…' : '+ file'}
         </button>
       </div>
+
       {error && <p className={styles.fine}>{error}</p>}
-      {files === null && !error && <p className={styles.fine}>…</p>}
-      {files?.length === 0 && <p className={styles.fine}>nothing attached yet</p>}
-      {files && files.length > 0 && (
-        <div className={styles.grid}>
-          {files.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              className={styles.thumb}
-              title={label(f)}
-              onClick={() => setOpen(f)}
-            >
-              {f.mime.startsWith('image/') ? (
-                <img src={fileUrl(f.id)} alt={f.filename} loading="lazy" />
-              ) : (
-                <span className={styles.pdfGlyph}>PDF</span>
-              )}
-              <span className={styles.cap}>{f.filename}</span>
-            </button>
-          ))}
+      {items === null && !error && <p className={styles.fine}>…</p>}
+      {isEmpty && <p className={styles.fine}>nothing here yet</p>}
+
+      {items && items.length > 0 && mode === 'sections' && (
+        <>
+          {files.length > 0 && (
+            <>
+              <div className={styles.sect}>Files · {files.length}</div>
+              <div className={styles.grid}>
+                {files.map((it) => (
+                  <FileThumb key={it.id} it={it} />
+                ))}
+              </div>
+            </>
+          )}
+          {activity.length > 0 && (
+            <>
+              <div className={styles.sect}>Activity · {activity.length}</div>
+              <div className={styles.actList}>
+                {activity.map((it) => (
+                  <ActivityRow key={it.id} it={it} />
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {items && items.length > 0 && mode === 'timeline' && (
+        <div className={styles.timeline}>
+          {items.map((it) =>
+            it.kind === 'file' ? (
+              <div key={it.id} className={styles.tlFile}>
+                <FileThumb it={it} />
+              </div>
+            ) : (
+              <ActivityRow key={it.id} it={it} />
+            )
+          )}
         </div>
       )}
 

@@ -73,3 +73,83 @@
   color: var(--color-text-dim);
   padding: 2px 4px 0;
 }
+
+/* ── view modes, provenance jump, activity rows (ledger expansion) ────── */
+.thumbWrap { position: relative; }
+.jump {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-panel);
+  color: var(--color-text-dim);
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 2;
+}
+.jump:hover { color: var(--color-accent); border-color: var(--color-accent); }
+
+.modes {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.modeBtn {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-dim);
+  font-family: inherit;
+  font-size: 0.6rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.modeBtnOn { background: var(--color-accent-soft); color: var(--color-accent); }
+
+.sect {
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+.actList { display: flex; flex-direction: column; gap: 2px; }
+.actRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.8rem;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+}
+.actRow:hover:not(:disabled) { background: var(--color-accent-soft); }
+.actRow:disabled { cursor: default; opacity: 0.6; }
+.glyph { color: var(--color-accent); font-size: 0.85rem; flex: none; }
+.actName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jumpHint { color: var(--color-text-dim); font-size: 0.68rem; flex: none; }
+.timeline { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.timeline .actList,
+.timeline .actRow { width: 100%; }

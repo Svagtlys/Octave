@@ -24,6 +24,26 @@ export async function listSessionFiles(sessionId: string): Promise<FileMeta[]> {
   return get<FileMeta[]>(`/api/sessions/${encodeURIComponent(sessionId)}/files`);
 }
 
+/** One merged ledger row: a file or an agent tool call. `seq` is the
+ *  transcript entry to jump to for provenance (null = unknown/no anchor). */
+export interface LedgerItem {
+  id: string;
+  kind: 'file' | 'tool_call';
+  seq: number | null;
+  created_at: string;
+  filename?: string;
+  mime?: string;
+  size_bytes?: number;
+  source?: string;
+  label?: string;
+  tool?: string;
+  exposed_tool?: string;
+}
+
+export async function listSessionLedger(sessionId: string): Promise<LedgerItem[]> {
+  return get<LedgerItem[]>(`/api/sessions/${encodeURIComponent(sessionId)}/ledger`);
+}
+
 export function fileUrl(fileId: string): string {
   return `${import.meta.env.VITE_API_URL ?? ''}/api/files/${encodeURIComponent(fileId)}`;
 }

@@ -475,6 +475,37 @@ class SessionStore:
         )
         return [_to_transcript_row(row) for row in rows]
 
+    async def list_ledger_events(self, session_id: str) -> list[TranscriptMessageRow]:
+        """All ``tool_call`` + ``user_message`` events for a page, seq ASC.
+        Powers the page ledger: ``tool_call`` rows become Activity entries,
+        and ``user_message`` attachment refs give each mirrored file a
+        provenance ``seq`` (the message that introduced it). Reuses the
+        transcript row mapping so tool fields + attachments extract the
+        canonical way (issue #113). Never commits."""
+        rows = await self._session.execute(
+            select(
+                Event.seq,
+                Event.kind,
+                func.coalesce(Participant.label, Agent.name, "Octave").label("label"),
+                Event.payload,
+                Event.created_at,
+            )
+            .outerjoin(Participant, Participant.id == Event.author_participant_id)
+            .join(Session, Session.id == Event.session_id)
+            .outerjoin(
+                Agent,
+                Agent.id == func.coalesce(Session.agent_id, DEFAULT_AGENT_ID),
+            )
+            .where(
+                Event.session_id == session_id,
+                Event.kind.in_(
+                    [str(EventKind.TOOL_CALL), str(EventKind.USER_MESSAGE)]
+                ),
+            )
+            .order_by(Event.seq)
+        )
+        return [_to_transcript_row(row) for row in rows]
+
     async def list_message_page_before(
         self, session_id: str, *, before_seq: int | None, limit: int
     ) -> list[TranscriptMessageRow]:

@@ -220,10 +220,17 @@ The ledger is file-centric today: `SessionFile` (backend
 user attached" into "what this page is made of."
 
 - [ ] **Tool calls in the ledger** — surface a page's agent tool calls in
-      the ledger view, not only in the inline transcript. Needs a `kind`
-      column on `SessionFile` (file | tool_call) or a unified
-      activity-ledger, sourcing persisted tool calls per session, and
-      `LedgerStrip` rendering non-file rows. **Picking up next.**
+      the ledger view, not only in the inline transcript. Source: transcript
+      `events` (kind=`tool_call`/`tool_result`) + `SessionFile`, merged by a
+      new `GET /sessions/{id}/ledger` (additive, no migration).
+      - [ ] View modes: **Sections (Files / Activity) — default** ↔
+            **Chronological** (merged by time). Toggle in the strip.
+      - [ ] **Provenance jump:** every ledger row (file or tool call) has a
+            click affordance → jump to / reveal the transcript entry(-ies)
+            it was used in or affected. Tool calls carry their event id
+            directly; files need a link to the message(s) that introduced /
+            used them (add event/msg ref at mirror time, or resolve from
+            transcript refs).
 - [ ] **Show created & touched files in the ledger** — when agent tools
       write/edit files for a page, list them as ledger items
       (`source = agent`), so the page shows what the model produced or

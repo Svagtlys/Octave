@@ -86,6 +86,80 @@ async def list_session_files(
     return [_meta(r) for r in rows]
 
 
+class LedgerItem(BaseModel):
+    """One row in the page ledger: a file or an agent tool call. ``seq`` is
+    the transcript entry to jump to for provenance (the tool call's own
+    entry, or the message that introduced a file); null when unknown."""
+
+    id: str
+    kind: str  # "file" | "tool_call"
+    seq: int | None = None
+    created_at: str
+    # file fields
+    filename: str | None = None
+    mime: str | None = None
+    size_bytes: int | None = None
+    source: str | None = None
+    # tool_call fields
+    label: str | None = None
+    tool: str | None = None
+    exposed_tool: str | None = None
+
+
+@router.get("/sessions/{session_id}/ledger", response_model=list[LedgerItem])
+async def get_session_ledger(
+    session_id: str,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> Any:
+    """The page ledger as a merged list: files (images/PDFs) + the agent's
+    tool calls for this page. Each item carries a transcript ``seq`` so the
+    UI can jump to where it was introduced / used (provenance). Additive over
+    /files — files stay the source of truth for bytes; this is a view."""
+    await _gate(session, session_id, user)
+    files = await SessionFileStore(session).list_for_session(session_id)
+    events = await SessionStore(session).list_ledger_events(session_id)
+
+    # file provenance: the first user_message whose attachments carry the id.
+    file_first_seq: dict[str, int] = {}
+    for ev in events:
+        if ev.kind == "user_message" and ev.attachments:
+            for att in ev.attachments:
+                fid = att.get("id") if isinstance(att, dict) else None
+                if fid and fid not in file_first_seq:
+                    file_first_seq[fid] = ev.seq
+
+    items: list[dict[str, Any]] = []
+    for f in files:
+        items.append(
+            {
+                "id": f.id,
+                "kind": "file",
+                "seq": file_first_seq.get(f.id),
+                "created_at": f.created_at.isoformat(),
+                "filename": f.filename,
+                "mime": f.mime,
+                "size_bytes": f.size_bytes,
+                "source": f.source,
+            }
+        )
+    for ev in events:
+        if ev.kind == "tool_call":
+            items.append(
+                {
+                    "id": f"tc:{ev.seq}",
+                    "kind": "tool_call",
+                    "seq": ev.seq,
+                    "created_at": ev.created_at.isoformat(),
+                    "label": ev.exposed_tool or ev.tool or "tool",
+                    "tool": ev.tool,
+                    "exposed_tool": ev.exposed_tool,
+                }
+            )
+    items.sort(key=lambda it: it["seq"] if it["seq"] is not None else 10**12)
+    return items
+
+
 @router.post("/sessions/{session_id}/files", status_code=201, response_model=FileMeta)
 async def upload_session_file(
     session_id: str,

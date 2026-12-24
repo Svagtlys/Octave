@@ -22,6 +22,24 @@
   --color-note-green: #e4eed6;  /* sticky variant (green) */
   --color-note-blue: #dbe8ee;   /* sticky variant (blue) */
 
+  /* Legacy token aliases. Several components reference --ink/--panel/--border
+     etc. (not --color-*) with hardcoded fallbacks; those vars were never
+     defined, so the fallbacks always won — and some combos (dark text on a
+     dark fallback bg) were unreadable regardless of theme. Aliasing to the
+     live color tokens makes them theme-aware; since they reference var(--color-*),
+     they flip under [data-theme=dark] automatically. */
+  --ink: var(--color-text);
+  --paper: var(--color-panel);
+  --panel: var(--color-panel);
+  --panel-hover: var(--color-accent-soft);
+  --border: var(--color-border);
+  --text-dim: var(--color-text-dim);
+  --text-muted: var(--color-text-dim);
+  --text-secondary: var(--color-text-dim);
+  --accent: var(--color-accent);
+  --warn: var(--color-warn);
+  --err: var(--color-err);
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;

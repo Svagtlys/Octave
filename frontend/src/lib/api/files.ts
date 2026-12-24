@@ -28,7 +28,7 @@ export async function listSessionFiles(sessionId: string): Promise<FileMeta[]> {
  *  transcript entry to jump to for provenance (null = unknown/no anchor). */
 export interface LedgerItem {
   id: string;
-  kind: 'file' | 'tool_call';
+  kind: 'file' | 'tool_call' | 'touched';
   seq: number | null;
   created_at: string;
   filename?: string;
@@ -38,6 +38,7 @@ export interface LedgerItem {
   label?: string;
   tool?: string;
   exposed_tool?: string;
+  path?: string;
 }
 
 export async function listSessionLedger(sessionId: string): Promise<LedgerItem[]> {

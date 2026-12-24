@@ -11,6 +11,7 @@ in the browser); unknown/foreign ids 404.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -104,6 +105,41 @@ class LedgerItem(BaseModel):
     label: str | None = None
     tool: str | None = None
     exposed_tool: str | None = None
+    # touched (agent write/edit) fields — path-only, no stored bytes
+    path: str | None = None
+
+
+_WRITE_TOOLS = {
+    "write",
+    "edit",
+    "patch",
+    "apply_patch",
+    "multiedit",
+    "create_file",
+    "write_file",
+    "fs_write",
+    "fs_edit",
+}
+"""Tool names (pi built-in or MCP, matched on the unprefixed name) whose
+success creates or modifies a file on disk — the source of "touched" ledger
+rows. Reads/bash/etc. are deliberately excluded."""
+
+
+def _extract_path(arguments: str | None) -> str | None:
+    """Pull a filesystem path out of a write/edit tool call's JSON arguments."""
+    if not arguments:
+        return None
+    try:
+        args = json.loads(arguments)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(args, dict):
+        return None
+    for key in ("path", "file_path", "filepath", "filename", "abs_path", "target", "file"):
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
 
 
 @router.get("/sessions/{session_id}/ledger", response_model=list[LedgerItem])
@@ -156,6 +192,34 @@ async def get_session_ledger(
                     "exposed_tool": ev.exposed_tool,
                 }
             )
+
+    # "Created & touched": derive files the agent wrote/edited from the
+    # write-ish tool_call arguments. Path-only (we don't snapshot bytes),
+    # de-duped by path to the most recent change; jump → that edit.
+    touched_by_path: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        if ev.kind != "tool_call":
+            continue
+        name = (ev.tool or "").lower()
+        if not name and ev.exposed_tool:
+            name = ev.exposed_tool.rsplit("__", 1)[-1].lower()
+        if name not in _WRITE_TOOLS:
+            continue
+        path = _extract_path(ev.arguments)
+        if not path:
+            continue
+        touched_by_path[path] = {
+            "id": f"touch:{ev.seq}",
+            "kind": "touched",
+            "seq": ev.seq,
+            "created_at": ev.created_at.isoformat(),
+            "filename": path.rsplit("/", 1)[-1] or path,
+            "source": "agent",
+            "path": path,
+            "label": ev.exposed_tool or ev.tool,
+        }
+    items.extend(touched_by_path.values())
+
     items.sort(key=lambda it: it["seq"] if it["seq"] is not None else 10**12)
     return items
 

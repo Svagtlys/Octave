@@ -101,10 +101,11 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
     return () => window.removeEventListener(LEDGER_EVENT, refetch);
   }, [loadSettled]);
 
-  const { files, activity } = useMemo(() => {
+  const { files, touched, activity } = useMemo(() => {
     const list = items ?? [];
     return {
       files: list.filter((i) => i.kind === 'file'),
+      touched: list.filter((i) => i.kind === 'touched'),
       activity: list.filter((i) => i.kind === 'tool_call'),
     };
   }, [items]);
@@ -164,6 +165,23 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
       </span>
       <span className={styles.actName}>{shortTool(it)}</span>
       {it.seq != null && <span className={styles.jumpHint}>↳ {it.seq}</span>}
+    </button>
+  );
+
+  // A file the agent wrote/edited (path-only, from write/edit tool args).
+  const TouchedRow = ({ it }: { it: LedgerItem }) => (
+    <button
+      type="button"
+      className={styles.actRow}
+      disabled={it.seq == null}
+      title={it.seq != null ? `Jump to the edit of “${it.path ?? it.filename}”` : ''}
+      onClick={() => jump(it.seq)}
+    >
+      <span className={styles.glyph} aria-hidden="true">
+        ✎
+      </span>
+      <span className={styles.actName}>{it.path ?? it.filename}</span>
+      <span className={styles.jumpHint}>edited</span>
     </button>
   );
 
@@ -230,14 +248,23 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
 
       {items && items.length > 0 && mode === 'sections' && (
         <>
-          {files.length > 0 && (
+          {(files.length > 0 || touched.length > 0) && (
             <>
-              <div className={styles.sect}>Files · {files.length}</div>
-              <div className={styles.grid}>
-                {files.map((it) => (
-                  <FileThumb key={it.id} it={it} />
-                ))}
-              </div>
+              <div className={styles.sect}>Files · {files.length + touched.length}</div>
+              {files.length > 0 && (
+                <div className={styles.grid}>
+                  {files.map((it) => (
+                    <FileThumb key={it.id} it={it} />
+                  ))}
+                </div>
+              )}
+              {touched.length > 0 && (
+                <div className={styles.actList}>
+                  {touched.map((it) => (
+                    <TouchedRow key={it.id} it={it} />
+                  ))}
+                </div>
+              )}
             </>
           )}
           {activity.length > 0 && (
@@ -255,15 +282,17 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
 
       {items && items.length > 0 && mode === 'timeline' && (
         <div className={styles.timeline}>
-          {items.map((it) =>
-            it.kind === 'file' ? (
-              <div key={it.id} className={styles.tlFile}>
-                <FileThumb it={it} />
-              </div>
-            ) : (
-              <ActivityRow key={it.id} it={it} />
-            )
-          )}
+          {items.map((it) => {
+            if (it.kind === 'file') {
+              return (
+                <div key={it.id} className={styles.tlFile}>
+                  <FileThumb it={it} />
+                </div>
+              );
+            }
+            if (it.kind === 'touched') return <TouchedRow key={it.id} it={it} />;
+            return <ActivityRow key={it.id} it={it} />;
+          })}
         </div>
       )}
 

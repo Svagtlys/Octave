@@ -233,11 +233,15 @@ user attached" into "what this page is made of."
             row. (Follow-up.)
       - [ ] Tool-call **status** (ok/error) badge — needs pairing tool_call ↔
             tool_result `is_error`.
-- [ ] **Show created & touched files in the ledger** — when agent tools
-      write/edit files for a page, list them as ledger items
-      (`source = agent`), so the page shows what the model produced or
-      changed, not only what the user attached. Needs capturing
-      created/touched paths from tool results (write/edit/patch).
+- [x] **Show created & touched files in the ledger** (v1, 2026-12-24) —
+      files the agent wrote/edited surface as `touched` rows (derived from
+      write/edit/patch/multiedit tool_call arguments — no ingestion or byte
+      capture). Listed under Files and Timeline, jump → the edit; de-duped
+      by path to latest.
+      - [ ] v2: **snapshot/view content** of created/touched files (currently
+            path-only — clicking jumps, doesn't open the file).
+      - [ ] v2: also surface **deleted** paths distinctly, and dedupe a
+            create→edit chain of the same file into one row with a count.
 - [ ] **Draw on context-ledger items** — annotation layer over ledger
       viewers: freehand ink, arrows, rectangles; strokes persist as
       first-class ledger annotations (not flattened pixels) and flow

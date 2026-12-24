@@ -72,3 +72,53 @@
 .x:hover { color: var(--color-danger); }
 
 .empty { font-size: 0.72rem; font-style: italic; color: var(--color-text-dim); }
+
+/* Add-note affordance (the desktop StickiesLayer is hidden ≥1460px, so
+   creation lives here). Mirrors StickiesLayer's note button + form. */
+.addRow { margin-top: 8px; }
+.addNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px dashed var(--color-border);
+  background: transparent;
+  color: var(--color-text-dim);
+  font-family: inherit;
+  font-style: italic;
+  font-size: 0.8rem;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.addNote:hover { color: var(--color-accent); border-color: var(--color-accent); }
+.addForm { display: flex; gap: 6px; align-items: center; }
+.addInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.82rem;
+  padding: 4px 2px;
+}
+.addInk {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.addCancel {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-dim);
+  font-size: 0.85rem;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.addCancel:hover { color: var(--color-text); }

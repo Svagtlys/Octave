@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { XIcon } from '../ui/icons';import { useNavigate } from '@tanstack/react-router';
+import { PencilIcon, XIcon } from '../ui/icons';
+import { useNavigate } from '@tanstack/react-router';
 import { useConversations } from '../../lib/api/useConversations';
 import {
   announceStickiesChanged,
+  createSticky,
   dismissSticky,
   fetchStickies,
   type Sticky,
@@ -16,6 +18,8 @@ import styles from './SideRail.module.css';
  */
 export default function SideRail() {
   const [stickies, setStickies] = useState<Sticky[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
   const navigate = useNavigate();
   const conversations = useConversations();
   const pinnedPages = conversations.sessions.filter((c) => c.pinned);
@@ -28,6 +32,19 @@ export default function SideRail() {
     window.addEventListener('octave:stickies-changed', load);
     return () => window.removeEventListener('octave:stickies-changed', load);
   }, []);
+
+  const handleAdd = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setDraft('');
+    try {
+      await createSticky(text, 'You');
+      // broadcast re-triggers this rail's own reload listener (+ other views)
+      announceStickiesChanged();
+    } catch {
+      setDraft(text); // keep the draft so the note isn't lost
+    }
+  };
 
   return (
     <aside className={styles.rail} aria-label="Pinned pages and Now">
@@ -70,6 +87,46 @@ export default function SideRail() {
           </button>
         </div>
       ))}
+
+      <div className={styles.addRow}>
+        {adding ? (
+          <div className={styles.addForm}>
+            <input
+              autoFocus
+              className={styles.addInput}
+              placeholder="Pin a note…"
+              value={draft}
+              maxLength={500}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleAdd();
+                if (e.key === 'Escape') {
+                  setAdding(false);
+                  setDraft('');
+                }
+              }}
+            />
+            <button type="button" className={styles.addInk} onClick={() => void handleAdd()}>
+              Pin
+            </button>
+            <button
+              type="button"
+              className={styles.addCancel}
+              aria-label="Cancel note"
+              onClick={() => {
+                setAdding(false);
+                setDraft('');
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <button type="button" className={styles.addNote} onClick={() => setAdding(true)}>
+            <PencilIcon /> note
+          </button>
+        )}
+      </div>
     </aside>
   );
 }

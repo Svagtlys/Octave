@@ -191,20 +191,44 @@ to touch — with the user always holding veto.
       params). Every write surfaces a settings-change card in the
       transcript with before→after and a one-click undo. Never exposes
       secrets/vault.
-- [ ] **Focus mode for chat, model-triggerable** — chrome-free read: ToC,
+- [x] **Focus mode for chat, model-triggerable** — chrome-free read: ToC,
       spine, rail and stickies fold away; transcript + composer only.
       Manual toggle (key + masthead) AND a model tool (`set_focus_mode`)
       for "let's go deep" moments; user can always exit, model cannot
       lock the user in.
+  - Verified present 2026-12-24: manual `f` / masthead `focusChip`
+    (AppShell), persisted (ShellChrome), `set_focus_mode` tool handled in
+    SessionChatView; ~500ms fold, not a jump.
 - [ ] **LLM can create agents** — model drafts agent definitions
       (name, system prompt, model, skill bindings) via a tool; creation
       goes through the same review/edit flow as the Agents appendix page
       (propose → diff card → user approves). Same seam later powers
       "clone this agent with X changed".
-- [ ] **View context-ledger items in Octave** — PDFs and images attached
+- [x] **View context-ledger items in Octave** — PDFs and images attached
       to sessions render inline (page thumbnails, image previews) from
       the ledger/session view instead of only being referenced as text;
       click → lightbox/reader.
+  - Verified present 2026-12-24: `LedgerStrip` (image/PDF thumbnails) +
+    `FileLightbox` (image fit + native PDF `<iframe>`) live on
+    chat.rhythmichome.xyz.
+
+### Ledger expansion (added 2026-12-24)
+
+The ledger is file-centric today: `SessionFile` (backend
+`db/models/files.py`, `source` ∈ {chat, upload}) + `GET
+/sessions/{id}/files` + `LedgerStrip`. These two grow it from "what the
+user attached" into "what this page is made of."
+
+- [ ] **Tool calls in the ledger** — surface a page's agent tool calls in
+      the ledger view, not only in the inline transcript. Needs a `kind`
+      column on `SessionFile` (file | tool_call) or a unified
+      activity-ledger, sourcing persisted tool calls per session, and
+      `LedgerStrip` rendering non-file rows. **Picking up next.**
+- [ ] **Show created & touched files in the ledger** — when agent tools
+      write/edit files for a page, list them as ledger items
+      (`source = agent`), so the page shows what the model produced or
+      changed, not only what the user attached. Needs capturing
+      created/touched paths from tool results (write/edit/patch).
 - [ ] **Draw on context-ledger items** — annotation layer over ledger
       viewers: freehand ink, arrows, rectangles; strokes persist as
       first-class ledger annotations (not flattened pixels) and flow

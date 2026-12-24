@@ -24,7 +24,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.auth.deps import get_current_user
@@ -107,6 +107,9 @@ class LedgerItem(BaseModel):
     exposed_tool: str | None = None
     # touched (agent write/edit) fields — path-only, no stored bytes
     path: str | None = None
+    count: int = 1  # operations for this row (file: intros; touched: edit-chain length)
+    deleted: bool = False  # touched row whose LAST op removed the path
+    seqs: list[int] = Field(default_factory=list)  # all related transcript seqs (backlinks)
 
 
 _WRITE_TOOLS = {
@@ -123,6 +126,26 @@ _WRITE_TOOLS = {
 """Tool names (pi built-in or MCP, matched on the unprefixed name) whose
 success creates or modifies a file on disk — the source of "touched" ledger
 rows. Reads/bash/etc. are deliberately excluded."""
+
+_DELETE_TOOLS = {"delete", "rm", "remove", "remove_file", "fs_delete", "trash"}
+
+
+def _tool_name(ev: Any) -> str:
+    """Unprefixed tool name for a tool_call event (built-in name, else the
+    trailing segment of an ``mcp__server__tool`` exposed name)."""
+    name = (ev.tool or "").lower()
+    if not name and ev.exposed_tool:
+        name = ev.exposed_tool.rsplit("__", 1)[-1].lower()
+    return name
+
+
+def _file_op(name: str) -> str | None:
+    """Classify a tool name as a file write/edit or delete, else None."""
+    if name in _WRITE_TOOLS:
+        return "write"
+    if name in _DELETE_TOOLS:
+        return "delete"
+    return None
 
 
 def _extract_path(arguments: str | None) -> str | None:
@@ -156,22 +179,26 @@ async def get_session_ledger(
     files = await SessionFileStore(session).list_for_session(session_id)
     events = await SessionStore(session).list_ledger_events(session_id)
 
-    # file provenance: the first user_message whose attachments carry the id.
-    file_first_seq: dict[str, int] = {}
+    # file provenance: every user_message seq that introduced a file id.
+    file_seqs: dict[str, list[int]] = {}
     for ev in events:
         if ev.kind == "user_message" and ev.attachments:
             for att in ev.attachments:
                 fid = att.get("id") if isinstance(att, dict) else None
-                if fid and fid not in file_first_seq:
-                    file_first_seq[fid] = ev.seq
+                if fid:
+                    file_seqs.setdefault(fid, []).append(ev.seq)
 
     items: list[dict[str, Any]] = []
     for f in files:
+        seqs = file_seqs.get(f.id, [])
         items.append(
             {
                 "id": f.id,
                 "kind": "file",
-                "seq": file_first_seq.get(f.id),
+                "seq": seqs[0] if seqs else None,
+                "seqs": seqs,
+                "count": len(seqs),
+                "deleted": False,
                 "created_at": f.created_at.isoformat(),
                 "filename": f.filename,
                 "mime": f.mime,
@@ -193,32 +220,41 @@ async def get_session_ledger(
                 }
             )
 
-    # "Created & touched": derive files the agent wrote/edited from the
-    # write-ish tool_call arguments. Path-only (we don't snapshot bytes),
-    # de-duped by path to the most recent change; jump → that edit.
-    touched_by_path: dict[str, dict[str, Any]] = {}
+    # "Created & touched": one row per path across its write/edit/delete
+    # chain. count = operations, seqs = every change (backlinks), deleted =
+    # the last op removed the path. Path-only — bytes are not snapshotted.
+    touched: dict[str, dict[str, Any]] = {}
     for ev in events:
         if ev.kind != "tool_call":
             continue
-        name = (ev.tool or "").lower()
-        if not name and ev.exposed_tool:
-            name = ev.exposed_tool.rsplit("__", 1)[-1].lower()
-        if name not in _WRITE_TOOLS:
+        op = _file_op(_tool_name(ev))
+        if not op:
             continue
         path = _extract_path(ev.arguments)
         if not path:
             continue
-        touched_by_path[path] = {
-            "id": f"touch:{ev.seq}",
-            "kind": "touched",
-            "seq": ev.seq,
-            "created_at": ev.created_at.isoformat(),
-            "filename": path.rsplit("/", 1)[-1] or path,
-            "source": "agent",
-            "path": path,
-            "label": ev.exposed_tool or ev.tool,
-        }
-    items.extend(touched_by_path.values())
+        rec = touched.setdefault(
+            path,
+            {
+                "id": f"touch:{ev.seq}",
+                "kind": "touched",
+                "seq": ev.seq,
+                "seqs": [],
+                "count": 0,
+                "deleted": False,
+                "created_at": ev.created_at.isoformat(),
+                "filename": path.rsplit("/", 1)[-1] or path,
+                "source": "agent",
+                "path": path,
+                "label": ev.exposed_tool or ev.tool,
+            },
+        )
+        rec["seqs"].append(ev.seq)
+        rec["count"] += 1
+        rec["seq"] = ev.seq  # primary jump = latest change
+        rec["created_at"] = ev.created_at.isoformat()
+        rec["deleted"] = op == "delete"
+    items.extend(touched.values())
 
     items.sort(key=lambda it: it["seq"] if it["seq"] is not None else 10**12)
     return items

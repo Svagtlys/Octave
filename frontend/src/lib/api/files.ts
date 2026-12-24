@@ -39,6 +39,9 @@ export interface LedgerItem {
   tool?: string;
   exposed_tool?: string;
   path?: string;
+  count?: number;
+  deleted?: boolean;
+  seqs?: number[];
 }
 
 export async function listSessionLedger(sessionId: string): Promise<LedgerItem[]> {

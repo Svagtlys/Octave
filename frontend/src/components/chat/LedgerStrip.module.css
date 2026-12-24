@@ -153,3 +153,4 @@
 .timeline { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .timeline .actList,
 .timeline .actRow { width: 100%; }
+.deleted { color: var(--color-err); text-decoration: line-through; }

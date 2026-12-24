@@ -120,6 +120,7 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
   const FileThumb = ({ it }: { it: LedgerItem }) => {
     const meta = fileMetaOf(it, sessionId);
     const isImg = (it.mime ?? '').startsWith('image/');
+    const nSeqs = it.seqs?.length ?? 0;
     return (
       <div className={styles.thumbWrap}>
         <button
@@ -141,11 +142,15 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
           <button
             type="button"
             className={styles.jump}
-            title={`Jump to where “${it.filename}” entered the page`}
+            title={
+              nSeqs > 1
+                ? `Appears in ${nSeqs} places — jump to first`
+                : `Jump to where “${it.filename}” entered the page`
+            }
             aria-label={`Jump to source of ${it.filename}`}
             onClick={() => jump(it.seq)}
           >
-            ↳
+            ↳{nSeqs > 1 ? nSeqs : ''}
           </button>
         )}
       </div>
@@ -169,21 +174,27 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
   );
 
   // A file the agent wrote/edited (path-only, from write/edit tool args).
-  const TouchedRow = ({ it }: { it: LedgerItem }) => (
-    <button
-      type="button"
-      className={styles.actRow}
-      disabled={it.seq == null}
-      title={it.seq != null ? `Jump to the edit of “${it.path ?? it.filename}”` : ''}
-      onClick={() => jump(it.seq)}
-    >
-      <span className={styles.glyph} aria-hidden="true">
-        ✎
-      </span>
-      <span className={styles.actName}>{it.path ?? it.filename}</span>
-      <span className={styles.jumpHint}>edited</span>
-    </button>
-  );
+  const TouchedRow = ({ it }: { it: LedgerItem }) => {
+    const n = it.count ?? 1;
+    const hint = it.deleted ? 'deleted' : n > 1 ? `edited ×${n}` : 'edited';
+    return (
+      <button
+        type="button"
+        className={styles.actRow}
+        disabled={it.seq == null}
+        title={it.seq != null ? `Jump to “${it.path ?? it.filename}” in the transcript` : it.path ?? ''}
+        onClick={() => jump(it.seq)}
+      >
+        <span className={styles.glyph} aria-hidden="true">
+          {it.deleted ? '🗑' : '✎'}
+        </span>
+        <span className={`${styles.actName} ${it.deleted ? styles.deleted : ''}`}>
+          {it.path ?? it.filename}
+        </span>
+        <span className={`${styles.jumpHint} ${it.deleted ? styles.deleted : ''}`}>{hint}</span>
+      </button>
+    );
+  };
 
   return (
     <div className={styles.wrap}>

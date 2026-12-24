@@ -157,6 +157,11 @@ class PiRuntime:
         # WS send path; stream rows accumulate per turn and commit on
         # settle. See pi_bridge/persist.py.
         self.transcript = TranscriptWriter(session_factory)
+        # Automatic session titling (fire-and-forget, best-effort): a busy-set
+        # guard per (session, stage) and the first-user seed the model-rename
+        # stage folds in. Naming must never affect the conversation.
+        self._naming_busy: set[str] = set()
+        self._autoname_seed: dict[str, str] = {}
         self._turn_text: dict[str, list[str]] = {}
         self._turn_thinking: dict[str, list[str]] = {}
         # (session_id, ui request id) -> pi dialog method, recorded when
@@ -353,6 +358,81 @@ class PiRuntime:
         result = await self._handoff.run(session_id, to_host=to_host)
         self._fanout(session_id, {"type": "session_handoff", **result.as_dict()})
         return result.as_dict()
+
+    def _schedule_autoname(self, session_id: str, stage: str, seed: str) -> None:
+        """Queue a best-effort title for stage ``user`` or ``assistant``.
+        Fire-and-forget like mirroring: a naming failure never touches the
+        turn. One in-flight task per (session, stage)."""
+        seed = (seed or "").strip()
+        key = f"{session_id}:{stage}"
+        if not seed or key in self._naming_busy:
+            return
+        if stage == "user":
+            self._autoname_seed[session_id] = seed
+        self._naming_busy.add(key)
+
+        async def _run() -> None:
+            try:
+                await self._autoname(session_id, stage, seed)
+            except Exception:  # noqa: BLE001 - cosmetic, like mirroring
+                log.debug("auto-title failed for %s", session_id[:8], exc_info=True)
+            finally:
+                self._naming_busy.discard(key)
+
+        try:
+            asyncio.get_running_loop().create_task(_run())
+        except RuntimeError:  # no loop on this thread — skip this stage
+            self._naming_busy.discard(key)
+
+    async def _autoname(self, session_id: str, stage: str, seed: str) -> None:
+        from sqlalchemy import select
+
+        from octave.db.models.base import utcnow
+        from octave.db.models.sessions import Session
+        from octave.services.naming import suggest_title
+
+        async with self._session_factory() as db:
+            cur = (
+                await db.execute(
+                    select(Session.title_source).where(Session.id == session_id)
+                )
+            ).first()
+            if cur is None:
+                return
+            source = cur[0]
+            # Never clobber a user's name. Stage gates encode the state
+            # machine: None --(user msg)--> auto1 --(model msg)--> auto.
+            if source == "user":
+                return
+            if stage == "user" and source is not None:
+                return
+            if stage == "assistant" and source != "auto1":
+                return
+            prompt = seed
+            if stage == "assistant":
+                first_user = self._autoname_seed.get(session_id, "")
+                if first_user:
+                    prompt = f"{first_user}\n[the assistant began: {seed}]"
+            title = await suggest_title(prompt)
+            if not title:
+                return
+            new_source = "auto1" if stage == "user" else "auto"
+            await db.execute(
+                Session.__table__.update()
+                .where(Session.id == session_id)
+                .values(title=title, title_source=new_source, updated_at=utcnow())
+            )
+            await db.commit()
+
+        # Best-effort cosmetics: pi's own name, and a live rename to the UI
+        # (unknown frame types are ignored by clients, so this is additive).
+        client = self.supervisor.client(session_id)
+        if client is not None:
+            try:
+                await client.request("set_session_name", name=title)
+            except Exception:  # noqa: BLE001 - pi naming is cosmetic
+                pass
+        self._fanout(session_id, {"type": "session_renamed", "title": title})
 
     def _maybe_mirror(self, session_id: str) -> None:
         """Post-turn mirror push, fire-and-forget. Mirroring is
@@ -902,6 +982,8 @@ class PiRuntime:
                     EventKind.ASSISTANT_MESSAGE,
                     {"content": text, "thinking": thinking or None},
                 )
+            if text.strip():
+                self._schedule_autoname(session_id, "assistant", text)
 
     async def record_user_message(
         self,
@@ -928,6 +1010,7 @@ class PiRuntime:
             payload,
             author_participant_id=author,
         )
+        self._schedule_autoname(session_id, "user", text)
 
     def _on_state_change(self, sess: SupervisedSession) -> None:
         if sess.liveness is not SessionLiveness.LIVE and sess.crash_info:

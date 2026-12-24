@@ -210,6 +210,7 @@ async def _create_page(
         owner_user_id=owner_id,
         owner_participant_id=part_id,
         title=title,
+        title_source=("user" if title else None),
         runtime_host=host,
         notebook_id=notebook_id,
     )
@@ -302,6 +303,9 @@ async def update_session(
     values: dict[str, object] = {"updated_at": utcnow()}
     if "title" in fields:
         values["title"] = body.title
+        # A manual rename locks the title (the auto-namer never touches
+        # 'user'); clearing via title:null resets to None so auto resumes.
+        values["title_source"] = "user" if body.title else None
     if "notebook_id" in fields:
         values["notebook_id"] = body.notebook_id
     await commit_writes(

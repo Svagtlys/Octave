@@ -160,6 +160,7 @@ class SessionStore:
         owner_user_id: str,
         owner_participant_id: str,
         title: str | None,
+        title_source: str | None = None,
         runtime_host: str | None = None,
         notebook_id: str | None = None,
     ) -> Session:
@@ -172,6 +173,7 @@ class SessionStore:
             created_by_user_id=owner_user_id,
             status="active",
             title=title,
+            title_source=title_source,
             runtime_host=runtime_host or "local",
             notebook_id=notebook_id,
         )

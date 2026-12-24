@@ -98,7 +98,9 @@ async function completeOnce(
 	const response = await ctx.modelRegistry.complete(
 		model,
 		{ messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() }] },
-		{ maxTokens, signal, cacheRetention: "none", sessionId: uuidv7() },
+		// Low temperature for summarisation: faithful and repeatable, so the
+		// map-reduce stops paraphrasing away exact file paths / identifiers.
+		{ maxTokens, signal, cacheRetention: "none", sessionId: uuidv7(), temperature: 0.2 },
 	);
 	const body = (response.content ?? [])
 		.filter((c: any) => c.type === "text")

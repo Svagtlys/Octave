@@ -100,6 +100,10 @@ class Session(Base):
     then runs on the house baseline alone."""
 
     title: Mapped[str | None] = mapped_column(Text)
+    title_source: Mapped[str | None] = mapped_column(Text)
+    """How ``title`` was set: ``user`` (renamed manually — never auto-replaced),
+    ``auto1`` (auto-named from the first user message, model stage pending),
+    ``auto`` (auto-titled, final), or None (untitled)."""
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     """G (docs/TODO.md): soft delete. Set by DELETE (undoable), NULL for
     live rows. Every user-facing read filters ``deleted_at IS NULL``;

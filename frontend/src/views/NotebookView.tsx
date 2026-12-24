@@ -213,7 +213,7 @@ export default function NotebookView({ notebookId }: NotebookViewProps) {
                 }}
               />
             ) : (
-              <span>{p.title ?? 'Untitled page'}</span>
+              <span className={styles.pageTitle}>{p.title ?? 'Untitled page'}</span>
             )}
             {pageEdit?.id !== p.id && confirmDelete !== p.id && (
               <span

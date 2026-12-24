@@ -163,3 +163,10 @@ textarea,
 select {
   font-family: inherit;
 }
+
+/* Mobile: never let a page scroll sideways; content fits the phone.
+   Child scroll containers (overflow-x:auto) and fixed drawers still work. */
+html,
+body {
+  overflow-x: hidden;
+}

@@ -551,6 +551,12 @@ changes what it costs.
         consumers (HealthStatus, SetupView, PlaceholderView, LoginView) follow
         the theme and re-resolve live on toggle. `ribbonRed/Blue/Green` kept
         as hex (no tokens yet). `tsc -b` clean.
+  - [x] **Discoverability (2026-12-24)**: `/settings` had no nav entry at all
+        (reachable only via Appendix). Added a **Settings** link + a compact
+        sun/moon **ThemeToggle** (Auto→Light→Dark, `ThemeToggle.tsx`) to the
+        always-mounted SpineNav rail, so the theme is changeable from any page.
+        Toggle icons use `currentColor` (theme-agnostic). Settings card stays
+        as the explicit Light/Dark/Auto control.
   - [ ] Persist the mode on the **user row** (like voice prefs) rather than
         only `localStorage`, so it follows the user across devices.
   - [ ] Verify ledger thumbnails + PDF frames (already-dark surfaces) don't

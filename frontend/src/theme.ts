@@ -1,24 +1,29 @@
-// Shared color tokens for the application shell — Notebook paper skin (E³,
-// plan 2026-12-29). Mirrors src/index.css (single source of truth for
-// CSS-module consumers). Inline styles reference these constants.
+// Shared color tokens for inline JS styles — Notebook paper skin (E³,
+// plan 2026-12-29). These resolve to the CSS custom properties in
+// index.css (:root light, [data-theme="dark"] override) rather than literal
+// hex, so any inline `style={{ color: colors.text }}` follows the active
+// theme AND re-resolves live when data-theme flips — no React re-render.
+// Keep the key set in sync with the --color-* tokens in index.css.
 
 export const colors = {
-  bg: '#efe9dc', // desk
-  bgDeep: '#e7e0d1',
-  panel: '#faf6ee', // paper
-  border: '#e4ddd0',
-  text: '#23201c', // ink
-  textDim: '#8a8378',
-  accent: '#9a6b3f', // sepia
-  accentSoft: 'rgba(154, 107, 63, 0.12)',
-  ember: '#b3541e',
-  ok: '#5d7a4a',
-  okSoft: 'rgba(93, 122, 74, 0.14)',
-  err: '#a53f3f',
-  errSoft: 'rgba(165, 63, 63, 0.1)',
-  warn: '#b08a2e',
-  warnSoft: 'rgba(176, 138, 46, 0.14)',
-  sticky: '#f6e9a8',
+  bg: 'var(--color-bg)', // desk
+  bgDeep: 'var(--color-bg-deep)',
+  panel: 'var(--color-panel)', // paper
+  border: 'var(--color-border)',
+  text: 'var(--color-text)', // ink
+  textDim: 'var(--color-text-dim)',
+  accent: 'var(--color-accent)', // sepia
+  accentSoft: 'var(--color-accent-soft)',
+  ember: 'var(--color-ember)',
+  ok: 'var(--color-ok)',
+  okSoft: 'var(--color-ok-soft)',
+  err: 'var(--color-err)',
+  errSoft: 'var(--color-err-soft)',
+  warn: 'var(--color-warn)',
+  warnSoft: 'var(--color-warn-soft)',
+  sticky: 'var(--color-sticky)',
+  // Ribbon lanes have no --color-* token yet (RibbonRail styles them via
+  // module CSS); keep literal hex until they're tokenized.
   ribbonRed: '#b04a5a',
   ribbonBlue: '#4a6fa5',
   ribbonGreen: '#5d7a4a',

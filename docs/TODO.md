@@ -546,11 +546,13 @@ changes what it costs.
         `SettingsView` shows an **Appearance** card (`ThemeCard.tsx`) with the
         Light/Dark/Auto `Select`. `tsc -b` clean; live on the running vite dev
         server via HMR.
-  - [ ] Remaining sweep: ~29 inline-style consumers of the JS `colors` object
-        (`src/theme.ts`, 4 TSX files) still resolve to light hex and don't
-        flip with `data-theme` — convert them to `var(--color-*)` (or read the
-        live tokens) so those surfaces follow the theme. `lib/theme.ts` already
-        dispatches an `octave:theme` CustomEvent for any surface that needs a
-        reactive refresh.
+  - [x] **Inline-style sweep (2026-12-24)**: changed `src/theme.ts` `colors`
+        values from literal hex to `var(--color-*)`, so all ~29 inline
+        consumers (HealthStatus, SetupView, PlaceholderView, LoginView) follow
+        the theme and re-resolve live on toggle. `ribbonRed/Blue/Green` kept
+        as hex (no tokens yet). `tsc -b` clean.
   - [ ] Persist the mode on the **user row** (like voice prefs) rather than
         only `localStorage`, so it follows the user across devices.
+  - [ ] Verify ledger thumbnails + PDF frames (already-dark surfaces) don't
+        double-flip under `[data-theme=dark]`; add `--color-ribbon-*` tokens
+        and tokenize `RibbonRail` module CSS.

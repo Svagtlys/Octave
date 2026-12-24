@@ -219,18 +219,20 @@ The ledger is file-centric today: `SessionFile` (backend
 /sessions/{id}/files` + `LedgerStrip`. These two grow it from "what the
 user attached" into "what this page is made of."
 
-- [ ] **Tool calls in the ledger** — surface a page's agent tool calls in
-      the ledger view, not only in the inline transcript. Source: transcript
-      `events` (kind=`tool_call`/`tool_result`) + `SessionFile`, merged by a
-      new `GET /sessions/{id}/ledger` (additive, no migration).
-      - [ ] View modes: **Sections (Files / Activity) — default** ↔
-            **Chronological** (merged by time). Toggle in the strip.
-      - [ ] **Provenance jump:** every ledger row (file or tool call) has a
-            click affordance → jump to / reveal the transcript entry(-ies)
-            it was used in or affected. Tool calls carry their event id
-            directly; files need a link to the message(s) that introduced /
-            used them (add event/msg ref at mirror time, or resolve from
-            transcript refs).
+- [x] **Tool calls in the ledger** (v1, 2026-12-24) — `GET
+      /sessions/{id}/ledger` merges `SessionFile` + `tool_call` events
+      (`session_store.list_ledger_events`); `LedgerStrip` shows both.
+      - [x] View modes: **Sections (Files / Activity) — default** ↔
+            **Timeline**, toggle in the strip, persisted (`octave.ledgerMode`).
+      - [x] **Provenance jump (v1):** every row has a jump control →
+            `requestJump(seq)` scrolls + highlights the transcript entry it
+            came from (tool call → its own `seq`; file → the message that
+            introduced it).
+      - [ ] **Full backlinks (v2):** "which responses later referenced this
+            file" — scan assistant content for file refs → multiple seqs per
+            row. (Follow-up.)
+      - [ ] Tool-call **status** (ok/error) badge — needs pairing tool_call ↔
+            tool_result `is_error`.
 - [ ] **Show created & touched files in the ledger** — when agent tools
       write/edit files for a page, list them as ledger items
       (`source = agent`), so the page shows what the model produced or

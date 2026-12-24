@@ -238,10 +238,14 @@ user attached" into "what this page is made of."
       write/edit/patch/multiedit tool_call arguments — no ingestion or byte
       capture). Listed under Files and Timeline, jump → the edit; de-duped
       by path to latest.
-      - [ ] v2: **snapshot/view content** of created/touched files (currently
-            path-only — clicking jumps, doesn't open the file).
-      - [ ] v2: also surface **deleted** paths distinctly, and dedupe a
-            create→edit chain of the same file into one row with a count.
+      - [ ] v2: **snapshot/view content** of created/touched files — clicking
+            still only jumps. Needs a **sandboxed** fs read (realpath-
+            containment inside the session's pi-home, viewable-mime + size
+            caps), NOT a raw read-from-args endpoint. Deliberately deferred.
+      - [x] v2: **deleted paths** surfaced (🗑 struck-through) + a create→edit
+            chain collapses to **one row with a ×N count** (jump = latest).
+      - [x] v2: **backlinks** — attachment files record every message seq
+            that introduced them; jump badge shows ↳N.
 - [ ] **Draw on context-ledger items** — annotation layer over ledger
       viewers: freehand ink, arrows, rectangles; strokes persist as
       first-class ledger annotations (not flattened pixels) and flow

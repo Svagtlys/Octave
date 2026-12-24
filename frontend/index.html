@@ -15,6 +15,23 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Octave" />
     <script>
+      // Theme pre-paint (dark mode). Applies the stored mode before the
+      // stylesheet paints so there is no light flash. lib/theme.ts re-applies
+      // on boot to sync the meta tag and follow the OS while in 'auto'.
+      try {
+        var m = localStorage.getItem('octave.theme') || 'auto';
+        var dark =
+          m === 'dark' ||
+          (m === 'auto' &&
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute(
+          'data-theme',
+          dark ? 'dark' : 'light'
+        );
+      } catch (e) { /* private mode — CSS default (light) stands */ }
+    </script>
+    <script>
       // Zoom is FROZEN in CSS (see index.css: html{zoom:1.5} + --ui-zoom).
       // This script is only the per-browser escape hatch: an explicit
       // localStorage value overrides both, e.g. 'octave.uiZoom'='1'.

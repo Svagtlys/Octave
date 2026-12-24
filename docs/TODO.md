@@ -538,3 +538,19 @@ changes what it costs.
       voice prefs), respect `prefers-color-scheme` on first load. Watch:
       ledger thumbnails and PDF frames sit on dark already — tokenizing
       must not flip those twice.
+  - [x] **Foundation (2026-12-24)**: `[data-theme=dark]` palette override in
+        `index.css` (light stays default — zero risk until toggled); theme
+        controller `src/lib/theme.ts` (light/dark/auto, `localStorage`
+        'octave.theme', `prefers-color-scheme` in auto + OS-change listener);
+        no-FOUC pre-paint script in `index.html`; `main.tsx` boots `initTheme`;
+        `SettingsView` shows an **Appearance** card (`ThemeCard.tsx`) with the
+        Light/Dark/Auto `Select`. `tsc -b` clean; live on the running vite dev
+        server via HMR.
+  - [ ] Remaining sweep: ~29 inline-style consumers of the JS `colors` object
+        (`src/theme.ts`, 4 TSX files) still resolve to light hex and don't
+        flip with `data-theme` — convert them to `var(--color-*)` (or read the
+        live tokens) so those surfaces follow the theme. `lib/theme.ts` already
+        dispatches an `octave:theme` CustomEvent for any surface that needs a
+        reactive refresh.
+  - [ ] Persist the mode on the **user row** (like voice prefs) rather than
+        only `localStorage`, so it follows the user across devices.

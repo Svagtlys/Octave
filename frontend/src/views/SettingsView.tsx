@@ -26,6 +26,7 @@ import {
 import DevicesCard from './DevicesCard';
 import McpSettingsCard from './McpSettingsCard';
 import ModelTagsCard from './ModelTagsCard';
+import ThemeCard from './ThemeCard';
 import styles from './SettingsView.module.css';
 
 interface FormState {
@@ -181,6 +182,7 @@ export default function SettingsView() {
   return (
     <TooltipProvider>
       <section>
+        <ThemeCard />
         {loadState === 'loading' && (
           <p className={styles.status} role="status">
             Loading settings…

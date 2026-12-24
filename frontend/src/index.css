@@ -42,6 +42,32 @@
   --focus-ring: 0 0 0 2px var(--color-panel), 0 0 0 4px var(--color-accent);
 }
 
+/* Dark "night desk" skin. Overrides ONLY the palette tokens — spacing,
+   radius, type and zoom stay shared with light. Activated by <html
+   data-theme="dark"> (see lib/theme.ts). Equal specificity to :root, so it
+   must sit AFTER the :root block above to win. Light remains the default:
+   with no data-theme attribute, the :root values stand. NOTE: components
+   that style via the inline JS `colors` object (src/theme.ts) rather than
+   var(--color-*) do not flip yet — remaining sweep, see docs/TODO.md. */
+[data-theme='dark'] {
+  --color-bg: #1b1814;          /* night desk */
+  --color-bg-deep: #131009;     /* night desk, deeper */
+  --color-panel: #242019;       /* dark paper */
+  --color-border: #35302a;      /* rule */
+  --color-text: #ece4d6;        /* warm light ink */
+  --color-text-dim: #9c9488;    /* faint */
+  --color-accent: #c79a6b;      /* sepia, lifted for contrast */
+  --color-accent-soft: rgba(199, 154, 107, 0.16);
+  --color-ember: #d5723a;
+  --color-ok: #83a86c;
+  --color-ok-soft: rgba(131, 168, 108, 0.18);
+  --color-err: #d97070;
+  --color-err-soft: rgba(217, 112, 112, 0.16);
+  --color-warn: #d3ad4e;
+  --color-warn-soft: rgba(211, 173, 78, 0.18);
+  --color-sticky: #574d24;      /* pinned highlight (light text sits on it) */
+}
+
 * {
   margin: 0;
   padding: 0;

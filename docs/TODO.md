@@ -1,5 +1,9 @@
 # Octave — Development Todo List
 
+> **Start here:** [HANDOFF.md](HANDOFF.md) — live operational state, deploy
+> recipe, infra gotchas (Lemonade/Qdrant/pi-homes), and pending actions as of
+> this session. TODO.md below is the durable roadmap.
+
 > **Partly historical (2026-12-18):** several sections here predate the pi
 > runtime swap ([ADR 0004](adr/0004-agent-runtime-delegation-to-pi.md)) —
 > items they deleted (agent loop, message routing, multi-agent workflows,

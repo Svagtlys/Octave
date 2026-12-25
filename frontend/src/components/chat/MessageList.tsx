@@ -259,9 +259,18 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
                   ? isAgent
                     ? <Md text={message.content} />
                     : message.content
-                  : (
-                    <span className={styles.corrupt}>[unavailable message content]</span>
-                  )}
+                  : // Empty text with reasoning = a turn cut off before the
+                    // model produced an answer (a mid-thinking steer/abort),
+                    // not a corrupt row — label it honestly, keep the
+                    // Thinking block above. Genuine corruption = no content
+                    // AND no thinking.
+                    message.thinking ? (
+                      <span className={styles.thinkingHint}>
+                        (interrupted before a reply — steer or send again)
+                      </span>
+                    ) : (
+                      <span className={styles.corrupt}>[unavailable message content]</span>
+                    )}
                 {message.attachments && message.attachments.length > 0 && (
                   <span className={styles.imageRow}>
                     {message.attachments.map((a) => (

@@ -135,6 +135,25 @@ describe('MessageList', () => {
     expect(screen.getByText('[unavailable message content]')).toBeDefined();
   });
 
+  it('labels an interrupted (thinking-only) agent turn honestly, not as corrupt', () => {
+    render(
+      <MessageList
+        messages={[
+          msg({
+            author: 'Octave',
+            kind: 'agent_message',
+            content: null,
+            thinking: 'The user gave me a task list (a few to-dos):',
+          }),
+        ]}
+      />
+    );
+    // Reasoning is preserved, and the empty answer reads as interrupted.
+    expect(screen.getByText('The user gave me a task list (a few to-dos):')).toBeDefined();
+    expect(screen.getByText(/interrupted before a reply/)).toBeDefined();
+    expect(screen.queryByText('[unavailable message content]')).toBeNull();
+  });
+
   it('builds avatar initials from first and last name parts', () => {
     const { rerender } = render(<MessageList messages={[msg({ author: 'Alice Lee' })]} />);
     expect(screen.getByText('AL')).toBeDefined();

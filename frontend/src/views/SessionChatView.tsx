@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PaletteIcon, PinIcon, QuoteIcon, XIcon } from '../components/ui/icons';import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../lib/api/client';
 import { fetchLatestMessages, fetchOlderMessages, updateSession } from '../lib/api/sessions';
@@ -105,6 +105,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // Ref mirror of the transcript so the WS frame sink never sees a stale
   // closure (the hook installs the sink once per connection).
   const messagesRef = useRef<TranscriptMessage[]>([]);
+  // Pending "load older" anchor: preserve the visible position when rows
+  // are prepended above the viewport (see loadOlder + the layout effect).
+  const pendingAnchorRef = useRef<{ top: number; height: number } | null>(null);
   // Live assistant bubbles need the bound agent's name before any
   // transcript reload; kept fresh below where agentValue resolves.
   const agentNameRef = useRef('Octave');
@@ -165,6 +168,12 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       // sessionId changed (or a reload started) while the page was in
       // flight — dropping it keeps the list consistent with its cursor.
       if (requestRef.current !== requestId) return;
+      // Anchor for the prepend: remember where the user is looking so the
+      // layout effect can shift by exactly the prepended height.
+      const anchorEl = scrollRegionRef.current;
+      if (anchorEl) {
+        pendingAnchorRef.current = { top: anchorEl.scrollTop, height: anchorEl.scrollHeight };
+      }
       applyMessages((prev) => [...page.items, ...prev]);
       setPrevCursor(page.prev_cursor);
     } catch (err) {
@@ -191,6 +200,10 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         setPiTurn(piTurnRef.current);
         if (frame.state === 'crashed' || frame.state === 'failed') {
           setAwaitingReply(false);
+        } else if (frame.state === 'spawning') {
+          // A spawn only happens in service of a prompt — the run is on its
+          // way even if this client didn't send it (another tab, refresh).
+          setAwaitingReply(true);
         }
         return;
       }
@@ -223,6 +236,19 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         }
         piTurnRef.current = applyPiEnvelope(piTurnRef.current, env);
         setPiTurn(piTurnRef.current);
+        // The dock's "running" must track ACTUAL pi activity, not just this
+        // client's send intent: runs started elsewhere (another tab, a page
+        // refresh mid-run) stream in here too — and the state line used to
+        // sit at "idle" while the model thought. settled/crash/error clear
+        // it; these frames are authoritative proof the run is live.
+        if (
+          env.t === 'thinking' ||
+          env.t === 'delta' ||
+          env.t === 'tool_start' ||
+          env.t === 'tool_update'
+        ) {
+          setAwaitingReply(true);
+        }
         return;
       }
       if (frame.type === 'error') {
@@ -484,6 +510,94 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   }, [jumpSeq, clearJump]);
 
 
+  // Preserve the reading position across a "load older" prepend: the new
+  // rows land ABOVE the viewport, so shift scrollTop by the added height.
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current;
+    if (!anchor) return;
+    pendingAnchorRef.current = null;
+    const el = scrollRegionRef.current;
+    if (el && el.scrollHeight !== anchor.height) {
+      el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
+    }
+  }, [messages]);
+
+  // ---- auto-follow (stick-to-bottom) ------------------------------------
+  // Chat convention: while the user sits at the bottom, the view follows
+  // new content as it lands — streaming deltas, new rows, image loads,
+  // tool cards. Scroll up to read history and we never yank them back;
+  // a "↓ latest" pill offers the return trip instead.
+  const scrollRegionRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const pinnedRef = useRef(true); // near-bottom — read on every growth frame
+  const [pinned, setPinned] = useState(true);
+  const [newWhileAway, setNewWhileAway] = useState(false);
+  const openedForRef = useRef<string | null>(null); // session opened at bottom
+  const NEAR_BOTTOM_PX = 96;
+
+  const scrollToBottom = useCallback((smooth: boolean) => {
+    const el = scrollRegionRef.current;
+    if (!el) return;
+    if (smooth) void el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    else el.scrollTop = el.scrollHeight;
+  }, []);
+
+  // Track the user's position inside the transcript scroller. The handler
+  // only flips React state when the near-bottom threshold is crossed.
+  useEffect(() => {
+    if (state !== 'ready') return;
+    const el = scrollRegionRef.current;
+    if (!el) return;
+    const sync = () => {
+      const near =
+        el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
+      pinnedRef.current = near;
+      setPinned((prev) => (prev === near ? prev : near));
+      if (near) setNewWhileAway(false);
+    };
+    sync();
+    el.addEventListener('scroll', sync, { passive: true });
+    return () => el.removeEventListener('scroll', sync);
+  }, [state]);
+
+  // Open each session at its newest message.
+  useEffect(() => {
+    if (state !== 'ready' || openedForRef.current === sessionId) return;
+    openedForRef.current = sessionId;
+    requestAnimationFrame(() => scrollToBottom(false));
+  }, [state, sessionId, scrollToBottom]);
+
+  // Follow content growth while pinned. ResizeObserver fires after layout,
+  // so the snap lands in the same frame the height changed — one mechanism
+  // covers streaming text, appended rows, image loads and tool cards.
+  useEffect(() => {
+    if (state !== 'ready') return;
+    const scroller = scrollRegionRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+    let lastHeight = content.offsetHeight;
+    const ro = new ResizeObserver(() => {
+      const h = content.offsetHeight;
+      const grew = h > lastHeight;
+      lastHeight = h;
+      if (!grew) return;
+      if (pinnedRef.current) {
+        scroller.scrollTop = scroller.scrollHeight;
+      } else if (openedForRef.current === sessionId) {
+        setNewWhileAway(true); // history is being read; offer the pill
+      }
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [state, sessionId]);
+
+  // A session switch starts fresh: pinned at bottom, no pending pill.
+  useEffect(() => {
+    pinnedRef.current = true;
+    setPinned(true);
+    setNewWhileAway(false);
+  }, [sessionId]);
+
   const handlePinToMargin = useCallback(
     (m: TranscriptMessage) => {
       if (!m.content) return;
@@ -499,11 +613,20 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     (rawText: string, images: ImageAttachment[] = [], docs: DocAttachment[] = []) => {
       setError(null);
       const text = composeWithCitations(marginRefs, rawText);
+      // A send while we're awaiting a reply is a STEER. Pi delivers it after
+      // the current tool calls, before the next LLM call — WITHOUT aborting
+      // what's streaming (agent-loop drains the queue between LLM calls). So
+      // the live turn must survive the send: wiping piTurn here is how a
+      // steered reply lost its head and popped an open Thinking block over
+      // an in-flight answer. Only a genuinely fresh run starts clean.
+      const isSteer = awaitingReply;
       sendUserMessage(text, images, docs);
       clearCites();
-      setProvisional(EMPTY_PROVISIONAL);
-      piTurnRef.current = { ...EMPTY_PI_TURN, harness: piTurnRef.current.harness };
-      setPiTurn(piTurnRef.current);
+      if (!isSteer) {
+        setProvisional(EMPTY_PROVISIONAL);
+        piTurnRef.current = { ...EMPTY_PI_TURN, harness: piTurnRef.current.harness };
+        setPiTurn(piTurnRef.current);
+      }
       setAwaitingReply(true);
       if (piMode) {
         // No server echo in pi mode: render the user's row immediately
@@ -533,7 +656,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         ]);
       }
     },
-    [sendUserMessage, piMode, applyMessages, marginRefs, clearCites]
+    [sendUserMessage, piMode, applyMessages, marginRefs, clearCites, awaitingReply]
   );
 
   // Page header data (Notebook UI): the summary carries title/notebook/pin;
@@ -758,7 +881,8 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         )}
         {state === 'ready' && (
           <>
-            <div className={styles.scrollRegion}>
+            <div className={styles.scrollRegion} ref={scrollRegionRef}>
+              <div ref={contentRef}>
             {prevCursor !== null && (
               <div className={styles.loadMore}>
                 <Button variant="ghost" size="sm" onClick={loadOlder} disabled={prepending}>
@@ -846,7 +970,22 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 onOpenLedger={() => chrome.setDockOpen(true)}
               />
             )}
+              </div>
             </div>
+            {!pinned && newWhileAway && (
+              <button
+                type="button"
+                className={styles.latestPill}
+                aria-label="Jump to the latest messages"
+                title="New content while you were reading — jump to latest"
+                onClick={() => {
+                  setNewWhileAway(false);
+                  scrollToBottom(true);
+                }}
+              >
+                ↓ latest
+              </button>
+            )}
             <div className={styles.composerArea}>
               <div className={styles.voiceRow}>
                 <span className={styles.hostLabel}>Read aloud</span>

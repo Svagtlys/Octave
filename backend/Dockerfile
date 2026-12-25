@@ -62,10 +62,11 @@ RUN uv sync --frozen
 COPY runtime/extensions/ /app/extensions/
 COPY runtime/pi-template/ /app/pi-template/
 # Device-host sources for GET /api/devices/host.mjs (single-file pairing
-# assembly). routes/hostdist.py defaults to <repo>/host/src, which resolves
-# to /host/src inside the image — bake them so pairing works with no
-# OCTAVE_PI_HOST_SRC set. (Was 503-ing: "pi-host sources not found".)
-COPY host/src/ /host/src/
+# assembly). routes/hostdist.py resolves src=/host/src AND the entry
+# bootstrap=/host/bin/octave-pi-host.js (+ README.dist.md) as siblings, so
+# bake the whole host/ tree (.dockerignore drops host/dist + node_modules).
+# Was 503 (no /host/src) then 'missing entry bootstrap' (no /host/bin).
+COPY host/ /host/
 COPY --from=ui /fe/dist /app/static
 
 # Data layout. Volumes created here inherit this ownership — see compose.

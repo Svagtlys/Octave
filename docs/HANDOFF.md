@@ -104,6 +104,20 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
 - **Lemonade embeddings**: `Qwen3-Embedding-4B-GGUF-F16` = **2560-d**, via
   `/api/v1/embeddings`; client already exists: `octave/recall/lemonade.py:embed`.
 
+- **Multi-session per device (host v2, `0aa2d31`)**: a paired device now runs
+  *several* pi processes at once (one per Octave chat), multiplexed over the
+  single dial-out socket by a `sid` (= the `--session-id`) tag —
+  `octave_data`/`_host_data` envelopes + a `_host_hello{multi:true}` handshake.
+  Replaces the v1 "one pi per device" runner mutex (that was documented in
+  `device_registry.py`; the context-bleed + "pi in use" symptoms came from it).
+  Backward-compatible: legacy hosts with no `sid`/`_host_hello` still drive the
+  single implicit session. ⚠ The host **script is pinned where it lives** — to
+  upgrade a device re-download `host.mjs` onto it and restart
+  (`~/octave-pi-host/octave-pi-host.mjs` for `momo_desktop`). RAM nuance:
+  several chats on the *same* model share one Lemonade slot (fine); different
+  big models still can't be resident together. Same-user sessions share the
+  one pi-home (config read-only; sessions are separate `--session-id` files).
+
 ## ⚠ Pending actions (need the human / a fresh look)
 1. **~~Restart the lemonade container to activate config edits~~ — RESOLVED.**
    Lemonade was restarted several times this session (for the MTP fix), which

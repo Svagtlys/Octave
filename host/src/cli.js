@@ -160,15 +160,30 @@ function runConnection(cfg, dir, log) {
     const wsUrl = wsUrlFor(cfg.server, cfg.token);
     log.log?.(`connecting to ${cfg.server} ...`);
     const ws = new WebSocket(wsUrl, { headers: { Authorization: `Bearer ${cfg.token}` } });
-    let child = null;
+    // Multi-session (v2): one child per pi session, keyed by sid. The
+    // backend multiplexes several Octave chats over this single dial-out
+    // socket; every pi frame is tagged with its sid so we route to the
+    // right child. Announce capability so an older single-session backend
+    // can keep driving us one-at-a-time.
+    const sessions = new Map(); // sid -> { child, outBuf }
+    const refreshLock = new Map(); // homeDir -> in-flight refresh promise
+    const killSession = (sid) => {
+      const s = sessions.get(sid);
+      if (s && s.child && !s.child.killed) {
+        try { s.child.kill(); } catch { /* already gone */ }
+      }
+    };
 
-    ws.on("open", () => log.log?.("connected — waiting for sessions"));
+    ws.on("open", () => {
+      send(ws, { type: "_host_hello", multi: true });
+      log.log?.("connected — waiting for sessions");
+    });
     ws.on("close", () => {
-      if (child && !child.killed) child.kill();
+      for (const sid of sessions.keys()) killSession(sid);
       resolve();
     });
     ws.on("error", (err) => {
-      if (child && !child.killed) child.kill();
+      for (const sid of sessions.keys()) killSession(sid);
       reject(err);
     });
     ws.on("message", (raw) => {
@@ -179,23 +194,31 @@ function runConnection(cfg, dir, log) {
       } catch {
         return; // not JSON: nothing for us to do
       }
+      const sid = String(msg?.sid ?? "");
       if (msg?.type === "octave_spawn") {
         spawnSession(msg).catch((err) => {
           log.error?.(`spawn failed: ${err.message ?? err}`);
-          send(ws, { type: "_host_exit", code: null });
-          send(ws, { type: "_host_stderr", line: String(err.message ?? err) });
+          send(ws, { type: "_host_exit", sid, code: null });
+          send(ws, { type: "_host_stderr", sid, line: String(err.message ?? err) });
         });
       } else if (msg?.type === "octave_kill") {
-        if (child && !child.killed) child.kill();
+        if (sid) killSession(sid);
+        else for (const k of sessions.keys()) killSession(k);
+      } else if (msg?.type === "octave_data") {
+        const s = sessions.get(sid);
+        if (s && s.child && s.child.stdin && s.child.stdin.writable) {
+          if (process.env.OCTAVE_HOST_DEBUG) log.log?.(`-> pi[${sid}]: ${text.slice(0, 160)}`);
+          const line = typeof msg.line === "string" ? msg.line : JSON.stringify(msg.pi ?? {});
+          s.child.stdin.write(line + "\n");
+        }
       } else if (msg?.type === "_host_files") {
         handleFilesOp(msg).catch((err) => {
           log.error?.(`file op failed: ${err.message ?? err}`);
           send(ws, { type: "_host_files_resp", req: msg?.req, ok: false, reason: "host_error" });
         });
-      } else if (child?.stdin?.writable) {
-        if (process.env.OCTAVE_HOST_DEBUG) log.log?.(`-> pi: ${text.slice(0, 160)}`);
-        child.stdin.write(text + "\n");
       }
+      // Any other frame (including raw pi JSON from a legacy backend) is
+      // ignored: a multi-capable backend always wraps pi I/O in octave_data.
     });
 
     // -- session-file handoff (ADR 0006 M1) ---------------------------------
@@ -302,30 +325,38 @@ function runConnection(cfg, dir, log) {
     }
 
     async function spawnSession(msg) {
-      if (child && child.exitCode === null) {
-        throw new Error("a session is already running on this device");
+      const sid = String(msg.sid ?? "").replace(/[^A-Za-z0-9._-]/g, "_") || "default";
+      const existing = sessions.get(sid);
+      if (existing && existing.child && existing.child.exitCode === null) {
+        throw new Error(`session ${sid} is already running on this device`);
       }
       const home = String(msg.home ?? "default").replace(/[^A-Za-z0-9._-]/g, "_");
       const homeDir = path.join(dir, "homes", home);
-      await refreshBundle(cfg, homeDir, log);
-      try {
-        await ensureExtensionDeps(homeDir, log);
-      } catch (err) {
-        // A flaky npm registry must not blackhole the session: pi itself
-        // is a managed runtime and provisions what it needs at startup.
-        // Surface the problem (device stderr -> server logs, and pi will
-        // likely retry) but spawn anyway.
-        log.error?.(`extension deps install failed (spawning anyway): ${err.message ?? err}`);
-        send(ws, {
-          type: "_host_stderr",
-          line: `warning: extension deps install failed (pi may fetch them itself): ${String(err.message ?? err).slice(0, 200)}`,
-        });
+      // Serialize bundle refresh + dep install per HOME: concurrent
+      // sessions of the same user share this dir; the first spawn does the
+      // work, the rest await the same promise (no double npm-install race).
+      if (!refreshLock.has(homeDir)) {
+        const work = (async () => {
+          await refreshBundle(cfg, homeDir, log);
+          try {
+            await ensureExtensionDeps(homeDir, log);
+          } catch (err) {
+            log.error?.(`extension deps install failed (spawning anyway): ${err.message ?? err}`);
+            send(ws, {
+              type: "_host_stderr",
+              sid,
+              line: `warning: extension deps install failed (pi may fetch them itself): ${String(err.message ?? err).slice(0, 200)}`,
+            });
+          }
+        })().finally(() => refreshLock.delete(homeDir));
+        refreshLock.set(homeDir, work);
       }
+      await refreshLock.get(homeDir);
 
       const { command, prefixArgs, shell } = piCommand(cfg);
       const args = [...prefixArgs, ...(Array.isArray(msg.args) ? msg.args : [])];
-      log.log?.(`spawning pi for user ${home}: ${command} ${args.join(" ")}`);
-      child = spawn(command, args, {
+      log.log?.(`spawning pi for user ${home} [${sid}]: ${command} ${args.join(" ")}`);
+      const child = spawn(command, args, {
         cwd: homeDir,
         env: {
           ...process.env,
@@ -335,38 +366,43 @@ function runConnection(cfg, dir, log) {
         shell,
         windowsHide: true,
       });
-      send(ws, { type: "_host_ready", pid: child.pid });
+      const entry = { child, outBuf: "" };
+      sessions.set(sid, entry);
+      send(ws, { type: "_host_ready", sid, pid: child.pid });
 
-      let stdoutBuf = "";
       child.stdout.on("data", (chunk) => {
-        stdoutBuf += chunk.toString("utf8");
-        const lines = stdoutBuf.split("\n");
-        stdoutBuf = lines.pop();
+        entry.outBuf += chunk.toString("utf8");
+        const lines = entry.outBuf.split("\n");
+        entry.outBuf = lines.pop();
         for (const line of lines)
           if (line.trim()) {
-            if (process.env.OCTAVE_HOST_DEBUG) log.log?.(`pi ->: ${line.slice(0, 160)}`);
-            send(ws, line);
+            if (process.env.OCTAVE_HOST_DEBUG) log.log?.(`pi[${sid}] ->: ${line.slice(0, 160)}`);
+            send(ws, { type: "_host_data", sid, line });
           }
       });
       child.stderr.on("data", (chunk) => {
         for (const line of chunk.toString("utf8").split("\n")) {
-          if (line.trim()) send(ws, { type: "_host_stderr", line: line.trimEnd() });
+          if (line.trim()) send(ws, { type: "_host_stderr", sid, line: line.trimEnd() });
         }
       });
-      child.on("exit", (code, signal) => {
-        log.log?.(`pi exited: code=${code} signal=${signal}`);
+      const reap = (code, signal) => {
+        if (sessions.get(sid) !== entry) return; // already superseded
+        sessions.delete(sid);
         send(ws, {
           type: "_host_exit",
+          sid,
           code: code ?? (signal ? 128 : null),
           signal: signal ?? null,
         });
-        child = null;
+      };
+      child.on("exit", (code, signal) => {
+        log.log?.(`pi exited [${sid}]: code=${code} signal=${signal}`);
+        reap(code, signal);
       });
       child.on("error", (err) => {
-        log.error?.(`pi failed to start: ${err.message}`);
-        send(ws, { type: "_host_stderr", line: err.message });
-        send(ws, { type: "_host_exit", code: null });
-        child = null;
+        log.error?.(`pi failed to start [${sid}]: ${err.message}`);
+        send(ws, { type: "_host_stderr", sid, line: err.message });
+        reap(null, null);
       });
     }
   });

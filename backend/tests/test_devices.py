@@ -421,3 +421,57 @@ async def test_paired_device_inherits_code_owner(app_and_factory) -> None:
         assert paired.status_code == 201
         devices = (await client.get("/api/devices")).json()["devices"]
         assert [d["user_id"] for d in devices] == [owner_id]
+
+
+async def test_device_multiplex_two_sessions() -> None:
+    """One DeviceConnection carries two pi sessions (multi host); frames
+    demux by sid and one session's exit does not disturb the other."""
+    import asyncio
+
+    from octave.pi_bridge.device_registry import DeviceBusy, DeviceConnection
+
+    class FakeWS:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+
+        async def send_text(self, s: str) -> None:
+            self.sent.append(s)
+
+    ws = FakeWS()
+    conn = DeviceConnection("r1", "runner1", ws)
+    got: dict[str, list[str]] = {"A": [], "B": []}
+    exited: dict[str, int | None] = {}
+
+    conn.dispatch('{"type":"_host_hello","multi":true}')
+    assert conn.multi is True
+
+    conn.set_session("A", on_line=got["A"].append, on_exit=lambda rc: exited.setdefault("A", rc))
+    conn.set_session("B", on_line=got["B"].append, on_exit=lambda rc: exited.setdefault("B", rc))
+
+    sa = asyncio.create_task(conn.spawn({"args": [], "home": "u"}, sid="A"))
+    sb = asyncio.create_task(conn.spawn({"args": [], "home": "u"}, sid="B"))
+    await asyncio.sleep(0)  # let both send their octave_spawn
+
+    conn.dispatch('{"type":"_host_ready","sid":"A","pid":1}')
+    conn.dispatch('{"type":"_host_ready","sid":"B","pid":2}')
+    await asyncio.gather(sa, sb)
+
+    assert conn.session_state("A") == "active"
+    assert conn.session_state("B") == "active"
+    assert conn.session_pid("A") == 1 and conn.session_pid("B") == 2
+
+    conn.dispatch('{"type":"_host_data","sid":"A","line":"{\\"hi\\":\\"A\\"}"}')
+    conn.dispatch('{"type":"_host_data","sid":"B","line":"{\\"hi\\":\\"B\\"}"}')
+    assert got["A"] == ['{"hi":"A"}']
+    assert got["B"] == ['{"hi":"B"}']
+
+    # Re-spawn the SAME sid is refused while active.
+    import pytest
+
+    with pytest.raises(DeviceBusy):
+        await conn.spawn({"args": [], "home": "u"}, sid="A")
+
+    # Exiting A leaves B untouched.
+    conn.dispatch('{"type":"_host_exit","sid":"A","code":0}')
+    assert exited.get("A") == 0
+    assert conn.session_state("B") == "active"

@@ -531,6 +531,7 @@ class PiRuntime:
                     runner.name,
                     args=["--mode", "rpc", "--session-id", pid],
                     home=owner,
+                    sid=pid,
                 )
             return WsTransport(runner.endpoint, token=runner.bearer_token)
         paths = self._renderer.render(owner)

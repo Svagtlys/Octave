@@ -61,6 +61,11 @@ RUN uv sync --frozen
 # copy afterwards; baked copy stays as the factory default).
 COPY runtime/extensions/ /app/extensions/
 COPY runtime/pi-template/ /app/pi-template/
+# Device-host sources for GET /api/devices/host.mjs (single-file pairing
+# assembly). routes/hostdist.py defaults to <repo>/host/src, which resolves
+# to /host/src inside the image — bake them so pairing works with no
+# OCTAVE_PI_HOST_SRC set. (Was 503-ing: "pi-host sources not found".)
+COPY host/src/ /host/src/
 COPY --from=ui /fe/dist /app/static
 
 # Data layout. Volumes created here inherit this ownership — see compose.

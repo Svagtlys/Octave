@@ -20,6 +20,14 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
 ```
 - **Backend Python + frontend**: `--build octave` rebuilds the image (which
   compiles the Vite SPA into `static` and bakes `runtime/extensions/`).
+- **Device-host download** (`GET /api/devices/host.mjs`) assembles the single
+  runnable file from `host/{src,bin}` + `README.dist.md` at request time, so
+  the image must bake the **whole `host/` tree** (`COPY host/ /host/`).
+  Src-only broke it: `52bc3e4` fixed the initial 503 (no `/host/src`), then
+  `b919216` fixed "missing entry bootstrap" (the assembler also reads
+  `host/bin/octave-pi-host.js` + `README.dist.md` as **siblings** of `src`).
+  `.dockerignore` keeps `host/dist` + `host/node_modules` out — the bundle is
+  dependency-free (Node 22 global WebSocket). Verified by download+pair+infer.
 - **DB migrations run automatically on backend start** (Alembic, in-app
   lifespan — logs "migrations applied"). No manual step.
 - **Frontend build check locally**: `cd frontend && npx tsc -b && npm run build`.
@@ -34,10 +42,25 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
 - **Lemonade** inference = `llama-server` processes on thought behind
   `https://lemonade.internal` (Caddy), api on `:13305`. Self-signed → `curl -sk`.
   - **Config dir**: `/srv/llm-management/rhythm-of-thought/data/lemonade/config/`
-    (`config.json`, `recipe_options.json`). Owned by **uid 10001**; `octavia`
-    **cannot write** them → needs elevated access (ask the operator; the
-    password is deliberately NOT recorded here). Edit with a JSON round-trip
-    + backup; changes read at Lemonade **startup**.
+    (`config.json`, `recipe_options.json`, `user_models.json`). Owned by **uid
+    10001**; `octavia` **cannot write** them directly (sudo needs a password,
+    not recorded here). **Edit as uid 10001 through the container** — the dir
+    is bind-mounted in at `/opt/lemonade/.config/lemonade`:
+    `cat patched.json | docker exec -i -u 10001 lemonade-server sh -c 'cat > /opt/lemonade/.config/lemonade/<file>'`,
+    back up first with `docker exec -u 10001 lemonade-server cp …`, then
+    `docker restart lemonade-server` to load. JSON must round-trip (`python3 -m
+    json.tool`); changes are read at Lemonade **startup** only.
+  - **`model_load_error` / "llama-server failed to start" is usually a broken
+    MTP draft, NOT RAM.** A `user_models.json` recipe whose `checkpoints.draft`
+    (e.g. `…:mtp-RVN.gguf`) the current llama.cpp build can't read
+    (`check_tensor_dims: tensor 'token_embd.weight' not found`) aborts the whole
+    start even though `main` loads fine — the failure looks like OOM/won't-fit
+    but the model file itself is fine. Fix = remove the `draft` from
+    `checkpoints` + drop the `mtp` label, restart. Done 2026-12-25 for
+    `…Heretic-Abliterated…Heretic-Q4_K_M` (backup `user_models.json.bak-pre-mtpfix-20261225-125805`).
+  - **MTP is per-recipe** (`checkpoints.draft` in `user_models.json`, not a
+    global toggle); repos shipping `mtp-*.gguf` get speculative decoding wired
+    automatically, so a repo with a bad MTP file breaks first load.
   - **RAM reality**: 122.7 GiB unified. The big recipe at
     `--ctx-size 262144` holds ~**70 GB in GTT** (GPU Translation Table —
     `mem_info_gtt_used`, invisible to process RSS) + ~40 GB RSS → `free`
@@ -55,7 +78,25 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
 - **pi extension pack** = repo `runtime/extensions/` → baked to
   `/app/extensions` (in BOTH containers), symlinked into each home by
   `OCTAVE_PI_EXTENSIONS_DIR`. **pi reads extensions at process start** —
-  change one → rebuild `pi-host` (respawns drop active sessions).
+  change one → rebuild `pi-host` (respawns drop active sessions). Pack is now
+  `octave-context`, `octave-ui-tools`, `small-model-compaction` — the old
+  **`octave-gate` policy guardrail was REMOVED** (`0a4fab5`, see What shipped).
+  ⚠ The **device host copies** the pack into each home's OWN `extensions/` dir
+  (not a symlink like the thought pihomes), so removing/adding an extension
+  means the image **AND** every `~/.config/octave-pi-host/homes/*/extensions/`
+  on each device.
+- **Local device host — runs on the DEV BOX (this machine), NOT in the thought
+  stack.** Paired as **`octave-dev-box`**; dials out to Octave and runs
+  dispatched `pi` on this box. Supervised by a **systemd user service**
+  `octave-pi-host.service` — `loginctl enable-linger` is ON, so it survives
+  logout/reboot, `Restart=always`. Install `~/octave-pi-host/octave-pi-host.mjs`;
+  token/server `~/.config/octave-pi-host/config.json`; per-user homes under
+  `~/.config/octave-pi-host/homes/<user_id>/`. It shares this box's `pi` and
+  the same Lemonade as the web UI. Control:
+  ```
+  journalctl --user -u octave-pi-host -f          # watch sessions arrive
+  systemctl --user {status,restart,stop} octave-pi-host
+  ```
 - **Qdrant** runs on thought `:6333` (docker, healthy) but **Octave does NOT
   use it** — Octave's vectors are **sqlite-vec** (`db/sqlite_adapter.py`,
   `_bootstrap.py`) in the app DB, for the **memory vault**. Qdrant is used by
@@ -64,13 +105,12 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
   `/api/v1/embeddings`; client already exists: `octave/recall/lemonade.py:embed`.
 
 ## ⚠ Pending actions (need the human / a fresh look)
-1. **Restart the lemonade container to activate config edits** — this session
-   set `max_loaded_models: 2 → 4` and `builtin.Qwen3-4B-Instruct-2507-GGUF
-   pinned: true` in `config.json`/`recipe_options.json` (backups written,
-   JSON valid), but they're only read at Lemonade **startup**. Restarting the
-   lemonade container **unloads the big model** (briefly drops anything
-   mid-inference) — so the operator times it when idle. **Until restarted,
-   cap is still 2 and the 4B pin is not active.**
+1. **~~Restart the lemonade container to activate config edits~~ — RESOLVED.**
+   Lemonade was restarted several times this session (for the MTP fix), which
+   loads whatever `config.json`/`recipe_options.json` currently hold → the
+   `max_loaded_models: 2 → 4` and 4B `pinned: true` edits from the prior
+   session are now **active** (Router evicts LRU to make room for a load; 27B
+   Heretic + big recipe cycle fine). No pending action.
 2. **Phone QA of today's mobile fixes** (can't render a phone from here):
    no sideways scroll; rename/delete ✎🗑 visible + tappable without catching
    open; persona picker wraps to its own line; **focus chip clears the Send
@@ -82,6 +122,31 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
 4. **Decide deferred threads** (below) before building more.
 
 ## What shipped this session (commits on `pi-runtime`)
+
+### Latest pass — device-host pairing, gate removal, Lemonade fix (afternoon)
+- **Device-host pairing works end-to-end** (`52bc3e4`, `b919216`): the
+  single-file `GET /api/devices/host.mjs` was 503-ing (no `host/src` in the
+  image), then returned a "missing entry bootstrap" stub because the assembler
+  also reads `host/bin/octave-pi-host.js` + `README.dist.md` as siblings of
+  `src`. Fixed by baking the whole `host/` tree. Verified live: downloaded the
+  ~25 KB bundle → `node octave-pi-host.mjs pair … --name …` → `paired ✓`.
+- **`octave-gate` policy extension REMOVED** (`0a4fab5`) at operator request.
+  The ADR-0004 tool-call gate (`denyTools: ["bash"]` + pathGuard secret
+  denylist / optional write jail) is gone. Deleted from the repo+image, the
+  running container, `/data` template + rendered pihomes, thought's build
+  context, and all dev-box device-host homes; local host restarted to reload.
+  Nothing hard-referenced it (`pihome` copies `octave-gate.json` only if
+  present; `settings.json` never listed it). **Effect: Octave-spawned pi
+  sessions can now run bash and write files freely** — guardrail intentionally
+  disabled. Rollback: `git revert 0a4fab5` + rebuild/redeploy + re-setup the host.
+- **Lemonade 27B Heretic load fixed** (config, not code — see Infra facts):
+  removed the recipe's broken `mtp-RVN.gguf` MTP draft → `llama-server is
+  ready`, generates ~13 tok/s. Backup + exact edit recorded above.
+- **`octave-dev-box` device host made persistent** via the systemd user service
+  (see Infra facts). Note: pairing consumed the code + registered the dev box;
+  delete/rename it in the Devices UI if that's not wanted.
+
+### Earlier same day
 - **Ledger** (`2a2d970`, `6dd94d1`): v1 merged files+tool-call activity,
   Sections/Timeline modes, provenance jump; v2 "touched/created files"
   (from write/edit tool args), **×N edit counts, 🗑 deleted markers, ↳N

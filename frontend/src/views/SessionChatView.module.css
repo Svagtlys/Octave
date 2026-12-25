@@ -352,3 +352,19 @@
   color: var(--color-ember);
   font-size: 0.72rem;
 }
+
+/* ---- mobile: header actions wrap; nothing runs off the phone edge ---- */
+@media (max-width: 640px) {
+  .chatColumn { padding: 0 12px; }
+  .titleRow { flex-wrap: wrap; row-gap: 8px; }
+  /* persona picker drops to its own full-width line instead of overflowing */
+  .agentPicker {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+    margin-left: 0;
+    order: 5;
+  }
+  .agentPicker select { width: 100%; }
+  .pinBtn { padding: 6px 8px; font-size: 0.68rem; }
+}

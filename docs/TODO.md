@@ -603,3 +603,16 @@ changes what it costs.
   - [ ] Verify ledger thumbnails + PDF frames (already-dark surfaces) don't
         double-flip under `[data-theme=dark]`; add `--color-ribbon-*` tokens
         and tokenize `RibbonRail` module CSS.
+
+## Mobile UX (open)
+- [ ] **Page delete rework (general)** — current inline "delete …? / keep"
+      row is cramped + unintuitive, esp. mobile. Needs a redesign *across*
+      surfaces (ToC + chat), not a spot-fix. (User: rework in general.)
+- [ ] **Mobile "this chat" settings modal** — consolidate the crowded chat
+      header (persona / style / pin, and arguably focus-mode) behind one
+      gear/⋯ on small screens, so persona never overflows and the focus
+      affordance has a home that doesn't fight the composer. (User floated
+      this; proper fix beyond the current wrap/raise stopgaps.)
+- [ ] Follow-up on stopgaps just shipped: verify on a phone that (a) header
+      persona wraps cleanly, (b) focus chip clears Send even while the
+      composer grows (may still need the modal above).

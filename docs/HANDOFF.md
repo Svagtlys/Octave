@@ -15,7 +15,10 @@ there). Commit author: `git -c user.name='Octave Dev' -c user.email='dev@octave.
 ```
 # from the repo root, on the dev box
 rsync -aR <changed/paths> thought:/home/octavia/octave/
-ssh thought 'cd ~/octave && docker compose up -d --build octave'
+ssh thought 'cd ~/octave && OCTAVE_PORT=3080 docker compose up -d --build octave'
+# ^ OCTAVE_PORT is REQUIRED for a cold start — compose maps
+#   ${OCTAVE_PORT:-8000}:8000, so without it the container binds :8000 and
+#   everything expecting :3080 (health, pairing, Caddy) is unreachable.
 # add `pi-host` to that command WHENEVER files under runtime/extensions/ change
 ```
 - **Backend Python + frontend**: `--build octave` rebuilds the image (which
@@ -118,6 +121,34 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
   big models still can't be resident together. Same-user sessions share the
   one pi-home (config read-only; sessions are separate `--session-id` files).
 
+## Self-wake system (park + wake) — set up 2026-12-26
+Purpose: keep working after a deploy/restart, or after the human has been
+silent for a few minutes, without being pinged.
+
+- **Parking convention (agent duty):** whenever work is left incomplete
+  (deploy in flight, waiting on the user, blocked on a decision), write
+  `PARKED.md` in the pi home
+  (`~/.config/octave-pi-host/homes/02236c480582413ab17f3ad28332bded/PARKED.md`):
+  one-line summary, `resume_when: silence|deploy`, and the exact next steps.
+  Delete it when the work is actually done.
+- **Cron guard:** `*/3 * * * *` → `~/.local/bin/octave-selfwake`
+  (bash, flock-guarded, logs every decision to
+  `~/.config/octave-pi-host/selfwake.log`). It fires a headless run only if:
+  PARKED.md exists and is <24h old; the session file has had NO activity for
+  ≥5 min since parking (never interrupts a live conversation); and either
+  silence ≥5 min, or `resume_when: deploy` with the latest
+  `/tmp/octave-deploy*.log` on thought showing `DEPLOY_EXIT_0`.
+- **Wake:** `pi --agent-dir <pihome> --session <latest-id> -p "..."` from the
+  Octave-pi repo dir, ≤1h wall limit. The run deletes PARKED.md when done,
+  or re-parks with a fresh resume_when if blocked.
+- **Why not the automations API:** auth is session-cookie only (no API-key
+  endpoint; the pi-host config token is rejected by `/api/auth/me`), and the
+  headless path also works while the app itself is down — which is exactly
+  the post-restart recovery case.
+- Known-broken at setup time: the recall bridge MCP returned 401 "unknown
+  device token" when saving this convention to memory — so this section IS
+  the record. Re-test the bridge later.
+
 ## ⚠ Pending actions (need the human / a fresh look)
 1. **~~Restart the lemonade container to activate config edits~~ — RESOLVED.**
    Lemonade was restarted several times this session (for the MTP fix), which
@@ -125,23 +156,20 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
    `max_loaded_models: 2 → 4` and 4B `pinned: true` edits from the prior
    session are now **active** (Router evicts LRU to make room for a load; 27B
    Heretic + big recipe cycle fine). No pending action.
-2. **Phone QA of today's mobile fixes — MOSTLY VERIFIED via Playwright harness
-   (CDP one-finger touch swipes, iPhone-393 + 320px + large-text contexts):**
-   ✅ two-finger scroll fixed (inner scroller scrolls with ONE finger; body no
-   longer scrolls) on chat AND plain views; ✅ composer input floor holds
-   (≥~163px worst case vs ~69px before). Still worth a glance on a real phone:
-   rename/delete ✎🗑 tap targets, persona picker wrap, **focus chip clears the
-   Send button** (the raise is a stopgap and may clip when the composer grows
-   tall — now that Send can WRAP to its own line on narrow screens, re-check
-   vertical clearance → then do the "this chat" settings modal).
+2. **~~Phone QA of today's mobile fixes~~ — RESOLVED (Momo, 2026-12-26).**
+   Verified via Playwright harness (CDP one-finger touch swipes,
+   iPhone-393 + 320px + large-text) AND a real-phone glance: two-finger
+   scroll fixed, composer input floor holds (≥~163px worst case vs ~69px
+   before), ✎🗑 tap targets + persona picker wrap fine.
 3. **Verify auto-naming fires** on a real Octave session (couldn't drive an
    authed chat here): first user msg → title (`title_source=auto1`), first
    model reply → re-name (`auto`); a user-set name is never overwritten.
-4. **Steering/interrupt + ledger I/O runtime check**: the frontend renders
-   steering as pending rows below the in-flight reply, interrupted partials
-   labeled "interrupted", and ledger rows expand to show tool input/output —
-   but these were verified by typecheck/build/harness only; do one real
-   steer-mid-turn + stop on a live session.
+   (Dev DB now migrated to head `b7c1d4e2f5a8` — `users.timezone` +
+   `sessions.title_source` present — so the earlier schema gotcha no longer
+   blocks CLI user management.)
+4. **~~Steering/interrupt + ledger I/O runtime check~~ — RESOLVED (Momo,
+   2026-12-26):** one real steer-mid-turn + stop done on a live session;
+   steering rows, interrupted partials, and ledger tool I/O all look good.
 5. **Decide deferred threads** (below) before building more.
 
 ## What shipped this session (commits on `pi-runtime`)

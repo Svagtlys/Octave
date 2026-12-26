@@ -125,17 +125,65 @@ ssh thought 'cd ~/octave && docker compose up -d --build octave'
    `max_loaded_models: 2 → 4` and 4B `pinned: true` edits from the prior
    session are now **active** (Router evicts LRU to make room for a load; 27B
    Heretic + big recipe cycle fine). No pending action.
-2. **Phone QA of today's mobile fixes** (can't render a phone from here):
-   no sideways scroll; rename/delete ✎🗑 visible + tappable without catching
-   open; persona picker wraps to its own line; **focus chip clears the Send
-   button** — the raise is a stopgap and may clip when the composer grows
-   tall (→ then do the "this chat" settings modal).
+2. **Phone QA of today's mobile fixes — MOSTLY VERIFIED via Playwright harness
+   (CDP one-finger touch swipes, iPhone-393 + 320px + large-text contexts):**
+   ✅ two-finger scroll fixed (inner scroller scrolls with ONE finger; body no
+   longer scrolls) on chat AND plain views; ✅ composer input floor holds
+   (≥~163px worst case vs ~69px before). Still worth a glance on a real phone:
+   rename/delete ✎🗑 tap targets, persona picker wrap, **focus chip clears the
+   Send button** (the raise is a stopgap and may clip when the composer grows
+   tall — now that Send can WRAP to its own line on narrow screens, re-check
+   vertical clearance → then do the "this chat" settings modal).
 3. **Verify auto-naming fires** on a real Octave session (couldn't drive an
    authed chat here): first user msg → title (`title_source=auto1`), first
    model reply → re-name (`auto`); a user-set name is never overwritten.
-4. **Decide deferred threads** (below) before building more.
+4. **Steering/interrupt + ledger I/O runtime check**: the frontend renders
+   steering as pending rows below the in-flight reply, interrupted partials
+   labeled "interrupted", and ledger rows expand to show tool input/output —
+   but these were verified by typecheck/build/harness only; do one real
+   steer-mid-turn + stop on a live session.
+5. **Decide deferred threads** (below) before building more.
 
 ## What shipped this session (commits on `pi-runtime`)
+
+### Latest pass — steering/interrupt UI, ledger I/O, mobile scroll + composer floor (`290cec1`)
+- **Steering (mid-turn injection)**: steer messages render as a pending user
+  row *below* the in-flight reply, promoted to committed rows on
+  `queue_update`; steering thinking is suppressed until the next agent
+  response begins. Interrupted turns keep their **partial content**, labeled
+  "interrupted" (`stopReason: aborted`) — no more vanishing text.
+- **Tool calls live ONLY in LedgerStrip** (pulled out of inline
+  MessageList). Ledger rows now expand to show the tool's **input + output**
+  (truncation markers, error styling) from `/sessions/{id}/ledger`. Fixed a
+  latent JSX bug in that render (`cond && (…) : null` → ternary) that broke
+  `tsc -b`.
+- **Two-finger scroll FIXED (root-caused)**: below 1460px the desk had only
+  *min-height*, so the transcript degraded to **window scroll** and iOS
+  swallowed one-finger drags inside the non-scrolling `.scrollRegion`
+  (hence two fingers). Now <1460px `.desk` is a **fixed-height flex column**
+  (`height: calc(100dvh/var(--ui-zoom,1))`, `overflow:hidden`) →
+  pageColumn→content→view get a definite height chain and the transcript
+  scrolls inside the page with native momentum. `.content` gained
+  `overflow-y:auto` as a universal safety net for views without their own
+  scroller (chat's inner scroller stays the active one). All furniture is
+  `position:fixed` on mobile, so nothing else competes in the column.
+- **Composer floor**: measured the "really small input" — 320px phone +
+  large a11y text crushed the textarea to **~69px (~2–4ch)**. Fixed with
+  `flex-wrap: wrap` on `.composer` + textarea
+  `min-width: clamp(100px, 42vw, 160px)`: input stays ≥~163px in the worst
+  case; **Send wraps to its own line** instead of squeezing the box. Normal
+  phones are unchanged (single row). Verified 393/320/large-text via
+  Playwright.
+- **Verified**: `tsc -b` + `vite build` clean · backend **918 tests pass** ·
+  CDP one-finger swipe: inner scroller scrolls, body doesn't (chat + plain
+  views). Diagnostic harness files were temporary and deleted.
+- **Infra gotcha found while testing**: the live dev DB at
+  `~/octave-pi-dev/octave.db` is on an **older schema** — `users` lacks the
+  `timezone` column the current ORM model writes, so `octave-auth create-user`
+  fails against it (`no such column: users.timezone`). The running server
+  predates that migration. Migrate before any CLI user management.
+
+### Earlier same day (steering pass groundwork — see commit `729afc2`)
 
 ### Latest pass — device-host pairing, gate removal, Lemonade fix (afternoon)
 - **Device-host pairing works end-to-end** (`52bc3e4`, `b919216`): the

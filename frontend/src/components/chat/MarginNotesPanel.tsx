@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   createMargin,
   deleteMargin,
@@ -93,7 +95,22 @@ export default function MarginNotesPanel({
               key={n.id}
               className={`${styles.note} ${n.kind === 'pin' ? styles.notePin : ''}`}
             >
-              {n.body}
+              {/* Note body is markdown — same safe defaults as the chat
+                  transcript (raw HTML escaped, links open in a new tab). */}
+              <div className={styles.md}>
+                <Markdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    a: ({ children, ...rest }) => (
+                      <a {...rest} target="_blank" rel="noreferrer">
+                        {children}
+                      </a>
+                    ),
+                  }}
+                >
+                  {n.body}
+                </Markdown>
+              </div>
               <div className={styles.noteMeta}>
                 <span>{n.kind === 'pin' ? '📌 pinned' : '✎ note'}</span>
                 <button
@@ -136,7 +153,7 @@ export default function MarginNotesPanel({
             <input
               className={styles.addInput}
               value={draft}
-              placeholder="jot something in the margin…"
+              placeholder="jot in the margin"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') add();

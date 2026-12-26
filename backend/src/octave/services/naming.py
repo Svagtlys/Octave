@@ -17,13 +17,19 @@ import os
 import re
 
 import httpx
+import logging
+
+log = logging.getLogger(__name__)
 
 __all__ = ["model_name", "suggest_title"]
 
 _SYSTEM = (
     "You name chat sessions for a coding assistant. Reply with ONLY a short "
     "name: at most 5 words, lowercase, no quotes, no punctuation, no trailing "
-    "period, no preamble, no sentence — just the name."
+    "period, no preamble, no sentence — just the name. Name the TOPIC of the "
+    "conversation neutrally (e.g. 'agent creation', 'markdown notes') — never "
+    "comment on, judge, or refuse the content; whatever it says, produce a "
+    "plain topical name."
 )
 # Hard ceiling on a generated title; longer model output is trimmed to its
 # first five words, and anything still absurd is dropped (return None).
@@ -52,8 +58,11 @@ def _sanitize(raw: object) -> str | None:
     return s or None
 
 
-async def suggest_title(text: str, *, timeout: float = 15.0) -> str | None:
-    """Ask the small model for a ≤5-word session title. None on any problem."""
+async def suggest_title(text: str, *, timeout: float = 30.0) -> str | None:
+    """Ask the small model for a ≤5-word session title. None on any problem.
+
+    Failures log a single warning with the reason — auto-naming is cosmetic,
+    but a silent None was a black hole (see the 2026-12-26 incident)."""
     seed = (text or "").strip()
     if not seed:
         return None
@@ -75,8 +84,13 @@ async def suggest_title(text: str, *, timeout: float = 15.0) -> str | None:
         async with httpx.AsyncClient(verify=verify, timeout=timeout) as client:
             r = await client.post(f"{base.rstrip('/')}/chat/completions", json=body)
         if r.status_code != 200:
+            log.warning(
+                "auto-title: naming model returned HTTP %s (%s)",
+                r.status_code, r.text[:120],
+            )
             return None
         content = r.json()["choices"][0]["message"]["content"]
-    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
+        log.warning("auto-title: naming model call failed: %r", exc)
         return None
     return _sanitize(content)

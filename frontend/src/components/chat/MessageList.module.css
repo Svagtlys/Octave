@@ -237,3 +237,16 @@
   color: var(--color-ok);
   font-weight: 700;
 }
+
+/* Steer queued under the in-flight reply: a quiet chip, not a badge —
+   it's a status, and it disappears (row promotes) on delivery. */
+.pendingTag {
+  margin-left: auto;
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  color: var(--color-text-dim);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}

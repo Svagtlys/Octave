@@ -38,6 +38,12 @@ export interface LedgerItem {
   label?: string;
   tool?: string;
   exposed_tool?: string;
+  // Expandable detail (tool_call rows): input args + joined output.
+  arguments?: string | null;
+  arguments_truncated?: boolean;
+  output?: string | null;
+  output_truncated?: boolean;
+  is_error?: boolean;
   path?: string;
   count?: number;
   deleted?: boolean;

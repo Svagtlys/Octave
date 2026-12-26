@@ -7,10 +7,11 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  /* Fixed shell height (zoom-safe). Makes the transcript scroll *inside*
-     the column, so the page header can't scroll away — html{zoom} breaks
-     position:sticky under window-scroll, so we own the scroll here. */
-  height: calc(100dvh / var(--ui-zoom, 1));
+  /* The shell height comes from AppShell's .desk (fixed dvh, zoom-safe)
+     down the flex chain: desk > pageColumn > content > here. We FILL it
+     (flex:1) and let .scrollRegion own the transcript scroll — an explicit
+     height on this element is dead weight anyway (as a flex item its
+     flex-basis wins), so it no longer pretends to be the height source. */
   box-sizing: border-box;
 }
 

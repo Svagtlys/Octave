@@ -477,6 +477,33 @@ class SessionStore:
         )
         return [_to_transcript_row(row) for row in rows]
 
+    async def tool_results_by_call(
+        self, session_id: str
+    ) -> dict[str, dict[str, Any]]:
+        """Latest ``tool_result`` per ``call_id`` for a page (seq ASC, so a
+        retry/cancel chain keeps the LAST result). Feeds the ledger's
+        expandable tool rows (input + output). Call ids are only present in
+        pi-mode rows; legacy rows simply don't match."""
+        rows = await self._session.execute(
+            select(Event.seq, Event.payload)
+            .where(
+                Event.session_id == session_id,
+                Event.kind == str(EventKind.TOOL_RESULT),
+            )
+            .order_by(Event.seq)
+        )
+        out: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            payload = row.payload if isinstance(row.payload, dict) else {}
+            key = str(payload.get("call_id") or "")
+            if not key:
+                continue
+            out[key] = {
+                "content": payload.get("content"),
+                "is_error": bool(payload.get("is_error")),
+            }
+        return out
+
     async def list_ledger_events(self, session_id: str) -> list[TranscriptMessageRow]:
         """All ``tool_call`` + ``user_message`` events for a page, seq ASC.
         Powers the page ledger: ``tool_call`` rows become Activity entries,

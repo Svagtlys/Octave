@@ -67,6 +67,11 @@ export interface MessageListProps {
   streaming?: StreamingState | null;
   /** Author label for the streaming row (agent name; default Octave). */
   streamingAuthor?: string | null;
+  /** Steering messages queued while the current reply is still being
+   *  written: rendered BELOW the in-flight response so they stay at the
+   *  bottom of what's visible (and don't scroll off above the growing
+   *  text). Promoted to committed rows on delivery. */
+  pendingUser?: { id: string; content: string; images?: string[] }[];
   /** 🔊 read-aloud (assistant rows only). Absent = no button. */
   onSpeak?: (key: string, content: string) => void;
   /** Which row is currently speaking (shows a stop affordance). */
@@ -115,9 +120,9 @@ function initials(author: string | null): string {
  * anything unexpected degrades to the neutral (user) rendering rather than
  * crashing — the endpoint is the filter authority.
  */
-export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streaming, streamingAuthor, onSpeak, speakingKey }: MessageListProps) {
+export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streaming, streamingAuthor, pendingUser, onSpeak, speakingKey }: MessageListProps) {
   const [viewing, setViewing] = useState<LedgerAttachment | null>(null);
-  if (messages.length === 0 && !streaming) {
+  if (messages.length === 0 && !streaming && !(pendingUser && pendingUser.length > 0)) {
     return (
       <p className={styles.empty} role="status">
         No messages yet — the conversation will appear here.
@@ -338,6 +343,45 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
         </li>
       )}
       {viewing && <FileLightbox file={viewing} onClose={() => setViewing(null)} />}
+      {pendingUser?.map((p) => (
+        <li key={p.id} className={[styles.row, styles.userRow].join(' ')}>
+              <span className={[styles.avatar, styles.avatarUser].join(' ')} aria-hidden="true">
+                {initials('You')}
+              </span>
+              <div className={styles.body}>
+                <div className={styles.header}>
+                  <span className={styles.author}>You</span>
+                  <Badge tone="neutral" className={styles.roleBadge}>
+                    You
+                  </Badge>
+                  <span
+                    className={styles.pendingTag}
+                    title="Queued — the agent picks this up after its current reply finishes"
+                  >
+                    queued…
+                  </span>
+                </div>
+                <div className={styles.content}>
+                  {p.content || null}
+                  {p.images && p.images.length > 0 && (
+                    <span className={styles.imageRow}>
+                      {p.images.map((src, i) => (
+                        <a
+                          key={i}
+                          href={src}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={styles.imageLink}
+                        >
+                          <img src={src} alt="Attached image" className={styles.image} />
+                        </a>
+                      ))}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </li>
+      ))}
     </ol>
   );
 }

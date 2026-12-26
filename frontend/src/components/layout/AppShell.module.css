@@ -3,6 +3,27 @@
   background: var(--color-bg);
 }
 
+/* Mobile (<1460px): the desk is a FIXED-HEIGHT flex column. That gives
+   pageColumn -> content -> (view) -> scroller a definite height chain,
+   so the transcript scrolls INSIDE the page — one finger, native
+   momentum — instead of degrading to window scroll (which on iOS
+   swallowed one-finger drags inside the non-scrolling .scrollRegion and
+   forced two fingers). The in-flow chips strip keeps its vertical stack:
+   column direction preserves today's order. */
+@media (max-width: 1459px) {
+  .desk {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh / var(--ui-zoom, 1));
+    overflow: hidden;
+  }
+  .pageColumn {
+    flex: 1 1 auto;
+    min-height: 0; /* override the base min-height dvh (chips strip takes space) */
+    min-width: 0;
+  }
+}
+
 .pageColumn {
   max-width: 680px;
   margin: 0 auto;
@@ -22,8 +43,15 @@
 .content {
   flex: 1;
   min-width: 0;
+  min-height: 0; /* let inner scrollers own the overflow (mobile chain) */
   display: flex;
   flex-direction: column;
+  /* Universal safety net now that .desk is a fixed-height shell:
+     views with their own inner scroller (chat) fill this exactly and it
+     stays still; any view whose content outgrows the page scrolls HERE
+     instead of being clipped by the desk's overflow:hidden. (The ≥1460
+     rule already did this for desktop — mobile now matches.) */
+  overflow-y: auto;
 }
 
 @media (max-width: 900px) {

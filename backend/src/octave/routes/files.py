@@ -105,6 +105,13 @@ class LedgerItem(BaseModel):
     label: str | None = None
     tool: str | None = None
     exposed_tool: str | None = None
+    # tool_call detail (expandable row): input + joined output, truncated
+    # with explicit flags (see _preview).
+    arguments: str | None = None
+    arguments_truncated: bool = False
+    output: str | None = None
+    output_truncated: bool = False
+    is_error: bool = False
     # touched (agent write/edit) fields — path-only, no stored bytes
     path: str | None = None
     count: int = 1  # operations for this row (file: intros; touched: edit-chain length)
@@ -165,6 +172,22 @@ def _extract_path(arguments: str | None) -> str | None:
     return None
 
 
+# Ledger detail previews: same honesty doctrine as the wire translation
+# (pi_bridge/translation.py) — truncate with an explicit flag, never lose
+# silently. Output is capped a bit looser than input (tool results are
+# where the body lives).
+_LEDGER_INPUT_CHARS = 4000
+_LEDGER_OUTPUT_CHARS = 8000
+
+
+def _preview(text: Any, limit: int) -> tuple[str | None, bool]:
+    if not isinstance(text, str):
+        return None, False
+    if len(text) <= limit:
+        return text, False
+    return text[:limit], True
+
+
 @router.get("/sessions/{session_id}/ledger", response_model=list[LedgerItem])
 async def get_session_ledger(
     session_id: str,
@@ -176,8 +199,12 @@ async def get_session_ledger(
     UI can jump to where it was introduced / used (provenance). Additive over
     /files — files stay the source of truth for bytes; this is a view."""
     await _gate(session, session_id, user)
+    store = SessionStore(session)
     files = await SessionFileStore(session).list_for_session(session_id)
-    events = await SessionStore(session).list_ledger_events(session_id)
+    events = await store.list_ledger_events(session_id)
+    # Expandable tool rows: input comes off the call row; output is joined
+    # from its result (call_id match, last result wins on retry chains).
+    results = await store.tool_results_by_call(session_id)
 
     # file provenance: every user_message seq that introduced a file id.
     file_seqs: dict[str, list[int]] = {}
@@ -208,6 +235,9 @@ async def get_session_ledger(
         )
     for ev in events:
         if ev.kind == "tool_call":
+            args_text, args_trunc = _preview(ev.arguments, _LEDGER_INPUT_CHARS)
+            res = results.get(str(ev.call_id or ""), {}) if ev.call_id else {}
+            out_text, out_trunc = _preview(res.get("content"), _LEDGER_OUTPUT_CHARS)
             items.append(
                 {
                     "id": f"tc:{ev.seq}",
@@ -217,6 +247,11 @@ async def get_session_ledger(
                     "label": ev.exposed_tool or ev.tool or "tool",
                     "tool": ev.tool,
                     "exposed_tool": ev.exposed_tool,
+                    "arguments": args_text,
+                    "arguments_truncated": args_trunc,
+                    "output": out_text,
+                    "output_truncated": out_trunc,
+                    "is_error": bool(res.get("is_error")),
                 }
             )
 

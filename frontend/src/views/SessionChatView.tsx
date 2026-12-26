@@ -58,6 +58,15 @@ interface ProvisionalState {
   cards: ToolCardState[];
 }
 
+/** A steering message sent while a run is in flight. Rendered BELOW the
+ *  in-flight reply until pi's queue_update confirms delivery, then promoted
+ *  to a committed user row. */
+interface PendingUserRow {
+  id: string;
+  content: string;
+  images?: string[];
+}
+
 const EMPTY_PROVISIONAL: ProvisionalState = { thinking: '', text: '', cards: [] };
 
 // Locally-committed pi transcript rows sort after every server seq; the
@@ -98,6 +107,10 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [piMode, setPiMode] = useState(false);
   const [piTurn, setPiTurn] = useState<PiTurnState>(EMPTY_PI_TURN);
   const piTurnRef = useRef<PiTurnState>(EMPTY_PI_TURN);
+  // Steering messages queued mid-run (see PendingUserRow). The ref is the
+  // source of truth — frame handlers must not depend on render timing.
+  const [pendingSteers, setPendingSteers] = useState<PendingUserRow[]>([]);
+  const pendingRef = useRef<PendingUserRow[]>([]);
   const localSeqRef = useRef(LOCAL_SEQ_BASE);
   // Guards against out-of-order responses and setState-after-unmount when
   // the sessionId changes mid-flight.
@@ -150,6 +163,8 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     setPrevCursor(null);
     setAwaitingReply(false);
     setProvisional(EMPTY_PROVISIONAL);
+    pendingRef.current = [];
+    setPendingSteers([]);
     piTurnRef.current = EMPTY_PI_TURN;
     setPiTurn(EMPTY_PI_TURN);
     localSeqRef.current = LOCAL_SEQ_BASE;
@@ -200,6 +215,25 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         setPiTurn(piTurnRef.current);
         if (frame.state === 'crashed' || frame.state === 'failed') {
           setAwaitingReply(false);
+          // The run is dead: any queued steer never got delivered. Promote
+          // it anyway — it IS a committed user row (recorded server-side),
+          // and the error banner already says the run failed.
+          const stragglers = pendingRef.current;
+          if (stragglers.length > 0) {
+            pendingRef.current = [];
+            setPendingSteers([]);
+            applyMessages((prev) => [
+              ...prev,
+              ...stragglers.map((p) => ({
+                seq: ++localSeqRef.current,
+                kind: 'user_message' as const,
+                author: 'You',
+                content: p.content,
+                timestamp: new Date().toISOString(),
+                ...(p.images ? { images: p.images } : {}),
+              })),
+            ]);
+          }
         } else if (frame.state === 'spawning') {
           // A spawn only happens in service of a prompt — the run is on its
           // way even if this client didn't send it (another tab, refresh).
@@ -209,7 +243,68 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       }
       if (frame.type === 'pi_event') {
         const env = frame.event as unknown as PiEnvelope;
+        if (env.t === 'queue') {
+          // pi's pending-message queue is the delivery receipt for steers:
+          // when a queued message is injected into context, pi emits a
+          // queue_update with it REMOVED. That is the moment the steer row
+          // becomes a committed row (placed exactly where it was delivered).
+          const queued = (Array.isArray(env.steering) ? env.steering : []).map(
+            String
+          );
+          const prev = pendingRef.current;
+          const remaining: PendingUserRow[] = [];
+          const delivered: PendingUserRow[] = [];
+          for (const p of prev) {
+            // pi may have stamped the message (e.g. [ctx: …] datetime
+            // prefix), so match exact-or-suffix, consuming each queue entry
+            // once (duplicate texts are possible).
+            const idx = queued.findIndex(
+              (q) => q === p.content || q.endsWith(p.content)
+            );
+            if (idx >= 0) {
+              remaining.push(p);
+              queued.splice(idx, 1);
+            } else {
+              delivered.push(p);
+            }
+          }
+          if (delivered.length > 0) {
+            pendingRef.current = remaining;
+            setPendingSteers(remaining);
+            applyMessages((rows) => [
+              ...rows,
+              ...delivered.map((p) => ({
+                seq: ++localSeqRef.current,
+                kind: 'user_message' as const,
+                author: 'You',
+                content: p.content,
+                timestamp: new Date().toISOString(),
+                ...(p.images ? { images: p.images } : {}),
+              })),
+            ]);
+          }
+          return;
+        }
         if (env.t === 'settled') {
+          // Defensive: a queued steer that never got its delivery receipt
+          // must not linger under the composer — promote it before the
+          // run's final row lands (correct order: steer, then response).
+          const stragglers = pendingRef.current;
+          if (stragglers.length > 0) {
+            pendingRef.current = [];
+            setPendingSteers([]);
+            applyMessages((prev) => [
+              ...prev,
+              ...stragglers.map((p) => ({
+                seq: ++localSeqRef.current,
+                kind: 'user_message' as const,
+                author: 'You',
+                content: p.content,
+                timestamp: new Date().toISOString(),
+                ...(p.images ? { images: p.images } : {}),
+              })),
+            ]);
+          }
           // Commit the streamed text as a local transcript row (no server
           // echo exists in pi mode until the Phase-3 ingest hook).
           const text = piTurnRef.current.text;
@@ -255,6 +350,22 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         setError(frame.error || 'The agent run failed.');
         setAwaitingReply(false);
         setProvisional(EMPTY_PROVISIONAL);
+        const stragglers = pendingRef.current;
+        if (stragglers.length > 0) {
+          pendingRef.current = [];
+          setPendingSteers([]);
+          applyMessages((prev) => [
+            ...prev,
+            ...stragglers.map((p) => ({
+              seq: ++localSeqRef.current,
+              kind: 'user_message' as const,
+              author: 'You',
+              content: p.content,
+              timestamp: new Date().toISOString(),
+              ...(p.images ? { images: p.images } : {}),
+            })),
+          ]);
+        }
         return;
       }
       if (frame.type === 'stream_thinking') {
@@ -629,31 +740,45 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
       }
       setAwaitingReply(true);
       if (piMode) {
-        // No server echo in pi mode: render the user's row immediately
+        // No server echo in pi mode: render the user's row locally
         // (Phase-3 ingest replaces the transcript source later).
-        const seq = ++localSeqRef.current;
-        applyMessages((prev) => [
-          ...prev,
-          {
-            seq,
-            kind: 'user_message',
-            author: 'You',
+        if (isSteer) {
+          // Steer: hold it as a pending row rendered BELOW the in-flight
+          // reply; the queue_update handler promotes it to a committed row
+          // at the exact moment pi injects it.
+          const row: PendingUserRow = {
+            id: `pend-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             content: text,
-            timestamp: new Date().toISOString(),
-            images: images.length > 0 ? images.map((img) => img.previewUrl) : undefined,
-            // optimistic doc chips (no ledger id yet — the click arms once
-            // the row reloads with its mirror)
-            attachments:
-              docs.length > 0
-                ? docs.map((d) => ({
-                    id: '',
-                    filename: d.name,
-                    mime: d.mimeType,
-                    kind: 'doc' as const,
-                  }))
-                : undefined,
-          },
-        ]);
+            images:
+              images.length > 0 ? images.map((img) => img.previewUrl) : undefined,
+          };
+          pendingRef.current = [...pendingRef.current, row];
+          setPendingSteers(pendingRef.current);
+        } else {
+          const seq = ++localSeqRef.current;
+          applyMessages((prev) => [
+            ...prev,
+            {
+              seq,
+              kind: 'user_message',
+              author: 'You',
+              content: text,
+              timestamp: new Date().toISOString(),
+              images: images.length > 0 ? images.map((img) => img.previewUrl) : undefined,
+              // optimistic doc chips (no ledger id yet — the click arms once
+              // the row reloads with its mirror)
+              attachments:
+                docs.length > 0
+                  ? docs.map((d) => ({
+                      id: '',
+                      filename: d.name,
+                      mime: d.mimeType,
+                      kind: 'doc' as const,
+                    }))
+                  : undefined,
+            },
+          ]);
+        }
       }
     },
     [sendUserMessage, piMode, applyMessages, marginRefs, clearCites, awaitingReply]
@@ -937,6 +1062,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                     .reverse()
                     .find((m) => m.kind === 'assistant_message')?.author ?? null
                 }
+                pendingUser={pendingSteers.length > 0 ? pendingSteers : undefined}
                 onSpeak={(key, content) => void readAloud.speak(key, content)}
                 speakingKey={readAloud.speakingKey}
               />

@@ -157,21 +157,71 @@ export default function LedgerStrip({ sessionId }: { sessionId: string }) {
     );
   };
 
-  const ActivityRow = ({ it }: { it: LedgerItem }) => (
-    <button
-      type="button"
-      className={styles.actRow}
-      disabled={it.seq == null}
-      title={it.seq != null ? 'Jump to this tool call in the transcript' : ''}
-      onClick={() => jump(it.seq)}
-    >
-      <span className={styles.glyph} aria-hidden="true">
-        ⚙
-      </span>
-      <span className={styles.actName}>{shortTool(it)}</span>
-      {it.seq != null && <span className={styles.jumpHint}>↳ {it.seq}</span>}
-    </button>
-  );
+  const ActivityRow = ({ it }: { it: LedgerItem }) => {
+    const [open, setOpen] = useState(false);
+    const hasDetail = Boolean(it.arguments) || it.output != null;
+    return (
+      <div className={styles.actBlock}>
+        <div className={styles.actRow}>
+          <span className={styles.glyph} aria-hidden="true">
+            ⚙
+          </span>
+          <span className={`${styles.actName} ${it.is_error ? styles.errText : ''}`} title={shortTool(it)}>
+            {shortTool(it)}
+          </span>
+          {it.is_error && <span className={styles.errTag}>failed</span>}
+          {hasDetail && (
+            <button
+              type="button"
+              className={styles.expandBtn}
+              aria-expanded={open}
+              title={open ? 'Hide input and output' : 'Show input and output'}
+              onClick={() => setOpen((v) => !v)}
+            >
+              {open ? '▾' : '▸'}
+            </button>
+          )}
+          {it.seq != null && (
+            <button
+              type="button"
+              className={styles.jumpBtn}
+              title="Jump to this tool call in the transcript"
+              aria-label={`Jump to ${shortTool(it)} in the transcript`}
+              onClick={() => jump(it.seq!)}
+            >
+              ↳ {it.seq}
+            </button>
+          )}
+        </div>
+        {open && hasDetail && (
+          <div className={styles.detail}>
+            {it.arguments ? (
+              <div className={styles.detailBlock}>
+                <div className={styles.detailLabel}>Input</div>
+                <pre className={styles.detailPre}>
+                  {it.arguments}
+                  {it.arguments_truncated ? ' …(truncated)' : ''}
+                </pre>
+              </div>
+            ) : null}
+            {it.output != null ? (
+              <div className={styles.detailBlock}>
+                <div className={styles.detailLabel}>
+                  Output{it.is_error ? ' · error' : ''}
+                </div>
+                <pre
+                  className={`${styles.detailPre} ${it.is_error ? styles.detailErr : ''}`}
+                >
+                  {it.output}
+                  {it.output_truncated ? ' …(truncated)' : ''}
+                </pre>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // A file the agent wrote/edited (path-only, from write/edit tool args).
   const TouchedRow = ({ it }: { it: LedgerItem }) => {

@@ -5,10 +5,20 @@
   padding-top: var(--space-3);
   flex: 1;
   min-width: 0;
+  width: 100%;
+  /* Narrow phones (or large accessibility text) leave less room than the
+     icon buttons + Send claim. Rather than crush the input to a couple of
+     characters, let the button group wrap under it. */
+  flex-wrap: wrap;
 }
 
 .textarea {
   flex: 1;
+  /* Floor so the box never collapses to ~2ch when siblings take space
+     (320px phones + large text previously measured ~69px). Sized so a
+     normal phone still fits everything on ONE line (Send wraps below only
+     when the row genuinely can't fit). */
+  min-width: clamp(100px, 42vw, 160px);
   resize: none;
   overflow-y: auto;
 }

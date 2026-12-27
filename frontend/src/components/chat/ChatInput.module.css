@@ -15,12 +15,26 @@
 .textarea {
   flex: 1;
   /* Floor so the box never collapses to ~2ch when siblings take space
-     (320px phones + large text previously measured ~69px). Sized so a
-     normal phone still fits everything on ONE line (Send wraps below only
-     when the row genuinely can't fit). */
+     (Stop button + attach/mic/Send on a 320px phone with large text used
+     to crush it to ~69px). Sized so a normal phone still fits everything
+     on ONE line. */
   min-width: clamp(100px, 42vw, 160px);
   resize: none;
   overflow-y: auto;
+}
+
+/* Mobile: buttons live BELOW the input box from the start (Momo's call,
+   2026-12-26) — the input gets the full width for every line, and
+   attach + mic sit left with Send on the right of their row. */
+@media (max-width: 640px) {
+  .composer .textarea {
+    order: -1;
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .composer .sendBtn {
+    margin-left: auto;
+  }
 }
 
 /* !tool autocomplete dropdown (issue #113) */

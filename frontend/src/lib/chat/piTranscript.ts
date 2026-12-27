@@ -62,6 +62,9 @@ export interface PendingDialog {
 
 export interface PiTurnState {
   thinking: string;
+  /** Completed thinking segments, split at steering messages — each
+   * renders as its own block with the steer row between them. */
+  thinkingArchived: string[];
   text: string;
   cards: PiToolCard[];
   harness: HarnessState;
@@ -73,6 +76,7 @@ export interface PiTurnState {
 
 export const EMPTY_PI_TURN: PiTurnState = {
   thinking: '',
+  thinkingArchived: [],
   text: '',
   cards: [],
   harness: 'idle',
@@ -124,6 +128,16 @@ export function applyPiEnvelope(s: PiTurnState, e: PiEnvelope): PiTurnState {
       return { ...s, text: s.text + (e.data ?? '') };
     case 'thinking':
       return { ...s, thinking: s.thinking + (e.data ?? '') };
+    case 'thinking_archive':
+      // Steer boundary: the thinking so far becomes a finished block;
+      // whatever pi thinks next starts a NEW one after the user's row.
+      return {
+        ...s,
+        thinkingArchived: s.thinking
+          ? [...s.thinkingArchived, s.thinking]
+          : s.thinkingArchived,
+        thinking: '',
+      };
     case 'tool_start':
       return {
         ...s,

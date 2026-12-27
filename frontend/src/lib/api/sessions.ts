@@ -22,6 +22,9 @@ export interface TranscriptMessage {
   /** Dialect reasoning content (issue #45); present on agent rows when the
    * model emitted thinking. Rendered collapsed. */
   thinking?: string | null;
+  /** Wall-clock thinking duration in whole seconds (measured at settle);
+   * powers the "thought for N s" line. Absent on older rows. */
+  thinking_secs?: number | null;
   /** Tool card fields (issue #113); set on tool_call/tool_result rows only. */
   call_id?: string | null;
   server_id?: string | null;

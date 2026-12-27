@@ -107,6 +107,9 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   const [piMode, setPiMode] = useState(false);
   const [piTurn, setPiTurn] = useState<PiTurnState>(EMPTY_PI_TURN);
   const piTurnRef = useRef<PiTurnState>(EMPTY_PI_TURN);
+  // When the current turn started (for the elapsed-time clock on the
+  // streaming row) — "how long has the agent been working?".
+  const turnStartedAtRef = useRef<number | null>(null);
   // Steering messages queued mid-run (see PendingUserRow). The ref is the
   // source of truth — frame handlers must not depend on render timing.
   const [pendingSteers, setPendingSteers] = useState<PendingUserRow[]>([]);
@@ -136,6 +139,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   // Newest page (mount / session switch / retry / reconnect): replaces the list.
   const loadLatest = useCallback(() => {
     const requestId = ++requestRef.current;
+    // A reload of an already-mounted transcript (the socket reopens after
+    // the mobile browser backgrounded us) remounts the scroller — remember
+    // where we were so the anchor effect below can restore the position.
+    const el = scrollRegionRef.current;
+    if (el) {
+      pendingAnchorRef.current = { top: el.scrollTop, height: el.scrollHeight };
+    }
     setState('loading');
     setError(null);
     fetchLatestMessages(sessionId)
@@ -166,6 +176,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
     pendingRef.current = [];
     setPendingSteers([]);
     piTurnRef.current = EMPTY_PI_TURN;
+    turnStartedAtRef.current = null;
     setPiTurn(EMPTY_PI_TURN);
     localSeqRef.current = LOCAL_SEQ_BASE;
     hasOpenedRef.current = false;
@@ -308,7 +319,18 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
           // Commit the streamed text as a local transcript row (no server
           // echo exists in pi mode until the Phase-3 ingest hook).
           const text = piTurnRef.current.text;
-          piTurnRef.current = { ...piTurnRef.current, thinking: '', text: '', dialog: null };
+          // Clear ALL ephemeral turn state: cards/archived thinking must go
+          // too, or the live row survives settle and re-states the tool
+          // count that the committed heartbeat line already shows (user:
+          // "one of these, not two").
+          piTurnRef.current = {
+            ...piTurnRef.current,
+            thinking: '',
+            thinkingArchived: [],
+            text: '',
+            cards: [],
+            dialog: null,
+          };
           setPiTurn(piTurnRef.current);
           setAwaitingReply(false);
           if (text.trim()) {
@@ -621,16 +643,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
   }, [jumpSeq, clearJump]);
 
 
-  // Preserve the reading position across a "load older" prepend: the new
-  // rows land ABOVE the viewport, so shift scrollTop by the added height.
+  // Restore reading position after a remount ("load older" prepend, or a
+  // reconnect reload of an open session). Prepend: the new rows land ABOVE
+  // the viewport, so shift scrollTop by the added height. Reconnect reload:
+  // the scroller is a fresh node at top — pin back to the bottom if we were
+  // following the conversation (the common case), otherwise restore the
+  // exact mid-history position with the same delta math.
   useLayoutEffect(() => {
     const anchor = pendingAnchorRef.current;
     if (!anchor) return;
     pendingAnchorRef.current = null;
     const el = scrollRegionRef.current;
-    if (el && el.scrollHeight !== anchor.height) {
-      el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
+    if (!el) return;
+    if (pinnedRef.current) {
+      el.scrollTop = el.scrollHeight;
+      return;
     }
+    el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
   }, [messages]);
 
   // ---- auto-follow (stick-to-bottom) ------------------------------------
@@ -739,6 +768,7 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
         setPiTurn(piTurnRef.current);
       }
       setAwaitingReply(true);
+      if (turnStartedAtRef.current == null) turnStartedAtRef.current = Date.now();
       if (piMode) {
         // No server echo in pi mode: render the user's row locally
         // (Phase-3 ingest replaces the transcript source later).
@@ -746,6 +776,13 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
           // Steer: hold it as a pending row rendered BELOW the in-flight
           // reply; the queue_update handler promotes it to a committed row
           // at the exact moment pi injects it.
+          // Split point: thinking accumulated so far becomes a finished
+          // block; post-steer thinking renders as a NEW block after this
+          // user row (user: 2026-12-26, steering should separate blocks).
+          piTurnRef.current = applyPiEnvelope(piTurnRef.current, {
+            t: 'thinking_archive',
+          });
+          setPiTurn(piTurnRef.current);
           const row: PendingUserRow = {
             id: `pend-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             content: text,
@@ -1048,10 +1085,23 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
                 targetSeq={jumpTarget}
                 onOpenLedger={() => chrome.setDockOpen(true)}
                 streaming={
-                  provisional.text || provisional.thinking || piTurn.text || piTurn.thinking
+                  provisional.text ||
+                  provisional.thinking ||
+                  piTurn.text ||
+                  piTurn.thinking ||
+                  piTurn.cards.length > 0 ||
+                  piTurn.thinkingArchived.length > 0
                     ? {
                         text: provisional.text || piTurn.text,
                         thinking: provisional.thinking || piTurn.thinking,
+                        thinkingArchived: piTurn.thinkingArchived,
+                        startedAt:
+                          turnStartedAtRef.current ?? undefined,
+                        cards: piTurn.cards.map((c) => ({
+                          name: c.name,
+                          done: c.done,
+                          isError: c.isError,
+                        })),
                       }
                     : null
                 }
@@ -1071,7 +1121,8 @@ export default function SessionChatView({ sessionId }: SessionChatViewProps) {
               !provisional.thinking &&
               !provisional.text &&
               !piTurn.thinking &&
-              !piTurn.text && (
+              !piTurn.text &&
+              piTurn.cards.length === 0 && (
               <p className={styles.thinking} role="status">
                 Agent is thinking…
               </p>

@@ -379,7 +379,7 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
         />
-        <Button type="submit" disabled={!canSend}>
+        <Button type="submit" className={styles.sendBtn} disabled={!canSend}>
           Send
         </Button>
       </form>

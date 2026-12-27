@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { LedgerAttachment, TranscriptMessage } from '../../lib/api/sessions';
@@ -52,6 +52,79 @@ function Md({ text }: { text: string }) {
 export interface StreamingState {
   text: string;
   thinking?: string;
+  /** Completed thinking segments split at steering messages — each renders
+   * as its own block with the queued steer row between them. */
+  thinkingArchived?: string[];
+  /** Turn start (ms epoch) — drives the elapsed-time clock in the header. */
+  startedAt?: number;
+  /** Live tool activity for this turn (name + done/error flags) — drives
+   * the in-row "⚙ running…" / "✓ N tools called" progress line. */
+  cards?: { name: string; done: boolean; isError: boolean }[];
+}
+
+/** Ticking "how long has the agent been working?" clock for the live row. */
+function ElapsedClock({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.max(0, Math.round((now - startedAt) / 1000));
+  const label =
+    secs < 60
+      ? `${secs}s`
+      : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s`;
+  return (
+    <span
+      className={styles.elapsed}
+      title={`Working since ${new Date(startedAt).toLocaleTimeString()}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** A queued steering row (rendered between thinking blocks while in-flight). */
+function PendingUserRow({ p }: { p: { id: string; content: string; images?: string[] } }) {
+  return (
+    <li className={[styles.row, styles.userRow].join(' ')}>
+      <span className={[styles.avatar, styles.avatarUser].join(' ')} aria-hidden="true">
+        {initials('You')}
+      </span>
+      <div className={styles.body}>
+        <div className={styles.header}>
+          <span className={styles.author}>You</span>
+          <Badge tone="neutral" className={styles.roleBadge}>
+            You
+          </Badge>
+          <span
+            className={styles.pendingTag}
+            title="Queued — the agent picks this up after its current reply finishes"
+          >
+            queued…
+          </span>
+        </div>
+        <div className={styles.content}>
+          {p.content || null}
+          {p.images && p.images.length > 0 && (
+            <span className={styles.imageRow}>
+              {p.images.map((src, i) => (
+                <a
+                  key={i}
+                  href={src}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={styles.imageLink}
+                >
+                  <img src={src} alt="Attached image" className={styles.image} />
+                </a>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+    </li>
+  );
 }
 
 export interface MessageListProps {
@@ -92,6 +165,14 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+/** Whole seconds -> "42 s" / "1 m 05 s" for the thought-duration line. */
+function formatDuration(secs: number): string {
+  if (secs < 60) return `${secs} s`;
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return s ? `${m} m ${String(s).padStart(2, '0')} s` : `${m} min`;
+}
+
 function formatFullTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -130,12 +211,10 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
     );
   }
 
-  // Pair tool rows by call_id (issue #113): the tool_result row owns the
-  // card (arguments borrowed from its call); an unpaired call renders an
-  // error card (the turn died before the result). Paired tool_call rows are
-  // skipped — the result row renders them. Both maps are built in this
-  // pre-pass so the skip check works even though the call row precedes
-  // its result in seq order.
+  // Pair tool rows by call_id (issue #113) and collapse each consecutive
+  // run of tool rows into ONE heartbeat line in the transcript ("✓ N tools
+  // called") — the details live in the context dock's ledger, not the
+  // prose (user, 2026-12-26: no individual tool cards in the chat).
   const sorted = sortBySeq(messages);
   const callByCallId = new Map<string, TranscriptMessage>();
   const pairedCallSeqs = new Set<number>();
@@ -151,42 +230,70 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
     }
   }
 
+  type RenderItem =
+    | { type: 'message'; message: TranscriptMessage }
+    | { type: 'toolGroup'; key: string; calls: number; failed: number; name: string };
+  const items: RenderItem[] = [];
+  let group: TranscriptMessage[] = [];
+  const flushGroup = () => {
+    if (group.length === 0) return;
+    const callIds = new Set<string>();
+    let failed = 0;
+    let name = 'tool';
+    for (const m of group) {
+      if (m.call_id) callIds.add(m.call_id);
+      const isFail =
+        (m.kind === 'tool_result' && m.is_error) ||
+        (m.kind === 'tool_call' && !pairedCallSeqs.has(m.seq));
+      if (isFail) failed += 1;
+      const n = m.tool ?? m.exposed_tool;
+      if (n && name === 'tool') name = n;
+    }
+    items.push({
+      type: 'toolGroup',
+      key: `tools-${group[0].seq}`,
+      calls: Math.max(callIds.size, group.length),
+      failed,
+      name,
+    });
+    group = [];
+  };
+  for (const message of sorted) {
+    if (message.kind === 'tool_call' || message.kind === 'tool_result') {
+      group.push(message);
+    } else {
+      flushGroup();
+      items.push({ type: 'message', message });
+    }
+  }
+  flushGroup();
+
   return (
     <ol className={styles.list} aria-label="Chat messages">
-      {sorted.map((message) => {
-        if (message.kind === 'tool_result') {
-          // Minimal in-flow trace (user P3): the pill marks that a tool ran;
-          // args/output belong to the context dock's ledger, not the prose.
+      {items.map((item) => {
+        if (item.type === 'toolGroup') {
+          const label =
+            item.failed > 0
+              ? `✕ ${item.calls} tool${item.calls === 1 ? '' : 's'} called · ${item.failed} failed`
+              : item.calls === 1
+                ? `✓ tool “${item.name}” called`
+                : `✓ ${item.calls} tools called`;
           return (
-            <li key={message.seq} className={styles.toolRow}>
+            <li key={item.key} className={styles.toolRow}>
               <button
                 type="button"
-                className={styles.toolPill}
+                className={[styles.toolPill, item.failed > 0 ? styles.toolPillErr : '']
+                  .filter(Boolean)
+                  .join(' ')}
                 onClick={onOpenLedger}
-                title="Tool activity — see the page context"
+                title="Tool details — open the page context ledger"
               >
-                {message.is_error ? '✕' : '✓'}{' '}
-                {message.tool ?? message.exposed_tool ?? 'tool'}
-                {message.is_error ? ' failed' : ''}
+                {label}
               </button>
             </li>
           );
         }
-        if (message.kind === 'tool_call') {
-          if (pairedCallSeqs.has(message.seq)) return null;
-          return (
-            <li key={message.seq} className={styles.toolRow}>
-              <button
-                type="button"
-                className={`${styles.toolPill} ${styles.toolPillErr}`}
-                onClick={onOpenLedger}
-                title="No result arrived for this call"
-              >
-                ✕ {message.tool ?? message.exposed_tool ?? 'tool'} (no result)
-              </button>
-            </li>
-          );
-        }
+        const message = item.message;
         const isAgent = message.kind === 'assistant_message';
         const time = formatTime(message.timestamp);
         return (
@@ -256,7 +363,11 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
               <div className={styles.content}>
                 {message.thinking && (
                   <details className={styles.thinkingBlock}>
-                    <summary>Thinking</summary>
+                    <summary className={styles.toolPill}>
+                      {typeof message.thinking_secs === 'number'
+                        ? `Thought for ${formatDuration(message.thinking_secs)}`
+                        : 'Thinking'}
+                    </summary>
                     <div className={styles.thinkingContent}>{message.thinking}</div>
                   </details>
                 )}
@@ -326,8 +437,54 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
               <Badge tone="accent" className={styles.roleBadge}>
                 Agent
               </Badge>
-              <span className={styles.typingDot} aria-label="generating" />
+              {streaming.startedAt && (
+                <ElapsedClock startedAt={streaming.startedAt} />
+              )}
             </div>
+            {streaming.cards && streaming.cards.length > 0 && (
+              <div className={styles.activity} aria-live="polite">
+                {(() => {
+                  const running = [...streaming.cards].reverse().find((c) => !c.done);
+                  return running ? (
+                    <span className={styles.toolPill}>⚙ {running.name}…</span>
+                  ) : null;
+                })()}
+                {(() => {
+                  const done = streaming.cards!.filter((c) => c.done).length;
+                  if (!done) return null;
+                  const failed = streaming.cards!.filter((c) => c.isError).length;
+                  return (
+                    <span
+                      className={[
+                        styles.toolPill,
+                        failed ? styles.toolPillErr : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {failed
+                        ? `✕ ${done} tool${done === 1 ? '' : 's'} · ${failed} failed`
+                        : `✓ ${done} tool${done === 1 ? '' : 's'} called`}
+                    </span>
+                  );
+                })()}
+              </div>
+            )}
+            {streaming.thinkingArchived &&
+              streaming.thinkingArchived.length > 0 &&
+              streaming.thinkingArchived.map((seg, i) => (
+                <details key={i} className={styles.thinkingBlock}>
+                  <summary>Thinking</summary>
+                  <div className={styles.thinkingContent}>{seg}</div>
+                </details>
+              ))}
+            {/* Steer rows land BETWEEN thinking blocks while the agent is
+                still thinking — but BELOW the reply once text has started. */}
+            {!streaming.text && pendingUser && pendingUser.length > 0 && pendingUser.map((p) => (
+              <span key={p.id} style={{ display: 'contents' }}>
+                <PendingUserRow p={p} />
+              </span>
+            ))}
             {streaming.thinking && !streaming.text && (
               <details className={styles.thinkingBlock} open>
                 <summary>Thinking…</summary>
@@ -339,49 +496,16 @@ export function MessageList({ messages, onPin, targetSeq, onOpenLedger, streamin
             ) : (
               !streaming.thinking && <span className={styles.thinkingHint}>thinking…</span>
             )}
+            {streaming.text && pendingUser && pendingUser.length > 0 && pendingUser.map((p) => (
+              <span key={`post-${p.id}`} style={{ display: 'contents' }}>
+                <PendingUserRow p={p} />
+              </span>
+            ))}
           </div>
         </li>
       )}
       {viewing && <FileLightbox file={viewing} onClose={() => setViewing(null)} />}
-      {pendingUser?.map((p) => (
-        <li key={p.id} className={[styles.row, styles.userRow].join(' ')}>
-              <span className={[styles.avatar, styles.avatarUser].join(' ')} aria-hidden="true">
-                {initials('You')}
-              </span>
-              <div className={styles.body}>
-                <div className={styles.header}>
-                  <span className={styles.author}>You</span>
-                  <Badge tone="neutral" className={styles.roleBadge}>
-                    You
-                  </Badge>
-                  <span
-                    className={styles.pendingTag}
-                    title="Queued — the agent picks this up after its current reply finishes"
-                  >
-                    queued…
-                  </span>
-                </div>
-                <div className={styles.content}>
-                  {p.content || null}
-                  {p.images && p.images.length > 0 && (
-                    <span className={styles.imageRow}>
-                      {p.images.map((src, i) => (
-                        <a
-                          key={i}
-                          href={src}
-                          target="_blank"
-                          rel="noreferrer"
-                          className={styles.imageLink}
-                        >
-                          <img src={src} alt="Attached image" className={styles.image} />
-                        </a>
-                      ))}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </li>
-      ))}
+      {!streaming && pendingUser?.map((p) => <PendingUserRow key={p.id} p={p} />)}
     </ol>
   );
 }

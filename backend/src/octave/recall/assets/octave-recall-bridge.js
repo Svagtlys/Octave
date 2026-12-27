@@ -19,6 +19,22 @@ if (!SERVER || !TOKEN) {
   process.exit(1);
 }
 
+// Pairing happens over whatever scheme the browser used (often plain http),
+// and the public host then 308-redirects to https — but undici strips the
+// Authorization header when following that redirect → 401 "unknown device
+// token". Upgrade PUBLIC hosts straight to https; leave LAN/localhost on
+// whatever they were given (no TLS there).
+function apiBase() {
+  let s = SERVER.replace(/\/+$/, "");
+  if (/^http:\/\//i.test(s)) {
+    const host = new URL(s).hostname;
+    const isPrivate = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[0-9a-f:]+%)/i.test(host)
+      || host.endsWith(".local") || host.endsWith(".lan");
+    if (!isPrivate) s = s.replace(/^http:/i, "https:");
+  }
+  return s;
+}
+
 const TOOLS = [
   {
     name: "recall_memory",
@@ -62,7 +78,7 @@ const TOOLS = [
 ];
 
 async function callTool(name, args) {
-  const res = await fetch(`${SERVER.replace(/\/+$/, "")}/api/devices/recall`, {
+  const res = await fetch(`${apiBase()}/api/devices/recall`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

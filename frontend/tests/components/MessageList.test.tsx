@@ -193,7 +193,7 @@ describe('MessageList', () => {
 
   it('pairs tool_call + tool_result into ONE tiny pill, no body or args', () => {
     render(<MessageList messages={[toolCall(1, 'c1'), toolResult(2, 'c1')]} />);
-    expect(screen.getAllByText(/✓ read/)).toHaveLength(1);
+    expect(screen.getAllByText(/✓ 2 tools called/)).toHaveLength(1);
     // the minimal trace keeps args and output OUT of the prose column
     expect(screen.queryByText('body')).toBeNull();
     expect(screen.queryByText('{"path":"a"}')).toBeNull();
@@ -201,18 +201,19 @@ describe('MessageList', () => {
 
   it('marks a failed tool_result pill', () => {
     render(<MessageList messages={[toolCall(1, 'c1'), toolResult(2, 'c1', true)]} />);
-    expect(screen.getByText(/✕ read failed/)).toBeDefined();
+    expect(screen.getByText(/✕ 2 tools called · 1 failed/)).toBeDefined();
   });
 
   it('marks an unpaired tool_call pill as no result', () => {
     render(<MessageList messages={[toolCall(1, 'c1')]} />);
-    expect(screen.getByText(/✕ read \(no result\)/)).toBeDefined();
+    // an unpaired call counts as a failure in the group summary
+    expect(screen.getByText(/✕ 1 tool called · 1 failed/)).toBeDefined();
   });
 
   it('opens the ledger when a tool pill is clicked', () => {
     const open = vi.fn();
     render(<MessageList messages={[toolResult(2, 'c1')]} onOpenLedger={open} />);
-    screen.getByText(/✓ read/).click();
+    screen.getByText(/✓ tool “read” called/).click();
     expect(open).toHaveBeenCalled();
   });
 });

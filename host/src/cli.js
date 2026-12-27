@@ -420,6 +420,7 @@ async function ensureExtensionDeps(homeDir, log) {
     Object.keys(JSON.parse(fs.readFileSync(pkg, "utf8")).dependencies ?? {}),
   );
   if (fs.existsSync(stamp) && fs.readFileSync(stamp + ".deps", "utf8") === wants) {
+    patchLocalModelsContextProbe(npmDir, log); // may be installed-but-unpatched
     return; // same dependency set — done
   }
   const runNpm = (args) =>
@@ -453,8 +454,50 @@ async function ensureExtensionDeps(homeDir, log) {
     log.log?.(`npm ci failed (${err.message}) — retrying with npm install`);
     await runNpm(["install"]); // lock drift across platforms: be forgiving
   }
+  patchLocalModelsContextProbe(npmDir, log);
   fs.writeFileSync(stamp, new Date().toISOString());
   fs.writeFileSync(stamp + ".deps", wants);
+}
+
+function patchLocalModelsContextProbe(npmDir, log) {
+  // Devices install pi-local-models fresh from npm, so the backend image's
+  // build patch never reaches them. Apply the same Lemonade context-probe
+  // fix to the installed copy so pi learns each model's real context window
+  // (else every model falls back to DEFAULT_CTX_WINDOW=128000 and pi's
+  // auto-compaction misfires — too late for small models -> 400 overflow).
+  // Idempotent (marker-guarded) and best-effort (never blocks a spawn).
+  const file = path.join(
+    npmDir, "node_modules", "pi-local-models", "extensions", "local-models.ts",
+  );
+  let src;
+  try {
+    src = fs.readFileSync(file, "utf8");
+  } catch {
+    return; // not installed (offline / no extension deps) — nothing to do
+  }
+  if (src.includes("octave:ctx-probe")) return; // already patched
+  const from =
+    '        if (!id || hasContext(model)) continue;\n        const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as';
+  if (!src.includes(from)) {
+    if (log?.log) log.log("pi-local-models context probe: anchor not found (upstream drift?) — leaving unpatched");
+    return;
+  }
+  const to =
+    '        if (!id || hasContext(model)) continue;\n' +
+    '        // octave:ctx-probe Lemonade carries context_length on the per-model detail endpoint.\n' +
+    '        const detail = (await openAiApiCall(config, `/v1/models/${encodeURIComponent(id)}`, "GET", undefined, signal).catch(() => undefined)) as\n' +
+    '            { context_length?: number } | undefined;\n' +
+    '        if (typeof detail?.context_length === "number" && detail.context_length > 0) {\n' +
+    '            model.context_length = detail.context_length;\n' +
+    '            continue;\n' +
+    '        }\n' +
+    '        const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as';
+  try {
+    fs.writeFileSync(file, src.replace(from, to));
+    if (log?.log) log.log("pi-local-models patched: Lemonade detail-endpoint context probe");
+  } catch (err) {
+    if (log?.error) log.error(`pi-local-models context patch failed: ${err.message}`);
+  }
 }
 
 function piCommand(cfg) {

@@ -41,6 +41,26 @@ const edits = [
         ...fromLabels,
     ];`,
   },
+  {
+    // Lemonade reports context_length ONLY on the per-model DETAIL endpoint
+    // (/v1/models/<id>), never in the /v1/models collection. The Ollama
+    // /api/show fallback 404s on Lemonade (and is url-doubled to
+    // /api/api/show). Without this, every model falls through to
+    // DEFAULT_CTX_WINDOW=128000 and pi's auto-compaction triggers at the
+    // wrong threshold (too late for small models -> 400 overflow; too early
+    // for the 262k recipe). Fetch the real window from the detail endpoint.
+    from: `        if (!id || hasContext(model)) continue;
+        const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as`,
+    to: `        if (!id || hasContext(model)) continue;
+        // octave patch: Lemonade carries context_length on the detail endpoint.
+        const detail = (await openAiApiCall(config, \`/v1/models/\${encodeURIComponent(id)}\`, "GET", undefined, signal).catch(() => undefined)) as
+            { context_length?: number } | undefined;
+        if (typeof detail?.context_length === "number" && detail.context_length > 0) {
+            model.context_length = detail.context_length;
+            continue;
+        }
+        const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as`,
+  },
 ];
 
 let out = src;
@@ -52,4 +72,4 @@ for (const { from, to } of edits) {
   out = out.replace(from, to);
 }
 fs.writeFileSync(FILE, out);
-console.log('pi-local-models patched: labels → input modalities');
+console.log('pi-local-models patched: labels → input modalities; Lemonade detail-endpoint context probe');

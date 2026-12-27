@@ -401,6 +401,46 @@ async def test_prompt_non_streaming_error_is_not_retried(make_runtime) -> None:
     assert fake.prompts == [("doomed", None)]
 
 
+async def test_steer_archives_live_thinking_for_ui(make_runtime) -> None:
+    """A steer while the model is thinking must tell the UI to split the
+    thinking block (piTranscript 'thinking_archive') so post-steer
+    reasoning renders as a NEW block after the user's row."""
+    rt = make_runtime()
+    fake = FakeClient()
+    rt.supervisor.clients["s1"] = fake
+    rt.supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.LIVE
+    )
+    # In-flight thinking on this turn (as buffered by _persist_stream).
+    rt._turn_thinking.setdefault("s1", []).append("mid-thought…")
+
+    await rt.steer("s1", "actually, do it this way")
+
+    assert fake.requests == [("steer", {"message": "actually, do it this way"})]
+    await asyncio.sleep(0.02)  # let the fan-out task run
+    assert rt.frames[-1][1] == {
+        "type": "pi_event",
+        "session_id": "s1",
+        "event": {"t": "thinking_archive"},
+    }
+
+
+async def test_steer_without_thinking_sends_no_archive(make_runtime) -> None:
+    rt = make_runtime()
+    fake = FakeClient()
+    rt.supervisor.clients["s1"] = fake
+    rt.supervisor.statuses["s1"] = SupervisedSession(
+        session_id="s1", liveness=SessionLiveness.LIVE
+    )
+
+    await rt.steer("s1", "follow-up nudge")
+
+    assert fake.requests == [("steer", {"message": "follow-up nudge"})]
+    await asyncio.sleep(0.02)
+    for _sid, frame in rt.frames:
+        assert frame.get("event", {}).get("t") != "thinking_archive"
+
+
 # ---- durable transcript (events table) ----------------------------------
 
 

@@ -37,6 +37,7 @@ import logging
 import os
 import shutil
 import sys
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
@@ -164,6 +165,14 @@ class PiRuntime:
         self._autoname_seed: dict[str, str] = {}
         self._turn_text: dict[str, list[str]] = {}
         self._turn_thinking: dict[str, list[str]] = {}
+        # First thinking delta per session (monotonic) — settle turns it
+        # into a "thought for N s" duration on the durable row.
+        self._turn_thinking_start: dict[str, float] = {}
+        # Did we see any streamed text/thinking this turn? Settle with an
+        # EMPTY buffer after seeing stream data means our in-memory state
+        # was lost (server restart mid-turn) — suspect a lost reply.
+        self._turn_saw_stream: dict[str, bool] = {}
+        self._lost_turn_suspect: set[str] = set()
         # (session_id, ui request id) -> pi dialog method, recorded when
         # the request streams past; the ONLY source for response shaping.
         self._pending_ui: dict[tuple[str, str], str] = {}
@@ -309,7 +318,16 @@ class PiRuntime:
 
     async def steer(self, session_id: str, text: str) -> None:
         client = await self._live_client(session_id)
+        had_thinking = bool(self._turn_thinking.get(session_id))
         await client.request("steer", message=text)
+        if had_thinking:
+            # Steer boundary for the UI (piTranscript 'thinking_archive'):
+            # thinking accumulated so far becomes a finished block; whatever
+            # pi thinks next renders as a NEW block after the user's row.
+            self._fanout(
+                session_id,
+                {"type": "pi_event", "event": {"t": "thinking_archive"}},
+            )
 
     async def follow_up(self, session_id: str, text: str) -> None:
         client = await self._live_client(session_id)
@@ -375,7 +393,7 @@ class PiRuntime:
             try:
                 await self._autoname(session_id, stage, seed)
             except Exception:  # noqa: BLE001 - cosmetic, like mirroring
-                log.debug("auto-title failed for %s", session_id[:8], exc_info=True)
+                log.warning("auto-title failed for %s", session_id[:8], exc_info=True)
             finally:
                 self._naming_busy.discard(key)
 
@@ -948,10 +966,13 @@ class PiRuntime:
             self._turn_text.setdefault(session_id, []).append(
                 str(envelope.get("data", ""))
             )
+            self._turn_saw_stream[session_id] = True
         elif tag == "thinking":
             self._turn_thinking.setdefault(session_id, []).append(
                 str(envelope.get("data", ""))
             )
+            self._turn_saw_stream[session_id] = True
+            self._turn_thinking_start.setdefault(session_id, time.monotonic())
         elif tag == "tool_start":
             args = envelope.get("args")
             self.transcript.enqueue(
@@ -975,16 +996,138 @@ class PiRuntime:
                 },
             )
         elif tag == "settled":
+            saw_stream = self._turn_saw_stream.pop(session_id, False)
             text = "".join(self._turn_text.pop(session_id, []))
             thinking = "".join(self._turn_thinking.pop(session_id, []))
+            start = self._turn_thinking_start.pop(session_id, None)
+            if saw_stream and not text and not thinking:
+                # Streamed a reply we never durably wrote — the server
+                # restarted mid-turn and the buffers died with it. Flag for
+                # recovery from pi's session file on the next user message.
+                self._lost_turn_suspect.add(session_id)
+            payload: dict[str, Any] = {"content": text, "thinking": thinking or None}
+            if thinking and start is not None:
+                secs = round(time.monotonic() - start)
+                if secs >= 1:
+                    payload["thinking_secs"] = secs
             if text or thinking:
                 self.transcript.enqueue(
                     session_id,
                     EventKind.ASSISTANT_MESSAGE,
-                    {"content": text, "thinking": thinking or None},
+                    payload,
                 )
             if text.strip():
                 self._schedule_autoname(session_id, "assistant", text)
+
+    async def _recover_lost_turn(self, session_id: str) -> None:
+        """Recover an assistant reply lost to a server restart mid-turn.
+
+        Our in-memory turn buffers died with the old process, so the settle
+        flush wrote nothing. pi's session file is the source of truth and
+        it lives on the runner — fetch it, take the newest assistant
+        message, and append it if it post-dates (and differs from) the
+        last durable assistant row."""
+        from datetime import datetime
+
+        from sqlalchemy import select
+
+        from octave.db.models.sessions import Event
+
+        async with self._session_factory() as db:
+            host, pi_sid = await SessionStore(db).get_pi_runtime(session_id)
+            owner = await SessionStore(db).get_session_owner(session_id)
+            if host == _LOCAL_HOST or owner is None or not pi_sid:
+                return  # local/unknown: no runner to pull from
+            runner = await RunnerStore(db).get_by_name(host)
+        if runner is None:
+            return
+        data = await self._files.export(
+            runner, pi_sid, home=owner if runner.kind == "device" else ""
+        )
+        if not data:
+            return
+
+        # Newest assistant message in the file (blocks: text + thinking).
+        newest_ts: datetime | None = None
+        newest_text = ""
+        newest_thinking = ""
+        for line in reversed(data.decode("utf-8", "replace").splitlines()):
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("type") != "message":
+                continue
+            msg = rec.get("message") or {}
+            if msg.get("role") != "assistant":
+                continue
+            content = msg.get("content")
+            text_parts: list[str] = []
+            think_parts: list[str] = []
+            if isinstance(content, str):
+                text_parts.append(content)
+            elif isinstance(content, list):
+                for block in content:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "text" and block.get("text"):
+                        text_parts.append(str(block["text"]))
+                    elif (
+                        block.get("type") == "thinking"
+                        and block.get("thinking")
+                    ):
+                        think_parts.append(str(block["thinking"]))
+            newest_text = "\n".join(text_parts).strip()
+            newest_thinking = "\n".join(think_parts)
+            ts_raw = rec.get("timestamp") or msg.get("timestamp")
+            if isinstance(ts_raw, str):
+                try:
+                    newest_ts = datetime.fromisoformat(
+                        ts_raw.replace("Z", "+00:00")
+                    )
+                except ValueError:
+                    newest_ts = None
+            break  # newest assistant record found (or not)
+        if not newest_text:
+            return
+
+        # Compare with the last durable assistant row: only append when the
+        # file's reply is newer AND different (dedupes re-settles).
+        async with self._session_factory() as db:
+            last = (
+                await db.execute(
+                    select(Event.seq, Event.created_at, Event.payload)
+                    .where(
+                        Event.session_id == session_id,
+                        Event.kind == "assistant_message",
+                    )
+                    .order_by(Event.seq.desc())
+                    .limit(1)
+                )
+            ).first()
+        if last is not None:
+            _last_seq, last_ts, last_payload = last
+            last_content = (
+                str(last_payload.get("content") or "").strip()
+                if isinstance(last_payload, dict)
+                else ""
+            )
+            if newest_text == last_content:
+                return
+            if newest_ts is not None and last_ts is not None:
+                if newest_ts <= last_ts:
+                    return
+
+        self.transcript.enqueue(
+            session_id,
+            EventKind.ASSISTANT_MESSAGE,
+            {"content": newest_text, "thinking": newest_thinking or None},
+        )
+        log.info(
+            "recovered lost assistant reply for %s (%d chars)",
+            session_id[:8],
+            len(newest_text),
+        )
 
     async def record_user_message(
         self,
@@ -995,6 +1138,17 @@ class PiRuntime:
     ) -> None:
         """Durable user row at send time — including mid-run steers. A
         missing participant identity must not cost the message."""
+        # Before the user row lands: if the previous turn's reply was lost
+        # to a server restart, recover it from pi's session file first so
+        # transcript order stays honest (reply, then new user line).
+        if session_id in self._lost_turn_suspect:
+            self._lost_turn_suspect.discard(session_id)
+            try:
+                await self._recover_lost_turn(session_id)
+            except Exception:  # noqa: BLE001 - recovery is best-effort
+                log.warning(
+                    "lost-turn recovery failed for %s", session_id[:8], exc_info=True
+                )
         author: str | None = None
         try:
             async with self._session_factory() as db:

@@ -203,11 +203,20 @@ to touch — with the user always holding veto.
   - Verified present 2026-12-24: manual `f` / masthead `focusChip`
     (AppShell), persisted (ShellChrome), `set_focus_mode` tool handled in
     SessionChatView; ~500ms fold, not a jump.
-- [ ] **LLM can create agents** — model drafts agent definitions
+- [x] **LLM can create agents** — model drafts agent definitions
       (name, system prompt, model, skill bindings) via a tool; creation
       goes through the same review/edit flow as the Agents appendix page
       (propose → diff card → user approves). Same seam later powers
       "clone this agent with X changed".
+  - Implemented 2026-12-27 (`feature/llm-create-agent`, off `pi-runtime`): owner-gated
+    recall-channel tools `create_agent(name, model_tags, prompt?)`, `list_agents`,
+    `list_model_tags` in `octave.recall.server` (in-app via MCP + devices via the
+    `/api/devices/recall` dispatch + bridge schemas), reusing `AgentDefinitionStore`
+    / `ModelTagStore` — same store the Agents page writes, so new agents appear in
+    the chat picker from the next session. Owner-only (member gets a refusal,
+    verified in tests); tag names validated against Settings; 7 new tests + full
+    suite green (933 passed). Direct-create v1: the propose→diff-card approval
+    refinement is still open (see TODO "settings change cards").
 - [x] **View context-ledger items in Octave** — PDFs and images attached
       to sessions render inline (page thumbnails, image previews) from
       the ledger/session view instead of only being referenced as text;

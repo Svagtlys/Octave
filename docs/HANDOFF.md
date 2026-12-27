@@ -171,6 +171,12 @@ silent for a few minutes, without being pinged.
    2026-12-26):** one real steer-mid-turn + stop done on a live session;
    steering rows, interrupted partials, and ledger tool I/O all look good.
 5. **Decide deferred threads** (below) before building more.
+6. **Merge `feature/llm-create-agent` → `pi-runtime`** (2026-12-27): owner-gated
+   `create_agent` / `list_agents` / `list_model_tags` tools on the recall channel
+   (+ device dispatch + bridge schemas). Full backend suite green (933 passed),
+   ruff + mypy clean. Closes TODO "LLM can create agents" (direct-create v1;
+   propose→diff-card approval still open). After merge, a thought redeploy
+   (`--build octave`, plus `pi-host` for the bridge asset) makes it live.
 
 ## What shipped this session (commits on `pi-runtime`)
 

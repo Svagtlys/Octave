@@ -18,9 +18,17 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from octave.db.agent_store import AgentDefinitionStore
 from octave.db.config import DatabaseSettings
+from octave.db.model_tags import ModelTagStore
+from octave.db.models import User
 from octave.db.registry import default_registry
-from octave.db.types import VaultKind
+from octave.db.types import (
+    AgentAssignments,
+    TagModelBinding,
+    UserRole,
+    VaultKind,
+)
 from octave.db.vault_store import VaultStore
 
 from .lemonade import EmbeddingError, embed, embedding_model_name
@@ -179,6 +187,122 @@ async def list_memories(kind: str | None = None, limit: int = 20) -> str:
     if not items:
         return "no memories stored yet."
     return "\n".join(f"- [{i.kind}] {i.name}" for i in reversed(items))
+
+
+@mcp.tool()
+async def list_agents() -> str:
+    """List the agent definitions available in this household.
+
+    An agent is a named persona (prompt + model capability tags) the user
+    can pick per session. Use this before create_agent to avoid duplicating
+    an existing name."""
+    try:
+        ctx = await _ctx()
+    except RuntimeError as exc:
+        return _fail(str(exc))
+    async with ctx["factory"]() as session:
+        store = AgentDefinitionStore(session)
+        await store.ensure_default()
+        rows = await store.list_all()
+        await session.commit()
+    if not rows:
+        return "no agent definitions yet (the built-in default is implicit)."
+    lines = []
+    for row in rows:
+        tags = list((row.model_binding or {}).get("tags") or [])
+        has_prompt = bool((row.assignments or {}).get("prompt"))
+        lines.append(
+            f"- {row.name} (id={row.id}, tags={', '.join(tags) or '—'}, "
+            f"prompt={'yes' if has_prompt else 'no'})"
+        )
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def list_model_tags() -> str:
+    """List the model capability tags defined in Settings → Model tags.
+
+    create_agent requires at least one of these tags to exist; this is how
+    you discover valid tag names (e.g. 'thinking', 'vision', or custom)."""
+    try:
+        ctx = await _ctx()
+    except RuntimeError as exc:
+        return _fail(str(exc))
+    async with ctx["factory"]() as session:
+        defs = await ModelTagStore(session).list_tag_defs()
+    if not defs:
+        return (
+            "no model tags are defined yet — the owner must create them in "
+            "Settings → Model tags before an agent can be bound to one."
+        )
+    lines = [
+        f"- {d.name}" + (f": {d.description}" if d.description else "") for d in defs
+    ]
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def create_agent(
+    name: str, model_tags: list[str], prompt: str | None = None
+) -> str:
+    """Create a new agent definition (owner-only).
+
+    An agent is a named persona the user can pick per session — its prompt
+    plus the model capability tags it needs.
+
+    name: human-readable, 1-64 characters. model_tags: capability tags that
+    already exist in Settings → Model tags (call list_model_tags to see
+    them; at least one required). prompt: optional system-prompt text for
+    this agent (persona, tone, rules); omit to inherit the default prompt.
+    The definition appears in the chat picker and the Agents page from the
+    next session onward."""
+    try:
+        ctx = await _ctx()
+    except RuntimeError as exc:
+        return _fail(str(exc))
+    owner_id = ctx["owner"]
+    name = (name or "").strip()
+    if not name or len(name) > 64:
+        return _fail("name must be 1-64 characters")
+    tags = [t.strip() for t in (model_tags or []) if t and t.strip()]
+    if not tags:
+        return _fail(
+            "at least one model tag is required — call list_model_tags to see "
+            "valid names"
+        )
+    async with ctx["factory"]() as session:
+        user = await session.get(User, owner_id)
+        if user is None or user.role != UserRole.OWNER:
+            return _fail(
+                "agent creation is owner-only and this account is a member — "
+                "ask the owner to create it"
+            )
+        unknown = [
+            t
+            for t in tags
+            if await ModelTagStore(session).get_tag_def(t) is None
+        ]
+        if unknown:
+            return _fail(
+                f"unknown model tag(s): {', '.join(unknown)} — call "
+                "list_model_tags to see valid names"
+            )
+        assignments = None
+        if prompt and prompt.strip():
+            assignments = AgentAssignments(prompt=prompt.strip())
+        row = await AgentDefinitionStore(session).create(
+            name=name,
+            model_binding=TagModelBinding(kind="tag", tags=tags),
+            assignments=assignments,
+        )
+        await session.commit()
+    created = f"created agent {row.name!r} (id={row.id}) with tags [{', '.join(tags)}]"
+    if assignments:
+        created += " and a custom prompt"
+    return (
+        created
+        + ". It is now available in the chat picker and the Agents page."
+    )
 
 
 @mcp.tool()

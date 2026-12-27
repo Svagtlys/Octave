@@ -75,6 +75,36 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "list_agents",
+    description:
+      "List the agent definitions available in this household (named personas pickable per session). Use before create_agent to avoid duplicating an existing name.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_model_tags",
+    description:
+      "List the model capability tags defined in Settings. create_agent requires at least one of these to exist; this is how you discover valid tag names.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "create_agent",
+    description:
+      "Create a new agent definition (owner-only): a named persona the user can pick per session, bound to model capability tags with an optional custom prompt.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "human-readable agent name, 1-64 chars" },
+        model_tags: {
+          type: "array",
+          items: { type: "string" },
+          description: "capability tags that already exist in Settings (see list_model_tags); at least one",
+        },
+        prompt: { type: "string", description: "optional system-prompt text for this agent" },
+      },
+      required: ["name", "model_tags"],
+    },
+  },
 ];
 
 async function callTool(name, args) {

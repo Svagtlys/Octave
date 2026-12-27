@@ -222,6 +222,9 @@ class AssistantMessagePayload(BaseModel):
     model_name: str | None = None
     thinking: str | None = None
     """Dialect reasoning content (issue #45), collapsed in the UI."""
+    thinking_secs: int | None = None
+    """Wall-clock thinking duration (whole seconds) measured at settle;
+    powers the 'thought for N s' line. None when unmeasured."""
 
 
 SelectionReason = Literal["explicit", "global", "agent_tag"]

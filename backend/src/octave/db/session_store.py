@@ -89,6 +89,8 @@ class TranscriptMessageRow:
     created_at: datetime
     thinking: str | None = None
     """Dialect reasoning content on assistant rows (issue #45); None elsewhere."""
+    thinking_secs: int | None = None
+    """Wall-clock thinking duration in whole seconds, when measured at settle."""
     call_id: str | None = None
     """Tool event pairing key (issue #113); None on non-tool rows."""
     server_id: str | None = None
@@ -132,6 +134,11 @@ def _to_transcript_row(row: Any) -> TranscriptMessageRow:
         content=payload.get("content") if isinstance(raw, dict) else None,
         created_at=row.created_at,
         thinking=payload.get("thinking"),
+        thinking_secs=(
+            int(payload["thinking_secs"])
+            if isinstance(raw, dict) and isinstance(payload.get("thinking_secs"), int)
+            else None
+        ),
         attachments=(
             payload["attachments"]
             if isinstance(raw, dict) and isinstance(payload.get("attachments"), list)

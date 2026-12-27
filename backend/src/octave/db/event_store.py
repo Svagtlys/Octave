@@ -14,12 +14,13 @@ pass through as dicts (validation assigned to consumers, per the types
 module docstring).
 """
 
+import asyncio
 import uuid
 from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from octave.db.models import Event
@@ -39,6 +40,17 @@ _PAYLOAD_MODELS: dict[EventKind, type[BaseModel]] = {
 }
 
 _RETRY_LIMIT = 2
+
+
+def _is_retryable(exc: BaseException) -> bool:
+    """seq collision (constraint backstop) or the WAL read→write upgrade
+    race documented in ``octave.db.locking`` — busy_timeout does NOT cover
+    upgrades, so a concurrent commit (recall MCP server, autoname ingest)
+    surfaces as an instant SQLITE_BUSY that only retrying can beat."""
+    if isinstance(exc, IntegrityError):
+        return True
+    msg = str(exc).lower()
+    return "database is locked" in msg or "sqlite_busy" in msg
 
 
 class EventStore:
@@ -68,8 +80,8 @@ class EventStore:
         validator = _PAYLOAD_MODELS.get(kind)
         if validator is not None:
             payload = validator.model_validate(payload).model_dump()
-        last_error: IntegrityError | None = None
-        for _ in range(_RETRY_LIMIT + 1):
+        last_error: Exception | None = None
+        for attempt in range(_RETRY_LIMIT + 1):
             seq = await self._next_seq(session_id)
             event = Event(
                 id=uuid.uuid4().hex,
@@ -84,8 +96,18 @@ class EventStore:
                 async with self._session.begin_nested():
                     self._session.add(event)
                     await self._session.flush()
-            except IntegrityError as exc:
+            except (IntegrityError, OperationalError) as exc:
+                if not _is_retryable(exc):
+                    raise
                 last_error = exc
+                # Drop the stale read snapshot — the next attempt must start
+                # a FRESH transaction or it re-upgrades the same locked read.
+                try:
+                    await self._session.rollback()
+                except Exception:  # noqa: BLE001 — best-effort between retries
+                    pass
+                if attempt < _RETRY_LIMIT:
+                    await asyncio.sleep(0.05 * (attempt + 1))
                 continue
             return event
         assert last_error is not None

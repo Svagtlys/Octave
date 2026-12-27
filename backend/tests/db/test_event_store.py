@@ -101,6 +101,7 @@ async def test_assistant_payload_defaults_model_name_null(
             "content": "hi",
             "model_name": None,
             "thinking": None,
+            "thinking_secs": None,
         }
 
 

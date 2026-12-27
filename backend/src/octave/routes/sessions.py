@@ -80,6 +80,8 @@ class TranscriptMessageResponse(BaseModel):
     timestamp: datetime
     thinking: str | None = None
     """Dialect reasoning content on assistant rows (issue #45)."""
+    thinking_secs: int | None = None
+    """Thinking duration in whole seconds (measured at settle), when known."""
     call_id: str | None = None
     server_id: str | None = None
     tool: str | None = None
@@ -661,6 +663,7 @@ def _to_message_response(row: TranscriptMessageRow) -> TranscriptMessageResponse
         content=row.content,
         timestamp=row.created_at,
         thinking=row.thinking,
+        thinking_secs=row.thinking_secs,
         call_id=row.call_id,
         server_id=row.server_id,
         tool=row.tool,

@@ -484,11 +484,15 @@ function patchLocalModelsContextProbe(npmDir, log) {
   }
   const to =
     '        if (!id || hasContext(model)) continue;\n' +
-    '        // octave:ctx-probe Lemonade carries context_length on the per-model detail endpoint.\n' +
+    '        // octave:ctx-probe Lemonade reports TOTAL ctx-size; each --parallel slot\n' +
+    '        // gets total/parallel, the real per-agent window pi must not exceed.\n' +
     '        const detail = (await openAiApiCall(config, `/v1/models/${encodeURIComponent(id)}`, "GET", undefined, signal).catch(() => undefined)) as\n' +
-    '            { context_length?: number } | undefined;\n' +
-    '        if (typeof detail?.context_length === "number" && detail.context_length > 0) {\n' +
-    '            model.context_length = detail.context_length;\n' +
+    '            { context_length?: number; recipe_options?: { llamacpp_args?: string } } | undefined;\n' +
+    '        const total = detail?.context_length;\n' +
+    '        if (typeof total === "number" && total > 0) {\n' +
+    '            const pm = /--parallel\\s+(\\d+)/.exec(String(detail?.recipe_options?.llamacpp_args ?? ""));\n' +
+    '            const par = pm ? Math.max(1, parseInt(pm[1], 10)) : 1;\n' +
+    '            model.context_length = Math.floor(total / par);\n' +
     '            continue;\n' +
     '        }\n' +
     '        const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as';

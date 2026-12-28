@@ -52,11 +52,15 @@ const edits = [
     from: `        if (!id || hasContext(model)) continue;
         const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as`,
     to: `        if (!id || hasContext(model)) continue;
-        // octave patch: Lemonade carries context_length on the detail endpoint.
+        // octave patch: Lemonade reports TOTAL ctx-size; each --parallel slot gets
+        // total/parallel, the real per-agent window pi must not exceed.
         const detail = (await openAiApiCall(config, \`/v1/models/\${encodeURIComponent(id)}\`, "GET", undefined, signal).catch(() => undefined)) as
-            { context_length?: number } | undefined;
-        if (typeof detail?.context_length === "number" && detail.context_length > 0) {
-            model.context_length = detail.context_length;
+            { context_length?: number; recipe_options?: { llamacpp_args?: string } } | undefined;
+        const total = detail?.context_length;
+        if (typeof total === "number" && total > 0) {
+            const pm = /--parallel\\s+(\\d+)/.exec(String(detail?.recipe_options?.llamacpp_args ?? ""));
+            const par = pm ? Math.max(1, parseInt(pm[1], 10)) : 1;
+            model.context_length = Math.floor(total / par);
             continue;
         }
         const info = (await openAiApiCall(config, "/api/show", "POST", { name: id }, signal).catch(() => undefined)) as`,

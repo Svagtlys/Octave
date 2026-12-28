@@ -146,21 +146,36 @@
       `[data-theme=dark]`; add `--color-ribbon-*` tokens and tokenize
       `RibbonRail` module CSS (only remaining hex literals).
 
-## 10. Triage / verify status (likely superseded by the Notebook UI)
+## 10. Migrated from GitHub issues (issues closed 2027-01-08)
 
-These predate E³; confirm against current code before re-opening:
+These were open `area:ui` issues; the checklist line is now the tracker.
 
-- [ ] **#195** bug(ui): unpaired tool-call rows render nameless 'tool'
-      error cards — still reproducible?
-- [ ] **#119** responsive mobile layout for the application shell — probably
-      superseded by the Notebook UI + 2027-01-08 scroll fix; close or split.
-- [ ] **Legacy view issues #50–#55, #59** (MCP tool explorer/invocation,
-      context vault browser/editor, agent dashboard/panel, user preferences
-      panel) — much is now Appendix pages; list what's genuinely missing
-      (e.g. MCP tool explorer with schemas + manual invocation) and close
-      the rest.
-- [ ] **#158** expose `tool_call`/`tool_result` events in the transcript API
-      — UI-adjacent; needed by 3.2.
+- [ ] **10.1 MCP tool explorer + manual invocation UI** (was #50) — server
+      CRUD exists (`/mcp`); the tool-level browser with schemas and a manual
+      invoke path does not (explicitly absent per `McpServersView`).
+- [ ] **10.2 Context vault browser at `/vault`** (was #51) — categorized
+      skills / prompts / preferences; the route is currently a
+      PlaceholderView pointing at these issues.
+- [ ] **10.3 Vault item editor** (was #52) — create/edit/delete vault items.
+- [ ] **10.4 Per-session context viewer** (was #53) — what is injected into a
+      running session (agent definition, persona, context items), viewable
+      from the page or Appendix.
+- [ ] **10.5 Expose `tool_call`/`tool_result` events in the transcript API**
+      (was #158) — dependency of §3.2 status badges.
+- [ ] **10.6 Bug: unpaired tool-call rows render nameless 'tool' error
+      cards** (was #195).
+
+Closed as superseded (no checklist line needed):
+
+- **#54 agent status dashboard** — session state is visible in the notebook
+  UI (ToC running badges, This-page card); agent definitions live at `/agents`.
+- **#55 agent panel in chat** — replaced by the This-page card + agent editor
+  + ledger.
+- **#59 user preferences panel** — Settings has Theme / model assignment /
+      MCP / devices cards; residual gaps (voice pref persistence, language)
+      are §4.1/§9.1.
+- **#119 responsive mobile shell** — superseded by the E³ notebook UI
+  (mobile-first) + 2027-01-08 scroll fix; live follow-ups are §1–§2.
 
 ## 11. Parked (README "Still parked" + later buckets)
 
@@ -174,8 +189,11 @@ These predate E³; confirm against current code before re-opening:
 1. **§1 mobile** — 1.1 (soft-delete + undo), 1.2/1.3 (header/modal, phone
    verify), 1.4 (live guard), 1.5 (touch affordances), 1.6 (image history).
 2. **§9 dark-mode follow-ups** (small, closes the Dec-24 work).
-3. **§2 desktop layout** (D2 + extended D4) — after mobile is stable.
-4. **§3 ledger v2** then **§6 artifacts/ink staircase** (viewer → ink →
+3. **§10.6 tool-card bug** + **§10.5 transcript API events** (small,
+   unblock §3.2).
+4. **§2 desktop layout** (D2 + extended D4) — after mobile is stable.
+5. **§3 ledger v2** then **§6 artifacts/ink staircase** (viewer → ink →
    sketchpad order, per README).
-5. **§5 review-card seam** before anything else that writes settings.
-6. **§7 @page**, **§8 providers**, **§4 voice loop** — independent tracks.
+6. **§5 review-card seam** before anything else that writes settings.
+7. **§10.1–10.4 MCP/vault/context surfaces**, **§7 @page**, **§8 providers**,
+   **§4 voice loop** — independent tracks.
